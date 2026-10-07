@@ -1,5 +1,5 @@
-// 「我的」页 · 分区① 账号管理（规格 §8.4 / §8.4.0 / §8.4.1）。
-// 分区②–⑤（数据同步 / 赛季 / 偏好 / 关于）属后续里程碑，本文件不做。
+// 「我的」页 · 分区① 账号管理 + 分区② 数据同步 + 分区③ 赛季（规格 §8.4 / §8.4.0 / §8.4.1）。
+// 分区④（偏好）/ 分区⑤（关于）属后续里程碑，本文件不做。
 // 🔴 语义硬规则：切换账号点选即切、无二次确认（可逆，本地数据按 gameUid 分区全保留）；
 // 登出只删凭据、必须保留本地战绩 ⇒ 二次确认文案写死 logout_confirm_message；
 // 「登出」与「删除账号数据」不得同入口。
@@ -39,10 +39,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.R
+import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.data.window.seasonCoversToday
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.login.ArcoAccount
@@ -51,14 +56,20 @@ import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
+import java.time.LocalDate
 
 @Composable
-fun MyScreen() {
+fun MyScreen(onManageSeasons: () -> Unit) {
     val accounts = LocalAccounts.current
     val actions = LocalAccountActions.current
     val current = accounts.firstOrNull { it.isCurrent }
     val others = accounts.filterNot { it.isCurrent }
     var logoutTarget by remember { mutableStateOf<ArcoAccount?>(null) }
+
+    // 分区③ 只要「数量 + 当前赛季名」，就地轻量收集，不为它单独建页级 ViewModel
+    val context = LocalContext.current
+    val seasons = remember(context) { LocalRepository(context.applicationContext).observeSeasons() }
+        .collectAsStateWithLifecycle(initialValue = emptyList()).value
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -107,6 +118,18 @@ fun MyScreen() {
 
         item {
             SyncSection()
+        }
+
+        item {
+            Spacer(Modifier.padding(top = 8.dp))
+            Text(
+                stringResource(R.string.my_section_season),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+
+        item {
+            SeasonSection(seasons = seasons, onManageSeasons = onManageSeasons)
         }
     }
 
@@ -290,6 +313,42 @@ private fun SyncSection() {
             ) {
                 Text(stringResource(R.string.sync_button))
             }
+        }
+    }
+}
+
+@Composable
+private fun SeasonSection(seasons: List<SeasonEntity>, onManageSeasons: () -> Unit) {
+    // §7.2 规则 1 的同一个判据：wholeStart ≤ 今天 ≤ wholeEnd（天粒度）
+    val currentSeason = seasons.firstOrNull {
+        seasonCoversToday(it.wholeStart, it.wholeEnd, LocalDate.now(ArcoConstants.ZONE))
+    }
+    Card(shape = RoundedCornerShape(12.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onManageSeasons)
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.season_captured_count, seasons.size),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    currentSeason?.let { stringResource(R.string.season_current_name, it.name) }
+                        ?: stringResource(R.string.season_current_none),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                stringResource(R.string.season_manage),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

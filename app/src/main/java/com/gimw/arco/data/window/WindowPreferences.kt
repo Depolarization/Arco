@@ -157,15 +157,15 @@ fun effectiveSelection(
         !saved.preset.isSeasonPreset || seasons.any { it.seasonKey == saved.seasonKey }
     }
     return stillValid
-        ?: seasons.firstOrNull { coversToday(it, today) }
+        ?: seasons.firstOrNull { seasonCoversToday(it.wholeStart, it.wholeEnd, today) }
             ?.let { WindowSelection(WindowPreset.SEASON_WHOLE, seasonKey = it.seasonKey) }
         ?: DEFAULT_WINDOW_SELECTION
 }
 
-/** §7.2 规则 1 的判定：天粒度比较（赛季端点 epoch → Asia/Shanghai 日历日）。 */
-private fun coversToday(season: SeasonShape, today: LocalDate): Boolean {
-    val from = season.wholeStart?.let(::epochToLocalDate) ?: return false
-    val to = season.wholeEnd?.let(::epochToLocalDate) ?: return false
+/** §7.2 规则 1 的判定：天粒度比较（赛季端点 epoch 秒 → Asia/Shanghai 日历日）；缺端点视为不覆盖。 */
+fun seasonCoversToday(wholeStart: Long?, wholeEnd: Long?, today: LocalDate): Boolean {
+    val from = wholeStart?.let(::epochToLocalDate) ?: return false
+    val to = wholeEnd?.let(::epochToLocalDate) ?: return false
     return !today.isBefore(from) && !today.isAfter(to)
 }
 /** epoch 秒 → Asia/Shanghai 日历日（§7.1 天粒度）。 */

@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -57,9 +59,13 @@ import com.gimw.arco.R
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.my.MyScreen
+import com.gimw.arco.ui.screens.season.SeasonScreen
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_MY = "my"
+
+/** 二级页路由（§8.5.1）：🔴 不进 destinations，也因此永远不可能成为 startDestination。 */
+private const val ROUTE_SEASONS = "seasons"
 
 private data class ArcoDestination(
     val route: String,
@@ -107,22 +113,37 @@ fun ArcoNavHost() {
 
         BoxWithConstraints {
             val useRail = maxWidth >= RAIL_BREAKPOINT
+            // 二级页（baseRoute 不在 destinations 里）⇒ 底栏/侧栏整体隐藏，避免出现「无选中项」的导航条
+            val isTopLevel = destinations.any { it.route == baseRoute }
 
             Scaffold(
                 topBar = {
                     CenterAlignedTopAppBar(
                         title = {
-                            val labelRes = destinations.firstOrNull { it.route == baseRoute }?.labelRes
+                            val labelRes = when (baseRoute) {
+                                ROUTE_SEASONS -> R.string.season_screen_title
+                                else -> destinations.firstOrNull { it.route == baseRoute }?.labelRes
+                            }
                             Text(
                                 stringResource(labelRes ?: R.string.app_name),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         },
+                        navigationIcon = {
+                            if (baseRoute == ROUTE_SEASONS) {
+                                IconButton(onClick = { navController.popBackStack() }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.action_back),
+                                    )
+                                }
+                            }
+                        },
                     )
                 },
                 bottomBar = {
-                    if (!useRail) {
+                    if (!useRail && isTopLevel) {
                         NavigationBar {
                             destinations.forEach { dest ->
                                 val selected = baseRoute == dest.route
@@ -149,7 +170,7 @@ fun ArcoNavHost() {
                 },
             ) { innerPadding ->
                 Row(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                    if (useRail) {
+                    if (useRail && isTopLevel) {
                         NavigationRail {
                             Box(
                                 modifier = Modifier
@@ -194,7 +215,12 @@ fun ArcoNavHost() {
                         modifier = Modifier.fillMaxSize().weight(1f),
                     ) {
                         composable(ROUTE_HOME) { HomeScreen() }
-                        composable(ROUTE_MY) { MyScreen() }
+                        composable(ROUTE_MY) {
+                            MyScreen(onManageSeasons = { navController.navigate(ROUTE_SEASONS) })
+                        }
+                        composable(ROUTE_SEASONS) {
+                            SeasonScreen(onBack = { navController.popBackStack() })
+                        }
                     }
                 }
             }
