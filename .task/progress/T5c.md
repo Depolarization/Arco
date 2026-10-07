@@ -6,7 +6,7 @@
 - 🔴 前提事实：`ARCO_CLOUD_SALT` 未配置 ⇒ 云 disabled。完成标准=构建过 + 单测绿 + disabled 真机不崩；**不得声称云已联通**。
 
 ## 步骤（每步单独 commit，前缀 M5:）
-- [ ] Step0 探针 doing
+- [x] Step0 探针 doing
 - [ ] Step1 CloudGateway 接口加 downloadCloudData；Noop 返回 DISABLED；assembleDebug
 - [ ] Step2 CloudDataMapper 纯函数（matches/levelStats/seasons + Number 转换 + missingPlayats）+ 单测
 - [ ] Step3 SyncOrchestrator：create 按盐选云；sync 加进度回调；提取 restoreFromCloud（IGNORE 只补 + R6 markCloudSynced + seasons REPLACE）；MatchDao/LocalRepository 加方法

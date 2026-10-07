@@ -16,4 +16,6 @@ interface CloudGateway {
         levelStat: LevelStatEntity?,
         profile: ProfileEntity?,
     ): CloudUploadResult
+
+    suspend fun downloadCloudData(gameUid: String): CloudSnapshot
 }

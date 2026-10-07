@@ -118,7 +118,7 @@ class CloudBaseGateway(
      *
      * 未启用/失败 ⇒ 返回带 message 的空快照而不抛出（铁律 3：下行失败不阻塞）。
      */
-    suspend fun downloadCloudData(gameUid: String): CloudSnapshot {
+    override suspend fun downloadCloudData(gameUid: String): CloudSnapshot {
         val session = try {
             ensureSession(gameUid)
         } catch (e: CloudException.Disabled) {
