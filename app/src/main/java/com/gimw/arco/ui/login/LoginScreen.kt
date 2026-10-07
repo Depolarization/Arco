@@ -129,7 +129,7 @@ fun LoginScreen(
                         qr != null -> QrFace(qr, viewModel)
                         // 失败态卡面只报原因（范围说明走按钮下方那一行）
                         failed != null -> Text(
-                            stringResource(R.string.login_status_failed, failed.message),
+                            stringResource(failed.messageRes),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                             textAlign = TextAlign.Center,
@@ -219,7 +219,7 @@ private fun statusBlockText(state: LoginUiState): String {
         )
         LoginUiState.Finalizing -> stringResource(R.string.login_status_finalizing)
         is LoginUiState.LoggedIn -> stringResource(R.string.login_status_success)
-        is LoginUiState.Failed -> stringResource(R.string.login_status_failed, state.message)
+        is LoginUiState.Failed -> stringResource(state.messageRes)
     }
     return if (state is LoginUiState.Failed) {
         status
