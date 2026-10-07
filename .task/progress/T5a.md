@@ -24,7 +24,10 @@
 - [x] Step1 4 实体仅加 @Serializable（不改字段/表结构）+ assembleDebug ✅（BUILD SUCCESSFUL；首跑 Kotlin 守护进程抖动复跑即绿）
 - [x] Step2 BackupModels(BackupFile) + BackupCodec(encode/decode 纯函数) + encode→decode 往返单测 ✅（41 测 = 37 既有 + 4 新，0 失败）
 - [x] Step3 BackupRepository：SAF write(uri,text)/read(uri):String，openOutputStream/openInputStream + use{} ✅（编译通过；导出用 mode="wt" 截断防脏字节）
-- [ ] Step4 BackupViewModel：全量 4 表快照 + importIntoLocal(CONFLICT_REPLACE) + uiState 状态机
+- [x] Step4 BackupViewModel：全量 4 表快照 + importIntoLocal(CONFLICT_REPLACE) + uiState 状态机 ✅
+      - seasons/profiles 复用既有 REPLACE 仓储（observeSeasons/listProfiles/upsertSeason/upsertProfile）；matches/level_stats 走 SupportSQLiteDatabase：读 `SELECT WHERE gameUid=?`、写 `insert(CONFLICT_REPLACE)` 逐条（不删本地、不重置）。
+      - 🔴 坑：Room 2.7.1 是 KMP，`import androidx.sqlite.db.Cursor/SimpleQuery` 源码级不可解析（同包 SupportSQLiteDatabase 却可）⇒ 改「推断类型内联游标 + try/finally close」，不命名 Cursor。
+      - ⚠️ 本仓库并发共享：T5b 正在改 `data/cloud/CloudBaseGateway.kt`（一度语法坏阻断全模块编译）；只暂存我自己的文件提交，禁改区一律不碰。
 - [ ] Step5 MyScreen「备份与迁移」分区 + 两个 SAF launcher + 二次确认 AlertDialog + strings.xml 新键
 - [ ] Step6 自检 assembleDebug + testDebugUnitTest（既有 37 绿 + 往返测）+ 探针 done
 
