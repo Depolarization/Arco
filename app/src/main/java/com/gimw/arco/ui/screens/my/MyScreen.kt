@@ -6,6 +6,9 @@
 // 🔴 W-24：昵称未取到时隐藏该行文字，不写「未知用户 / 加载中…」（§8.4.1 禁止）。
 package com.gimw.arco.ui.screens.my
 
+import android.app.Application
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.R
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.SeasonEntity
@@ -53,10 +57,13 @@ import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.screens.my.backup.BackupMessage
+import com.gimw.arco.ui.screens.my.backup.BackupViewModel
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun MyScreen(onManageSeasons: () -> Unit) {
@@ -130,6 +137,20 @@ fun MyScreen(onManageSeasons: () -> Unit) {
 
         item {
             SeasonSection(seasons = seasons, onManageSeasons = onManageSeasons)
+        }
+
+        // 分区「备份与迁移」——仅当有当前账号才渲染（登录由 Gate 保证；gameUid 取当前账号）。
+        if (current != null) {
+            item {
+                Spacer(Modifier.padding(top = 8.dp))
+                Text(
+                    stringResource(R.string.my_section_backup),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            item {
+                BackupSection(gameUid = current.gameUid)
+            }
         }
     }
 
@@ -351,6 +372,127 @@ private fun SeasonSection(seasons: List<SeasonEntity>, onManageSeasons: () -> Un
             )
         }
     }
+}
+
+@Composable
+private fun BackupSection(gameUid: String) {
+    val app = LocalContext.current.applicationContext as Application
+    val vm: BackupViewModel = viewModel(factory = BackupViewModel.factory(app, gameUid))
+    val state by vm.ui.collectAsStateWithLifecycle()
+
+    val exportFileName = remember(gameUid) { buildBackupFileName(gameUid) }
+
+    // SAF launcher 必须在 @Composable 里创建；uri 为 null（用户取消）时什么都不做。
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> if (uri != null) vm.onExportUri(uri) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) vm.onImportUri(uri) }
+
+    Card(shape = RoundedCornerShape(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(R.string.backup_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = { exportLauncher.launch(exportFileName) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !state.busy,
+                ) {
+                    Text(stringResource(R.string.backup_export_button))
+                }
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("application/json")) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !state.busy,
+                ) {
+                    Text(stringResource(R.string.backup_import_button))
+                }
+            }
+            when {
+                state.busy -> Text(
+                    stringResource(R.string.backup_working),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+
+                else -> when (val m = state.message) {
+                    null -> Unit
+                    is BackupMessage.Exported -> Text(
+                        stringResource(R.string.backup_export_success, m.matches, m.levelStats, m.seasons, m.profiles),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+
+                    is BackupMessage.Imported -> Text(
+                        stringResource(R.string.backup_import_success, m.matches, m.levelStats, m.seasons, m.profiles),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+
+                    is BackupMessage.ExportIoFailed -> BackupErrorLine(R.string.backup_export_failed)
+                    is BackupMessage.ImportReadFailed -> BackupErrorLine(R.string.backup_import_read_failed)
+                    is BackupMessage.ImportBadJson -> BackupErrorLine(R.string.backup_import_bad_json)
+                    is BackupMessage.ImportUnsupportedVersion -> BackupErrorLine(R.string.backup_import_unsupported)
+                    is BackupMessage.ImportWriteFailed -> BackupErrorLine(R.string.backup_import_write_failed)
+                }
+            }
+        }
+    }
+
+    // 🔴 二次确认（§8.5.2 行1287 / §5.6 铁律2）：只有这里确认后真正落库；显示将导入的各表条数。
+    val pending = state.pendingImport
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissImport() },
+            title = { Text(stringResource(R.string.backup_import_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.backup_import_confirm_message,
+                        pending.matches.size,
+                        pending.levelStats.size,
+                        pending.seasons.size,
+                        pending.profiles.size,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.confirmImport() }) {
+                    Text(stringResource(R.string.backup_import_confirm_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissImport() }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BackupErrorLine(resId: Int) {
+    Text(
+        stringResource(resId),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
+}
+
+/** arco-backup-u<gameUid>-yyyyMMdd.json；日期按 Asia/Shanghai 写死（禁本机时区），无分隔符（B10）。 */
+private fun buildBackupFileName(gameUid: String): String {
+    val stamp = LocalDate.now(ArcoConstants.ZONE).format(DateTimeFormatter.ofPattern("yyyyMMdd"))
+    return "arco-backup-u$gameUid-$stamp.json"
 }
 
 private fun formatSyncTime(ms: Long): String =

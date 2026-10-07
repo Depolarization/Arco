@@ -76,6 +76,23 @@
     <string name="season_current_none">当前赛季：—</string>
     <string name="season_manage">管理</string>
 
+    <!-- ── T5a · 备份与迁移（规格 §8.5.2 导出/导入 + §5.6 铁律2 以文件为准 + W-15）── -->
+    <string name="my_section_backup">备份与迁移</string>
+    <string name="backup_export_button">导出备份</string>
+    <string name="backup_import_button">导入备份</string>
+    <string name="backup_working">处理中…</string>
+    <string name="backup_hint">云同步未开启。开启后换机可自动恢复全部历史；未开启时可用导出 / 导入迁移</string>
+    <string name="backup_export_success">已导出：%1$d 场对局 / %2$d 关卡统计 / %3$d 赛季 / %4$d 档案</string>
+    <string name="backup_export_failed">导出失败，请重试</string>
+    <string name="backup_import_read_failed">无法读取所选文件</string>
+    <string name="backup_import_bad_json">备份文件已损坏或格式不正确</string>
+    <string name="backup_import_unsupported">无法识别的备份版本</string>
+    <string name="backup_import_success">已导入：%1$d 场对局 / %2$d 关卡统计 / %3$d 赛季 / %4$d 档案</string>
+    <string name="backup_import_write_failed">导入失败，本地数据未改动，请重试</string>
+    <string name="backup_import_confirm_title">确认导入备份</string>
+    <string name="backup_import_confirm_message">将以文件为准覆盖相同记录，不会删除文件中没有的本地数据，也不会清空数据库。将导入：%1$d 场对局 / %2$d 关卡统计 / %3$d 赛季 / %4$d 档案</string>
+    <string name="backup_import_confirm_ok">导入</string>
+
     <string name="home_section_overview">总览</string>
     <string name="home_section_trend">趋势</string>
     <string name="home_section_rhythm">节奏</string>
