@@ -47,6 +47,8 @@ Map/JsonObject/整批三个入口；find·insert·upsert($set/replace)·body·EJ
 6. `NoopCloudGateway` 仍在用（`SyncOrchestrator` 默认装它），`CloudBaseGateway` 尚未接线 ⇒ 接线属 T5c。
 7. token 缓存无过期/refresh 逻辑：现场确认 token TTL 后再补，现在写等于写跑不通的代码。
 8. 并行代理半成品曾挡住主工程编译（非本任务问题）：跨任务共用一个工作区时，验证需等对方落定或临时用 worktree 跑。
+9. 🔴 给 T5c 的提醒：`SigninSession` 是 data class ⇒ `toString()` 会带出 access_token；上层**别把它打进日志或埋点**
+   （本层自己的异常消息一律不含 token/密码/盐，但 data class 的 toString 拦不住别人）。
 
 ## 设计决策（过程细节，报告装不下）
 1. **Base32 自实现**（约 20 行，`buffer` 每次输出后掩码保留余数）：RFC 4648 全 6 条向量 + 32 字节→52 字符长度断言。
