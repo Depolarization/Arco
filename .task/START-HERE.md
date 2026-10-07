@@ -95,7 +95,10 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| — | — | — | — | — | M4 已收工（2026-10-08，真机亮/暗验收过）；当前无在跑代理，准备派发 M5（T5 CloudBase 接入） |
+| T5a | CLI qoderclicn / Qwen3.8-Flash | job-b24811b4b2c44a1688efef9ded44a8f2 | data/backup/**·4实体(仅@Serializable)·MyScreen·strings | `.task/progress/T5a.md` | 🔄 doing（2026-10-08） |
+| T5b | CLI qoderclicn / Qwen3.8-Flash | job-3de827a9532a4421b1339210c69a93a2 | app/build.gradle.kts(buildConfig)·data/cloud/**·test(cloud) | `.task/progress/T5b.md` | 🔄 doing（2026-10-08；云现场验证 blocked） |
+
+> 🔴 M5 云现场 4 验证 blocked：ARCO_CLOUD_SALT 全级未配置 + CloudBase 不能纯用户名密码静默注册（signup 501/error_code12）。T5a∥T5b 先行，T5c 待其收工。
 
 > T4a 已完成并独立复算（37 单测全绿、epoch 逐字命中规格基准、S6 接线正确）。T4b 完成，主代理另修复空态 ready 缺陷（53389c1）。
 

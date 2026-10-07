@@ -1,0 +1,77 @@
+【任务 ID】T5b（Arco 工程 · M5 CloudBase 云封装：凭据派生/HTTP/网关/白名单 + 纯函数单测）
+
+【开工前必读】
+1. d:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md
+2. .task\PITFALLS.md（🔴 B10：日期/长串断言用整数与码点）
+3. ARCO-产品设计规格.md §4.2、§4.2.1（白名单/安全规则）、§5.6（R1–R7/三铁律）、§12.5（抽象+现场4验证）
+
+【工程根】d:\AndroidStudioProjects\Arco（master；包名 com.gimw.arco）
+
+【现状】`data/cloud/CloudGateway.kt`（接口，仅 uploadNew）、`NoopCloudGateway.kt`（保留）。
+云环境 ID `mw-mb1-d0g66zqrs01c46114`；网关 base
+`https://mw-mb1-d0g66zqrs01c46114.api.tcloudbasegateway.com`。
+🔴 运行验证 blocked：SALT 全级未配置、signup 501 不能静默注册。**本任务只写代码+纯函数单测，禁止依赖外网/真实账号。**
+
+【一、独占文件（只允许动这些）】
+1. 修改 `app/build.gradle.kts`：开启 `buildFeatures { buildConfig = true }`；加
+   `buildConfigField("String","ARCO_CLOUD_SALT", "\"<env ARCO_CLOUD_SALT，缺省空串>\")`
+   （读取用 `System.getenv("ARCO_CLOUD_SALT") ?: ""`，并对 `"`/`\` 转义；🔴 不动任何依赖与版本）
+2. 新建 `data/cloud/CloudCredentials.kt`（用户名/密码派生 + Base32 纯实现 + SaltProvider）
+3. 新建 `data/cloud/CloudWhiteList.kt`（§4.2.1 FORBIDDEN_KEY_PATTERN + assertNoCredential）
+4. 新建 `data/cloud/CloudBaseHttp.kt`（interface + OkHttp 实现：signin 缓存 token、database commands）
+5. 新建 `data/cloud/CloudCommands.kt`（find/insert/upsert 命令与 EJSON/普通 JSON 拼装纯函数）
+6. 新建 `data/cloud/CloudBaseGateway.kt`（实现 CloudGateway）
+7. 新建 `app/src/test/java/com/gimw/arco/data/cloud/**` 单测
+🔴 禁止改 ui/**、SyncOrchestrator、MyScreen、domain/**、实体表结构。
+
+【二、凭据派生（§4.2，纯函数可 JVM 单测）】
+- `fun cloudUsername(gameUid)="u$gameUid"`
+- `fun cloudPassword(salt:String, gameUid:String):String`：
+  Mac "HmacSHA256"，key=salt.toByteArray(UTF_8)，data=gameUid.toByteArray(UTF_8) → raw bytes
+  → 自己实现的 RFC4648 Base32（无 padding、大写 A–Z2–7）编码 → `.take(32)`。
+  🔴 Base32 自己写（约20行），不引 commons-codec/三方，保证纯 JVM 可测；
+  对照 RFC4648 已知向量（如 f → MY====== 去padding=MY；fo → MZXQ；foo → MZXW6）写单测。
+- SaltProvider：`fun salt(): String = BuildConfig.ARCO_CLOUD_SALT`；`fun available() = salt().isNotBlank()`。
+
+【三、HTTP（interface 可 fake，单测不碰外网）】
+- `interface CloudBaseHttp { suspend fun signin(username,password): SigninSession;
+  suspend fun database(accessToken:String, commands:List<JsonObject>): JsonElement }`
+- OkHttp 实现：
+  signin：POST `/auth/v1/signin` {"username","password"} → access_token，并解析用户 uid（字段名以实际响应为准，
+  常见 `data.uid`/`user.uid`；用 JsonElement 容错并在代码里注明）；失败按错误码映射（4043=INVALID_USERNAME_OR_PASSWORD；
+  12/501=UNIMPLEMENTED）。
+  database：POST `/v1/database/instances/(default)/databases/(default)/commands`，
+  Header `Authorization: Bearer <access>`，body {"commands":[...]}。
+- CloudCommands 纯函数：`find(collection, filter:JsonObject, sort, limit): JsonObject`、
+  `insert(collection, docs): JsonObject`、`upsert(collection, filter, update/$set): JsonObject`，
+  形状按 CloudBase 数据库命令（{ "find":"<coll>", "filter":..., "sort":..., "limit":... } 等）。
+
+【四、CloudBaseGateway（实现 CloudGateway）】
+- 构造收 CloudBaseHttp + SaltProvider（可注入，默认实现）。
+- 私有 ensureSession()：salt 不可用 → 抛/返回 `CloudDisabled`（定义 sealed，不崩）；否则 signin 并缓存。
+- uploadNew(matches,levelStat,profile)：
+  ensureSession；给每条 doc 注入 `cloudUid=<signin uid>`（安全规则判据）；
+  🔴 写库前**唯一出口**调 `assertNoCredential(collection, doc)`；分批（≤200）insert/upsert；
+  返回 CloudUploadResult；云 disabled → CloudUploadResult(ok=false, message=disabled标识)。
+- 新增 `suspend fun downloadCloudData(gameUid): CloudSnapshot`：find arco_matches
+  filter {cloudUid, gameUid} sort playAt 升序（分页）、arco_level_stats、arco_seasons；
+  只**返回数据**，合并由后续 T5c 做（本任务不写 Room 合并）。
+- 白名单（§4.2.1）：FORBIDDEN_KEY_PATTERN 逐字照规格
+  `(?i).*(stoken|cookie_?token|ltoken|auth_?key|ugc_?token|device_?id|password|ticket).*`；
+  命中抛 IllegalStateException。
+
+【五、单测（全部纯函数/ fake http，离线）】
+1. Base32 RFC4648 向量；2. cloudPassword：同(salt,uid)两次相等、长度=32、字符仅 A–Z2–7、
+   不同 uid/不同 salt 结果不同、空 salt 行为；3. assertNoCredential：stoken/ugc_token/password/device_id/ticket 命中抛、
+   普通字段 kill/playAt/rawKv 放行；4. CloudCommands find/insert/upsert JSON 形状；
+   5. gateway：fake http + 空salt → disabled 且**不发起任何请求**；fake 成功登录 → upload 注入 cloudUid、
+   白名单被执行（可用含违禁字段的 doc 断言抛）。
+
+【六、铁律与自检】
+- 时区只 ArcoConstants.ZONE；分步 commit 前缀 `M5:`；探针 `.task/progress/T5b.md`。
+- 自检：$env:JAVA_HOME=...; $env:ANDROID_HOME="D:/AndroidSDK"
+  ./gradlew :app:assembleDebug；./gradlew :app:testDebugUnitTest → 成功，既有 37 单测不受影响、新增全绿。
+- 🔴 不得声称“云已联通/已现场验证”——那 4 件事 blocked，等 SALT。
+
+【七、收工报告（≤200字）】新增/修改文件、commit、新增单测数与全绿、密码样例长度（不回显敏感值）、
+disabled 行为、有无线下未覆盖项。

@@ -94,7 +94,7 @@
 | T2 · M1 鉴权 + 网关 + protobuf + Room(6 表) + 同步编排 | §11.1 M1 / §4 / §5 | ✅ done（2026-10-08 真机验收） |
 | T3 · M3 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | §11.1 M3 / §6 / §8.3 | ✅ done（2026-10-08；真机亮/暗验收） |
 | T4 · M4 公告与赛季捕获 + 时间窗口/赛季选择器 | §11.1 M4 / §7 | ✅ done（2026-10-08 真机亮/暗验收） |
-| T5 · M5 CloudBase + 跨设备下行 + 导出/导入 + 我的页②③ | §11.1 M5 / §4.2 / §5.6 / §12.5 | ⬜ pending |
+| T5 · M5 CloudBase + 跨设备下行 + 导出/导入 + 我的页②③ | §11.1 M5 / §4.2 / §5.6 / §12.5 | 🔄 doing（2026-10-08；T5a∥T5b → T5c；🔴 云现场验证 blocked：缺 ARCO_CLOUD_SALT + 账号预置待确认） |
 | T6 · M6 关于页 + 文案走查 + 空/错态 + 真机冒烟 | §11.1 M6 / §9 | ⬜ pending |
 
 ### T2 · M1 鉴权 + 网关 + protobuf + Room(6 表) + 同步编排
@@ -167,6 +167,29 @@
 - **派单文件**：`.task/dispatch/T4a.txt` · `T4b.txt`
 - **探针**：`.task/progress/T4a.md` · `T4b.md`
 - **状态**：✅ done（2026-10-08，真机亮/暗验收；主代理修复空态 ready 缺陷 53389c1）
+
+---
+
+### T5 · M5 CloudBase 接入 + 跨设备下行 + 导出/导入
+
+- **档位**：3 档；**依赖顺序**：**T5a ∥ T5b（目录互不相交）→ T5c**（T5c 改 MyScreen/SyncOrchestrator）
+- 🔴 **外部阻塞（不依赖代码）**：`ARCO_CLOUD_SALT` 全级未配置（Process/User/Machine 实测均空）；
+  CloudBase `/auth/v1/signup` 纯用户名密码返回 501 UNIMPLEMENTED（error_code=12）⇒ **不能静默注册**；
+  signin 错误密码 4043（无法区分账号不存在/密码错）。故**云"现场验证 4 件事"（§12.5.3）标记 blocked**，
+  代码做到"读到 SALT 即启用、读不到优雅 disabled"，等用户提供 SALT + 确认账号 `u261958214` 已在控制台预置。
+- **子任务独占文件**：
+  - **T5a 导出/导入（纯本地，可完整真机验收）**：新建 `data/backup/**`（BackupCodec 纯 JSON 编解码、BackupRepository：SAF 写/读、BackupModels @Serializable）/ 修改 `ui/screens/my/MyScreen.kt`（加「备份与迁移」分区：导出/导入按钮 + 二次确认 + 结果提示）/ 用 ActivityResult（CreateDocument/OpenDocument，rememberLauncherForActivityResult）/ `strings.xml`（只加新键）。
+  - **T5b 云封装（代码完整，运行验证 blocked）**：`data/cloud/**`（新建 `CloudCredentials.kt` 密码派生纯函数 + SALT 提供器；`CloudBaseHttp.kt` signin/database commands EJSON；`CloudBaseGateway.kt` 实现 CloudGateway：白名单唯一出口 uploadNew + downloadAndMerge；`CloudWhiteList.kt` §4.2.1）；`test/.../data/cloud/**`（纯函数单测）。🔴 禁止改 ui/**、SyncOrchestrator。
+  - **T5c 云/下行 UI 接线（T5a/T5b 后）**：`data/sync/SyncOrchestrator.kt`（云网关按 SALT 可用性选真实/Noop；接入 R1–R7 下行合并 best-effort）；`ui/sync/**`（云状态/恢复进度）；`ui/screens/my/MyScreen.kt`（数据同步区扩云状态 W-15）；`strings.xml`。
+- **完成标准**：
+  ① **T5a**：导出 JSON 含 schema 版本 + matches/level_stats/seasons/profiles 全量；SAF 存为 `.arco-backup.json`；清空/换机后导入恢复条数一致；导入按主键 upsert（以文件为准覆盖同主键、不删文件外记录），🔴 必须二次确认；损坏 JSON 有错误提示不崩；真机亮/暗验收。
+  ② **T5b**：密码派生 `base32(HMAC_SHA256(SALT,gameUid)).take(32)` 确定性（同输入同输出、跨设备一致）单测；白名单 FORBIDDEN_KEY_PATTERN 命中 stoken/ugc_token/password 等抛异常、正常字段放行；EJSON find/insert/update 命令拼装单测；SALT 缺失时 gateway 报告 disabled（不抛）；无 SALT 时不做任何外网调用。
+  ③ **T5c**：有 SALT 才静默登录并启用云；下行只追加不覆盖不删（§5.6 三铁律）；云 disabled 时按 W-15 文案 + 导出/导入兜底；下行失败不阻塞。
+  ④ 主代理亲跑 `testDebugUnitTest`（37+新增）全绿 + assembleDebug；**云现场 4 验证若 SALT 仍缺则显式标 blocked，不得谎称完成**。
+- **验收方式**：主代理独立复算；T5a 必须真机完成；T5b 单测；云真实验收看 SALT 是否到位
+- **派单文件**：`.task/dispatch/T5a.txt` · `T5b.txt` · `T5c.txt`
+- **探针**：`.task/progress/T5a.md` · `T5b.md` · `T5c.md`
+- **状态**：🔄 doing（2026-10-08，T5a∥T5b 派发中；云现场验证 blocked）
 
 ---
 

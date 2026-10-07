@@ -1,0 +1,59 @@
+【任务 ID】T5a（Arco 工程 · M5 数据导出/导入备份，纯本地）
+
+【开工前必读】
+1. d:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md
+2. .task\PITFALLS.md（🔴 B10：日期/长字符串断言用整数与码点，不信终端显示）
+3. ARCO-产品设计规格.md §8.5.2（行1287：导出 JSON/导入唯一以文件为准/二次确认）、§5.6 铁律2、W-15
+
+【工程根】d:\AndroidStudioProjects\Arco（master；包名 com.gimw.arco）
+
+【一、独占文件（只允许动这些）】
+1. 新建 `app/src/main/java/com/gimw/arco/data/backup/BackupModels.kt`
+2. 新建 `.../data/backup/BackupCodec.kt`（纯 JVM 编解码，零 Android 依赖）
+3. 新建 `.../data/backup/BackupRepository.kt`（SAF 写/读流）
+4. 可给 4 个实体 `data/local/entity/{MatchEntity,LevelStatEntity,SeasonEntity,ProfileEntity}.kt`
+   **仅加** `@Serializable` 类注解（不改字段/不改表结构）
+5. 修改 `ui/screens/my/MyScreen.kt`（加「备份与迁移」分区，见第三节）
+6. `res/values/strings.xml`（只加新键）
+🔴 禁止改 app/build.gradle.kts、SyncOrchestrator、domain/**、data/cloud/**、DAO。
+
+【二、备份格式与编解码】
+- BackupModels：
+  `@Serializable data class BackupFile(val format:String="arco-backup", val schemaVersion:Int=1,
+   val exportedAt:Long, val gameUid:String, val matches:List<MatchEntity>,
+   val levelStats:List<LevelStatEntity>, val seasons:List<SeasonEntity>, val profiles:List<ProfileEntity>)`
+- BackupCodec（纯函数）：
+  `fun encode(b:BackupFile):String`：Json { prettyPrint=false; encodeDefaults=true }
+  `fun decode(text:String):BackupFile`：Json { ignoreUnknownKeys=true; isLenient=true }；
+  解析失败抛 IllegalArgumentException(带可读信息)。当前账号 gameUid 由 UI 传入。
+
+【三、SAF 与 UI（MyScreen）】
+- BackupRepository 只提供 `write(uri, text)` / `read(uri): String`（contentResolver openOutputStream/openInputStream，use{}）。
+- 在 MyScreen 的 SyncSection 之后、（如存在）赛季分区之后，加「备份与迁移」分区：
+  标题 + 一张 Card：两个按钮 [导出备份] [导入备份]，下方结果/状态行。
+- SAF launcher（rememberLauncherForActivityResult，必须在 @Composable）：
+  - 导出：`ActivityResultContracts.CreateDocument("application/json")`，launch 默认文件名
+    `arco-backup-u<gameUid>-yyyyMMdd.json`；回调 uri 非 null → 从 BackupViewModel 取当前全量 4 表数据
+    组 BackupFile（exportedAt=System.currentTimeMillis()）→ codec.encode → repo.write；成功/失败给提示。
+  - 导入：`ActivityResultContracts.OpenDocument()`（arrayOf("application/json")）；回调 uri →
+    repo.read → codec.decode（try/catch：失败显示错误文案，不崩）→ 解析成功后**弹二次确认 AlertDialog**
+    （显示将导入的各表条数），确认后执行导入。
+- 导入合并（BackupViewModel.importIntoLocal）：逐条调既有 upsert
+  （matches=upsertMatch REPLACE 复合主键；seasons=upsertSeason；level_stats/profiles 对应 upsert）。
+  🔴 同主键以文件内容覆盖；**不删除**文件中没有的本地记录；不重置数据库。
+- 数据收集：可建最小 `ui/screens/my/backup/BackupViewModel.kt`（AndroidViewModel，
+  factory(app,gameUid)，暴露全量 4 表快照 + import）；MyScreen 结构勿大改。
+- gameUid 取 LocalAccounts 当前账号；无当前账号则不渲染该分区（登录由 Gate 保证）。
+
+【四、错误与状态】导出 IO 失败 / 导入读失败 / JSON 损坏 / schemaVersion 不认识
+→ 各有固定中文文案（reason/英文异常不进 UI）；成功显示各表条数。进行中按钮置灰。
+
+【五、铁律与自检】
+- 分步 commit 前缀 `M5:`；探针 `.task/progress/T5a.md`（doing→各步→done）。
+- 自检（PowerShell，无 local.properties）：
+  $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+  ./gradlew :app:assembleDebug；./gradlew :app:testDebugUnitTest → 构建成功、既有 37 单测仍全绿。
+- 可加纯 JVM 的 BackupCodec 往返单测（encode→decode 字段相等），但不强制。
+
+【六、收工报告（≤200字）】新增/修改文件、commit、37测试结果、备份 JSON 顶层结构、
+导入合并与二次确认、错误态、有无未实现项。
