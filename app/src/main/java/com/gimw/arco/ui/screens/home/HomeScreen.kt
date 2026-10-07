@@ -450,10 +450,11 @@ private fun OverviewSection(summary: MatchStatsSummary) {
             }
             Spacer(Modifier.height(ArcoSpacing.xs))
         }
-        LegendCell(
-            stringResource(R.string.result_unknown),
-            summary.unknown,
-            formatShare(summary, summary.unknown),
+        // 未知：单列「标签 + 计数」，🔴 不出百分比——不进任何分母（§6.1 / W-14）
+        Text(
+            stringResource(R.string.home_legend_count, stringResource(R.string.result_unknown), summary.unknown),
+            style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(ArcoSpacing.sm))
         Text(
