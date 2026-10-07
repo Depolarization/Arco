@@ -1,11 +1,3 @@
-// 登录态门控（覆写 T1a 临时桩）：照 GIGI AppGate 的分支机制，去掉多角色选择与真实网关。
-// 两条不变式：
-// 1) 🔴 叠加层不切分支——添加账号/重新登录时在 Main 内盖一层 LoginScreen，ArcoNavHost
-//    始终留在组合里 ⇒ 导航栈与滚动位置在「添加→返回」路径上原样保留（GIGI V7B）。
-// 2) 🔴 叠加层 VM 的终态必须复位——LoginViewModel 挂在 Activity 级 ViewModelStore 上、
-//    跨组合进出持久，残留 LoggedIn 会让下一次进入立即自关（GIGI V7E）。
-// 账号操作语义（切换/登出/添加）按规格 §8.4.0：登出只改 loggedIn，账号与数据一律保留。
-
 package com.gimw.arco.ui.login
 
 import android.app.Application
@@ -23,16 +15,35 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gimw.arco.data.login.DemoIdentity
-import com.gimw.arco.data.login.DemoLoginGateway
+import com.gimw.arco.data.auth.AuthHttp
+import com.gimw.arco.data.auth.AuthManager
+import com.gimw.arco.data.auth.CredentialStore
+import com.gimw.arco.data.auth.DeviceIdProvider
+import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.sync.SyncOrchestrator
+import com.gimw.arco.data.sync.SyncOutcome
+import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.navigation.ArcoNavHost
+import com.gimw.arco.ui.sync.FailureKind
+import com.gimw.arco.ui.sync.LocalSyncActions
+import com.gimw.arco.ui.sync.LocalSyncState
+import com.gimw.arco.ui.sync.SyncActions
+import com.gimw.arco.ui.sync.SyncUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 class GateViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val gateway = DemoLoginGateway()
+    val authManager: AuthManager = AuthManager(
+        app,
+        DeviceIdProvider(app),
+        CredentialStore(app),
+        AuthHttp(),
+    )
+    private val local = LocalRepository(app)
+    private val orchestrator = SyncOrchestrator.get(app)
 
     private val _accounts = MutableStateFlow<List<ArcoAccount>>(emptyList())
     val accounts: StateFlow<List<ArcoAccount>> = _accounts.asStateFlow()
@@ -45,98 +56,152 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
     private val _gateState = MutableStateFlow<GateState>(GateState.Login)
     val gateState: StateFlow<GateState> = _gateState.asStateFlow()
 
-    /** 待重新登录的账号（loggedIn=false 被点选时记下，登录成功后 upsert 回同一 UID）。 */
-    private var reactivateTarget: ArcoAccount? = null
+    private val _syncState = MutableStateFlow<SyncUiState>(SyncUiState.Idle(null))
+    val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
-    /** 新身份路径缓存：一次叠加层展示里 consumeIdentity() 只应发一次号。 */
-    private var pendingIdentity: DemoIdentity? = null
+    private var reactivateUid: String? = null
 
-    /**
-     * 取本次登录要用的身份：重新登录用目标账号原有字段（保持 UID 不变），
-     * 否则向演示网关发一个新号并缓存，直到登录成功/取消才清。
-     */
-    fun consumeIdentity(): DemoIdentity {
-        val target = reactivateTarget
-        if (target != null) {
-            reactivateTarget = null
-            return DemoIdentity(
-                gameUid = target.gameUid,
-                nickname = target.nickname ?: "演示账号",
-                avatarType = target.avatarType ?: 900003,
+    init {
+        viewModelScope.launch {
+            refreshAccounts()
+            if (authManager.activeAccountKey() != null) {
+                _gateState.value = GateState.Main(false)
+                reloadSyncIdle()
+            } else {
+                _gateState.value = GateState.Login
+            }
+        }
+    }
+
+    private suspend fun refreshAccounts() {
+        val keys = authManager.savedAccountKeys()
+        val activeKey = authManager.activeAccountKey()
+        val creds = keys.mapNotNull { k ->
+            authManager.loadCredential(k)?.let { k to it }
+        }
+        val profiles = local.listProfiles().associateBy { it.gameUid }
+        val knownUids = (creds.mapNotNull { it.second.gameUid } + profiles.keys).distinct()
+        _accounts.value = knownUids.map { uid ->
+            val credPair = creds.firstOrNull { it.second.gameUid == uid }
+            val profile = profiles[uid]
+            ArcoAccount(
+                gameUid = uid,
+                nickname = profile?.nickname,
+                avatarType = profile?.avatarType,
+                avatarThumbKey = profile?.avatarThumbKey,
+                loggedIn = credPair != null,
+                isCurrent = credPair?.first == activeKey,
             )
         }
-        return pendingIdentity ?: gateway.nextIdentity().also { pendingIdentity = it }
     }
 
-    fun cancelAddAccount() {
-        reactivateTarget = null
-        pendingIdentity = null
-        val current = _gateState.value
-        if (current is GateState.Main) {
-            _gateState.value = current.copy(showLoginOverlay = false)
-        }
-    }
+    fun consumeOverlayKey(): String =
+        reactivateUid?.let { "overlay_reactivate_$it" } ?: "overlay_add"
 
-    fun onLoginSuccess(identity: DemoIdentity) {
-        pendingIdentity = null
-        val current = _accounts.value
-        val index = current.indexOfFirst { it.gameUid == identity.gameUid }
-        val upserted = ArcoAccount(
-            gameUid = identity.gameUid,
-            nickname = identity.nickname,
-            avatarType = identity.avatarType,
-            avatarThumbKey = current.getOrNull(index)?.avatarThumbKey,
-            loggedIn = true,
-            isCurrent = true,
-        )
-        _accounts.value = if (index >= 0) {
-            current.mapIndexed { i, account ->
-                if (i == index) upserted else account.copy(isCurrent = false)
-            }
-        } else {
-            current.map { it.copy(isCurrent = false) } + upserted
-        }
-        _gateState.value = GateState.Main(showLoginOverlay = false)
-    }
-
-    /** 点选即切，无二次确认（可逆）；未登录的账号走「重新登录」叠加层。 */
     fun switchAccount(gameUid: String) {
-        val current = _accounts.value
-        val target = current.firstOrNull { it.gameUid == gameUid } ?: return
-        if (target.loggedIn) {
-            _accounts.value = current.map { it.copy(isCurrent = it.gameUid == gameUid) }
-        } else {
-            reactivateTarget = target
-            _gateState.value = GateState.Main(showLoginOverlay = true)
+        viewModelScope.launch {
+            val keys = authManager.savedAccountKeys()
+            val creds = keys.mapNotNull { k ->
+                authManager.loadCredential(k)?.let { k to it }
+            }
+            val credKey = creds.firstOrNull { it.second.gameUid == gameUid }?.first
+            if (credKey != null) {
+                authManager.switchAccount(credKey)
+                refreshAccounts()
+                reloadSyncIdle()
+            } else {
+                reactivateUid = gameUid
+                _gateState.value = GateState.Main(true)
+            }
         }
     }
 
     fun addAccount() {
-        reactivateTarget = null
-        _gateState.value = GateState.Main(showLoginOverlay = true)
+        reactivateUid = null
+        _gateState.value = GateState.Main(true)
     }
 
-    /**
-     * 登出：只置 loggedIn=false（账号与本地/云端数据一律保留，§8.4.0 硬规则）。
-     * 若登出的正是当前账号，把 isCurrent 让给另一个已登录账号；一个都不剩才回登录墙。
-     */
     fun logout(gameUid: String) {
-        val current = _accounts.value
-        val target = current.firstOrNull { it.gameUid == gameUid } ?: return
-        val updated = current.map {
-            if (it.gameUid != gameUid) it else it.copy(loggedIn = false, isCurrent = false)
+        viewModelScope.launch {
+            val keys = authManager.savedAccountKeys()
+            val creds = keys.mapNotNull { k ->
+                authManager.loadCredential(k)?.let { k to it }
+            }
+            val credKey = creds.firstOrNull { it.second.gameUid == gameUid }?.first
+            if (credKey != null) {
+                authManager.logout(credKey)
+            }
+            refreshAccounts()
+            if (authManager.activeAccountKey() == null) {
+                _gateState.value = GateState.Login
+            } else {
+                reloadSyncIdle()
+            }
         }
-        if (!target.isCurrent) {
-            _accounts.value = updated
-            return
+    }
+
+    fun cancelAddAccount() {
+        reactivateUid = null
+        _gateState.value = GateState.Main(false)
+    }
+
+    fun onLoggedIn(accountKey: String) {
+        viewModelScope.launch {
+            reactivateUid = null
+            refreshAccounts()
+            _gateState.value = GateState.Main(false)
         }
-        val next = updated.firstOrNull { it.loggedIn }
-        _accounts.value = if (next == null) {
-            updated
-        } else {
-            updated.map { it.copy(isCurrent = it.gameUid == next.gameUid) }
+    }
+
+    private suspend fun reloadSyncIdle() {
+        val activeKey = authManager.activeAccountKey() ?: return
+        val cred = authManager.loadCredential(activeKey) ?: return
+        val uid = cred.gameUid ?: return
+        val lastMs = local.getSyncState(uid, ArcoConstants.LEVEL_ID)?.lastSuccessAt
+        _syncState.value = SyncUiState.Idle(lastMs)
+    }
+
+    fun autoSync() = launchSync(force = false)
+
+    fun syncNow() = launchSync(force = true)
+
+    private fun launchSync(force: Boolean) {
+        if (_syncState.value is SyncUiState.Running) return
+        viewModelScope.launch {
+            val prevLastMs = when (val s = _syncState.value) {
+                is SyncUiState.Idle -> s.lastSuccessAtMs
+                is SyncUiState.Failed -> s.lastSuccessAtMs
+                else -> null
+            }
+            _syncState.value = SyncUiState.Running
+            val outcome = try {
+                orchestrator.sync(force = force)
+            } catch (_: Exception) {
+                SyncOutcome.RetryableFailure("unknown", null)
+            }
+            when (outcome) {
+                is SyncOutcome.Throttled -> reloadSyncIdle()
+                is SyncOutcome.Success -> {
+                    _syncState.value = SyncUiState.Success(
+                        finishedAtMs = outcome.finishedAtMs,
+                        rowsInserted = outcome.rowsInserted,
+                        rowsFetched = outcome.rowsFetched,
+                    )
+                }
+                is SyncOutcome.RetryableFailure -> {
+                    _syncState.value = SyncUiState.Failed(FailureKind.Retryable, prevLastMs)
+                }
+                is SyncOutcome.DataFormatFailure -> {
+                    _syncState.value = SyncUiState.Failed(FailureKind.Format, prevLastMs)
+                }
+                is SyncOutcome.ReloginRequired -> {
+                    _gateState.value = GateState.Login
+                }
+            }
+            if (outcome !is SyncOutcome.ReloginRequired) {
+                refreshAccounts()
+            }
         }
-        if (next == null) _gateState.value = GateState.Login
     }
 }
 
@@ -145,6 +210,7 @@ fun AppGate() {
     val vm: GateViewModel = viewModel()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val gateState by vm.gateState.collectAsStateWithLifecycle()
+    val syncState by vm.syncState.collectAsStateWithLifecycle()
     val app = vm.getApplication<Application>()
 
     CompositionLocalProvider(
@@ -154,39 +220,38 @@ fun AppGate() {
             addAccount = vm::addAccount,
             logout = vm::logout,
         ),
+        LocalSyncState provides syncState,
+        LocalSyncActions provides SyncActions { vm.syncNow() },
     ) {
         when (val current = gateState) {
             GateViewModel.GateState.Login -> {
-                // 🔴 身份只在进入本分支时取一次（remember 包住）：每次 recompose 发号会让
-                // VM 的 key 与身份一直漂移，二维码每帧重出一张。
-                val identity = remember { vm.consumeIdentity() }
                 val loginViewModel: LoginViewModel = viewModel(
                     key = "first_login",
-                    factory = LoginViewModel.factory(app, identity),
+                    factory = LoginViewModel.factory(app, vm.authManager),
                 )
                 val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
                 LoginScreen(viewModel = loginViewModel, addAccount = false)
-                // VM 跨组合持久：重进本分支（登出最后一个账号后回墙）init 不再跑，靠 begin() 重启
                 LaunchedEffect(loginViewModel) { loginViewModel.begin() }
                 DisposableEffect(loginViewModel) {
                     onDispose { loginViewModel.cancel() }
                 }
                 LaunchedEffect(loginState) {
-                    (loginState as? LoginUiState.LoggedIn)?.let { vm.onLoginSuccess(it.identity) }
+                    (loginState as? LoginUiState.LoggedIn)?.let { vm.onLoggedIn(it.accountKey) }
                 }
             }
 
             is GateViewModel.GateState.Main -> {
                 Box(Modifier.fillMaxSize()) {
                     ArcoNavHost()
+                    LaunchedEffect(Unit) { vm.autoSync() }
                     if (current.showLoginOverlay) {
-                        val identity = remember { vm.consumeIdentity() }
+                        val overlayKey = remember { vm.consumeOverlayKey() }
+                        val isReactivate = overlayKey.startsWith("overlay_reactivate_")
                         val overlayViewModel: LoginViewModel = viewModel(
-                            key = "overlay_${identity.gameUid}",
-                            factory = LoginViewModel.factory(app, identity),
+                            key = overlayKey,
+                            factory = LoginViewModel.factory(app, vm.authManager),
                         )
                         val overlayState by overlayViewModel.uiState.collectAsStateWithLifecycle()
-                        // 不透明纯色覆盖：盖住顶栏与底部导航，阻断穿透点击
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
@@ -195,6 +260,7 @@ fun AppGate() {
                             LoginScreen(
                                 viewModel = overlayViewModel,
                                 addAccount = true,
+                                expired = isReactivate,
                                 onCancel = {
                                     overlayViewModel.cancel()
                                     vm.cancelAddAccount()
@@ -206,7 +272,9 @@ fun AppGate() {
                             onDispose { overlayViewModel.cancel() }
                         }
                         LaunchedEffect(overlayState) {
-                            (overlayState as? LoginUiState.LoggedIn)?.let { vm.onLoginSuccess(it.identity) }
+                            (overlayState as? LoginUiState.LoggedIn)?.let {
+                                vm.onLoggedIn(it.accountKey)
+                            }
                         }
                     }
                 }
