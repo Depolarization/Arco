@@ -1,0 +1,126 @@
+# T5c · 云接入同步主流程 + 跨设备下行恢复（R1–R7）
+
+## 〇、身份与铁律
+- 你是 Arco 工程子代理。开工前**必读**：`.task/SUBAGENT_HANDBOOK.md`、`.task/PITFALLS.md`（已到 B16）。
+- 唯一权威：`ARCO-产品设计规格.md` 的 §4.2、§5.6（约 870–889 行）、§8.5.2（约 1278–1287 行）、W-15/W-16、§12.5。
+- 分步 commit，前缀 `M5:`；每步先更探针 `.task/progress/T5c.md`；最终报告 ≤200 字。
+- 🔴 当前构建期环境变量 `ARCO_CLOUD_SALT` **未配置**（云密码种子）。因此云走 **disabled** 路径。
+  **禁止声称云已联通 / 禁止谎报跨设备恢复已实测**。你的完成标准 = 构建通过 + 单测全绿 + disabled 真机路径不崩。
+
+## 一、独占文件
+- `data/cloud/CloudGateway.kt`（接口加下行方法）
+- `data/cloud/NoopCloudGateway.kt`（实现下行）
+- `data/cloud/CloudDataMapper.kt`（**新建**，纯 JVM）
+- `data/sync/SyncOrchestrator.kt`
+- `data/local/dao/MatchDao.kt`（**仅加** R6 一个批量标记查询，不动既有方法）
+- `data/local/LocalRepository.kt`（**仅加**对应转发）
+- `ui/sync/SyncContract.kt`
+- `ui/login/AppGate.kt`（进度回调 / 手动恢复接线）
+- `ui/screens/my/MyScreen.kt`（**仅 SyncSection**：云状态行 + 恢复进度 + [从云端恢复]；其余不动）
+- `res/values/strings.xml`（**只加键**）
+- 新单测 `test/.../cloud/CloudDataMapperTest.kt`（及纯函数测试）
+
+🔴 禁改：任何实体字段/表结构、`build.gradle.kts`、`domain/**`（只读引用允许）、T5a 的 `BackupViewModel`/`BackupSection`、其余 DAO、其余屏幕。
+
+## 二、数据模型与纯函数
+1. `CloudGateway` 接口加：
+   `suspend fun downloadCloudData(gameUid: String): CloudSnapshot`
+   （`CloudSnapshot` 已存在：`ok/message` + `matches/levelStats/seasons: List<Map<String,Any?>>`。）
+2. `NoopCloudGateway` 实现 `downloadCloudData` 返回 `CloudSnapshot.DISABLED`。
+3. 新建 `CloudDataMapper`（object，纯 JVM，零 Android 依赖）：
+   - `fun matches(snap: CloudSnapshot, fallbackGameUid: String, nowMs: Long): List<MatchEntity>`
+     Map→MatchEntity：`gameUid` 缺失→fallbackGameUid；`levelId` 缺失→`ArcoConstants.LEVEL_ID`；
+     **playAt 缺失→跳过该条**；kill/death/assist `Int?`；result `String?`；resultRaw `Int?`；
+     rawKv 缺失→`"[]"`；schemaVersion 缺失→从 `LEVEL_FIELD_MAPPINGS[ArcoConstants.LEVEL_ID]?.schemaVersion` 取（domain 只读引用）；
+     syncedAt=nowMs；🔴 **cloudSynced=true**。
+   - `fun levelStats(snap, fallbackGameUid, nowMs): List<LevelStatEntity>`：capturedAt 缺失→跳过；其余可空。
+   - `fun seasons(snap, nowMs): List<SeasonEntity>`：seasonKey 缺失→跳过；parsedBy 缺失→1；capturedAt 缺失→nowMs。
+   - 🔴 JSON 数字在 Map 里可能是 Int/Long/Double，统一 helper：`(v as? Number)?.toLong()` / `?.toInt()`；字符串 `(v as? String)`。
+4. 纯函数“只补”选择（同文件，可单测）：
+   `fun missingPlayats(cloud: List<MatchEntity>, localPlayats: Set<Long>): List<MatchEntity> =
+       cloud.filter { it.playAt !in localPlayats }`
+   （最终去重仍以 DAO IGNORE 兜底；此函数供统计/理解语义。）
+
+## 三、SyncOrchestrator 接线
+1. `create()` 改为按盐选择：
+   ```
+   val salt = BuildConfigSaltProvider()
+   val cloud: CloudGateway =
+       if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
+   ```
+2. `sync` 增加可选进度回调（默认 null，旧调用不破）：
+   `suspend fun sync(force: Boolean, onCloudRestore: ((CloudRestore) -> Unit)? = null): SyncOutcome`
+3. 提取私有 `suspend fun restoreFromCloud(gameUid, levelId, onProgress): CloudRestoreOutcome`。
+   在 `runOnce` 中的**位置 = 本地 appendMatches + upsertLevelStat + 赛季捕获之后、`cloud.uploadNew(...)` 之前**
+   （先补云端缺失，再上行新增，避免把下行记录误当本地新增推送）。
+   该方法整体 best-effort：内部 try/catch，任何异常只 `Log.w` 并返回 Failed，🔴 **绝不抛进 runOnce、绝不改变同步主结果**。
+   步骤：
+   a. `snap = cloud.downloadCloudData(gameUid)`。
+   b. `snap.message == CloudBaseGateway.MESSAGE_DISABLED`（值 "cloud_disabled"）→ 返回 **Skipped**：不报进度、不当失败。
+   c. mapper 转 typed（用 runOnce 的 startedMs 作 nowMs）。
+   d. matches 分批 `local.appendMatches(batch)`（DAO **IGNORE** ⇒ 只插缺失），chunked(100)；
+      用返回 rowId `>=0` 累加实际补入数 restoredMatches；每批后 `onProgress(CloudRestore(restored, snap.matches.size))`。
+      🔴 total = `snap.matches.size`（分页已在 gateway 内完成，快照即云端总量；**不编造无法证实的 total**）。
+   e. **R6 补置 cloudSynced**：`MatchDao` 新增
+      ```
+      @Query("UPDATE matches SET cloudSynced=1 WHERE gameUid=:g AND levelId=:l AND playAt IN (:playAts)")
+      suspend fun markCloudSynced(g: String, l: String, playAts: List<Long>)
+      ```
+      对云端**全部** playAt（typed.matches 的 playAt）分批 ≤500 调用；`LocalRepository` 加转发 `markMatchesCloudSynced`。
+      🔴 这同时覆盖“本地已有、云端也有、IGNORE 未更新”的记录。
+   f. levelStats：逐条 `local.upsertLevelStat`（IGNORE ⇒ 只补缺失 capturedAt）。
+   g. seasons：逐条 `local.upsertSeason`（**REPLACE**：共享赛季以公共解析结果更新同 seasonKey）。
+   h. 返回 `Merged(restoredMatches, levelStats 补数, seasons 数)`。
+4. `SyncOutcome.Success` **形状不改**：云端补入数不计入 rowsInserted（其语义=官方拉取新增）；恢复数走进度/Log，不进 Success。
+5. 手动恢复：新增公开
+   `suspend fun restoreFromCloudManually(onProgress): CloudRestoreOutcome`
+   供 [从云端恢复] 按钮单独调用：内部取 active credential 的 gameUid（缺失→返回 Failed/Relogin 标识），再复用第 3 步私有逻辑。
+   `CloudRestoreOutcome` 放 sync 包（可与 SyncOrchestrator 同文件或新建小文件）：
+   `Skipped(reason:String?) / Merged(matches:Int, levelStats:Int, seasons:Int) / Failed(reason:String)`；
+   reason 用固定标识或简短中文，不含 token/密码/盐/响应原文。
+
+## 四、UI
+1. `SyncContract`：加 `data class CloudRestore(val restored: Int, val total: Int)`。
+   - `SyncUiState.Running` 由 `data object` **升级为** `data class Running(val cloud: CloudRestore? = null)`。
+     🔴 检查全部引用：`is SyncUiState.Running` 分支仍匹配；构造处 `SyncUiState.Running` 必须改 `SyncUiState.Running()`。
+     已知引用点：AppGate.kt（约 170、177 行）、MyScreen.kt（约 286 行）；用 grep 自查有无遗漏。
+   - 云状态：新增 `data class CloudStatus(val enabled: Boolean, val account: String?)` +
+     `val LocalCloudStatus = compositionLocalOf { CloudStatus(false, null) }`（独立 CompositionLocal，最小耦合）。
+2. `GateViewModel`：
+   - `launchSync`：`orchestrator.sync(force) { r -> _syncState.value = SyncUiState.Running(r) }`；回调只在运行中更新进度，sync 返回后再置终态。
+   - 新增 `fun restoreFromCloud()`：置 `Running(null)` → `orchestrator.restoreFromCloudManually { r -> 更新 Running(r) }`
+     → 结束据 outcome 回 Success/Idle（失败→Failed）+ `refreshAccounts()`。
+   - 云状态：初始化 `enabled = BuildConfigSaltProvider().available()`；`account = if enabled "u$currentUid" else null`；
+     在 AppGate 的 CompositionLocalProvider 里提供 `LocalCloudStatus provides CloudStatus(...)`。
+   - 把“手动恢复”动作暴露给 UI：新增 `val LocalCloudRestoreAction = compositionLocalOf<() -> Unit>`（或并入现有 actions，保持一致即可）。
+3. `MyScreen.SyncSection`：
+   - 顶部加**云状态行**：enabled → `云同步 · 已开启 · 账号 u{gameUid}`；!enabled → **W-15** 文案。
+   - `is Running` 且 `state.cloud != null` → 显示 **W-16** `正在从云端恢复…（restored/total）`。
+   - 加 [从云端恢复] 次按钮：`enabled = 云开启 && state !is Running`，onClick 调 `LocalCloudRestoreAction.current()`。
+   - 保留原 [立即同步] 主按钮。
+   🔴 **不做 [绑定云账号] 按钮**：SALT 是构建期注入，运行时无可绑定目标，做了是空操作；登记为线下项交主代理。
+   T5a 的「备份与迁移」分区**一律不动**。
+4. `strings.xml` **只加新键**：如 `cloud_on_format`、`cloud_restoring`(W-16)、`cloud_restore_button`、`cloud_account_line` 等，
+   命名跟随现有风格；中文照抄规格（W-15 可复用已有 backup_hint），不临场发挥、不出现「敬请期待/即将支持」。
+
+## 五、单测（纯 JVM，不联网、不 new 真 gateway）
+- `CloudDataMapperTest`：
+  · matches 全字段正确；缺 playAt 跳过；缺 gameUid 用 fallback；缺 levelId 用默认关卡；
+    数字以 Int/Long/Double 传入都能转；rawKv 缺省 `"[]"`；cloudSynced=true；schemaVersion 缺省回退。
+  · levelStats：capturedAt 缺失跳过、可空字段。
+  · seasons：seasonKey 缺失跳过、parsedBy 缺省 1、capturedAt 缺省 nowMs。
+- 纯函数 `missingPlayats`：只补本地缺失、不删本地已有。
+- 既有 74 个测试不得破坏。
+
+## 六、自检（收工前）
+```powershell
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+报告：新增单测数、总单测数（=74+新增）、失败=0；并如实写明“云仍 disabled，跨设备现场验证 blocked 等 SALT”。
+探针置 done；报告 ≤200 字。
+
+## 七、禁止
+不改表结构/实体字段；不升级依赖；不引云 SDK / 云函数；不联网真调（SALT 缺失也调不通）；
+不把 token/密码/盐写进日志、异常、toString；不用 `Enum.values()` 驱动新列表（用显式白名单）；
+不做占位 / 敬请期待入口；下行只追加（matches/level_stats）、不删除任何本地记录。
