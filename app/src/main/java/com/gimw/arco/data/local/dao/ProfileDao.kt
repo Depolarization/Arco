@@ -14,4 +14,7 @@ interface ProfileDao {
 
     @Query("SELECT * FROM profiles WHERE gameUid = :gameUid")
     suspend fun get(gameUid: String): ProfileEntity?
+
+    @Query("SELECT * FROM profiles")
+    suspend fun getAll(): List<ProfileEntity>
 }

@@ -43,6 +43,10 @@ class LocalRepository(context: Context) {
         database.profileDao().get(gameUid)
     }
 
+    suspend fun listProfiles(): List<ProfileEntity> = withContext(Dispatchers.IO) {
+        database.profileDao().getAll()
+    }
+
     suspend fun upsertSyncState(state: SyncStateEntity) = withContext(Dispatchers.IO) {
         database.syncStateDao().upsert(state)
     }
