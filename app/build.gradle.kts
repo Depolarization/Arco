@@ -44,6 +44,14 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        // 云密码派生盐（规格 §4.2）：只从环境变量读，**缺省空串** ⇒ SaltProvider.available()=false
+        // ⇒ 云封装层整体走 disabled 分支（不崩、不请求）。盐值不进任何入库文件、不进日志（§12.8）。
+        // 未配置时构建照常通过——这是 M5 代码先行、现场验证等 SALT 的既定安排。
+        val arcoCloudSalt = (System.getenv("ARCO_CLOUD_SALT") ?: "")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "ARCO_CLOUD_SALT", "\"$arcoCloudSalt\"")
     }
 
     signingConfigs {

@@ -6,7 +6,7 @@
 - 🔴 云现场 4 验证 blocked：缺 SALT + signup 不可静默注册
 
 ## 步骤
-- [ ] Step1 build.gradle BuildConfig SALT + CloudCredentials(派生/Base32/SaltProvider)
+- [x] Step1 build.gradle BuildConfig SALT + CloudCredentials(派生/Base32/SaltProvider)
 - [ ] Step2 CloudWhiteList + CloudCommands 纯函数
 - [ ] Step3 CloudBaseHttp（signin/database，可fake）
 - [ ] Step4 CloudBaseGateway（uploadNew/downloadCloudData/disabled）
