@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 31+ 备份/迁移规则（dataExtractionRules）。标准最小版：只保留根标签 + 本注释，
+  root 不声明任何 include/exclude（allowBackup=false 已在 Manifest 关闭备份）。
+-->
+<data-extraction-rules>
+</data-extraction-rules>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动图标前景：纯几何「弓（弧线 + 弦直线）+ 三个小圆点」，单色，居中于 108dp 安全区。禁止文字/游戏素材。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 弓背：向右外凸的弧线（三次贝塞尔），描边 -->
+    <path
+        android:strokeColor="#FFE6E0E9"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M46,28 C70,42 70,66 46,80" />
+
+    <!-- 弓弦：竖直直线 -->
+    <path
+        android:strokeColor="#FFE6E0E9"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M46,28 L46,80" />
+
+    <!-- 三个小圆点：弓腹内竖直排列 -->
+    <path
+        android:fillColor="#FFE6E0E9"
+        android:pathData="M53,42 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
+    <path
+        android:fillColor="#FFE6E0E9"
+        android:pathData="M53,54 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
+    <path
+        android:fillColor="#FFE6E0E9"
+        android:pathData="M53,66 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
+</vector>

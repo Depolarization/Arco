@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  allowBackup="false" 已关闭云备份/设备迁移。此处为标准最小版：只保留根标签 + 本注释，
+  不声明任何 include/exclude 规则。
+-->
+<full-backup-content>
+</full-backup-content>

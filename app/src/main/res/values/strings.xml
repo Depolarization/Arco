@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Arco</string>
+    <string name="nav_home">游玩</string>
+    <string name="nav_my">我的</string>
+    <string name="action_back">返回</string>
+    <string name="login_title">Arco</string>
+    <string name="login_qr_title">扫码登录</string>
+    <string name="login_expired_notice">登录已失效，请重新扫码</string>
+    <string name="login_qr_image_desc">登录二维码</string>
+    <string name="login_qr_scanned_badge">已扫描</string>
+    <string name="login_qr_scanned_confirm">请在手机上确认登录</string>
+    <string name="login_status_generating">正在生成二维码…</string>
+    <string name="login_status_waiting">请使用米哈游 App 扫码登录</string>
+    <string name="login_status_scanned">已扫描，请在手机上确认</string>
+    <string name="login_status_refreshing">二维码已失效，正在刷新…</string>
+    <string name="login_status_finalizing">正在登录…</string>
+    <string name="login_status_success">登录成功</string>
+    <string name="login_status_failed">二维码生成失败：%1$s</string>
+    <string name="login_servers_supported">仅限国服（官服）原神账号</string>
+    <string name="action_regenerate">刷新二维码</string>
+    <string name="account_add">添加账号</string>
+    <string name="my_section_account">账号管理</string>
+    <string name="account_current">当前</string>
+    <string name="account_menu_logout">登出</string>
+    <string name="account_uid">UID %1$s</string>
+    <string name="logout_confirm_title">登出账号</string>
+    <string name="logout_confirm_message">登出后本地战绩仍会保留，重新扫码登录即可继续使用</string>
+    <string name="logout_confirm_ok">登出</string>
+    <string name="action_cancel">取消</string>
+    <string name="appgate_stub">Arco · M0 骨架</string>
+</resources>
