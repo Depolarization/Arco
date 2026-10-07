@@ -80,7 +80,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | — | 数据能力取证（接口 / KV / 头像） | ✅ 完成 | `.document/evidence/kv_capture/`（90 个文件 + README 索引） |
 | — | 决策点 | ✅ **18/18 闭合**（9 已裁决 + 9 默认生效） | 规格 §10 |
 | **M0** | 工程骨架 + 主题 + 导航（2 项）+ 登录墙 UI + 多账号 UI + **生成 keystore** | ✅ **已完成（2026-10-07）** | T1a 骨架/T1c 导航账号UI/T1d 登录墙 + T1-smoke 13 项全过；debug+release 清构建成功；release 经 root 装机；详见各探针 |
-| **M1** | 鉴权 + 网关 + protobuf + Room（6 表）+ 同步编排 | ⬜ 未开始（下一步） | 拆分方案待写入任务清单 |
+| **M1** | 鉴权 + 网关 + protobuf + Room（6 表）+ 同步编排 | ✅ **已完成（2026-10-08 真机验收通过）** | T2a Room/T2b auth/T2c gateway/T2d sync 编排/T2e 登录接线；提交链 `12f5d64`→`5f34678`（HEAD 见 git log）。真机实测：扫码登录拿 ugc_token；首同步 **93 条**（当时窗口值）写入，四态 WIN39/LOSE38/FINISHED15/UNFINISHED1；E6 头像昵称 Oscuro 入库；**重放 0 新增=幂等**；断网启动进主页不崩、数据可读；重装保留数据。另修刷新按钮失败态禁用缺陷 |
 | **M2** | 真机取证 | ✅ 已提前完成 | D-01 键名 / D-02 四态映射（规格 §10.1） |
 | **M3** | 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | ⬜ 未开始 | 验收基准表见规格 §8.3 |
 | **M4** | 公告与赛季捕获（A1–A9）+ 时间窗口/赛季选择器 | ⬜ 未开始 | 离线单测素材 `.document/evidence/ann-21900-season-raw.html` |
