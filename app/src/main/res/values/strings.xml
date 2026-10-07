@@ -56,6 +56,26 @@
     <string name="home_season_option_whole">%1$s·全程</string>
     <string name="home_season_option_play">%1$s·游玩期</string>
 
+    <!-- ── T4b · 赛季管理二级页 + 我的页分区③（规格 §8.5.1 / §8.4 表③ / §8.1）── -->
+    <string name="season_screen_title">赛季管理</string>
+    <string name="season_retry">重新抓取赛季</string>
+    <string name="season_retry_again">重新抓取</string>
+    <string name="season_capturing">正在抓取赛季…</string>
+    <string name="season_capture_failed">赛季抓取失败，请稍后重试</string>
+    <string name="season_empty_title">尚未捕获到赛季</string>
+    <string name="season_empty_last_success">上次成功抓取：%1$s</string>
+    <string name="season_badge_official">官方</string>
+    <string name="season_version">版本 %1$s</string>
+    <string name="season_field_prep">准备期</string>
+    <string name="season_field_play">游玩期</string>
+    <string name="season_field_show">展示期</string>
+    <string name="season_ann_id">ann_id %1$d</string>
+    <string name="my_section_season">赛季</string>
+    <string name="season_captured_count">已捕获 %1$d 个赛季</string>
+    <string name="season_current_name">当前赛季：%1$s</string>
+    <string name="season_current_none">当前赛季：—</string>
+    <string name="season_manage">管理</string>
+
     <string name="home_section_overview">总览</string>
     <string name="home_section_trend">趋势</string>
     <string name="home_section_rhythm">节奏</string>
