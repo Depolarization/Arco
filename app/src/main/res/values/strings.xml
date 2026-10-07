@@ -46,9 +46,15 @@
     <string name="home_preset_last30">近 30 天</string>
     <string name="home_preset_all">全部</string>
     <string name="home_preset_custom">自定义</string>
+    <string name="home_preset_season">赛季</string>
     <string name="home_window_sheet_title">选择时间范围</string>
     <string name="home_window_range">%1$s - %2$s</string>
     <string name="home_window_confirm">确定</string>
+
+    <!-- ── T4b · 窗口条赛季预设（规格 §7.2 / §7.4 / D-07）── -->
+    <string name="home_window_season_section">赛季</string>
+    <string name="home_season_option_whole">%1$s·全程</string>
+    <string name="home_season_option_play">%1$s·游玩期</string>
 
     <string name="home_section_overview">总览</string>
     <string name="home_section_trend">趋势</string>

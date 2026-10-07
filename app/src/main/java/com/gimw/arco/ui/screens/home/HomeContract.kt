@@ -4,6 +4,7 @@
 package com.gimw.arco.ui.screens.home
 
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.window.WindowSelection
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
@@ -178,6 +179,8 @@ data class HomeUiState(
     val hasAnyLocalRecord: Boolean,
     /** Asia/Shanghai 当前小时（活跃时段图高亮桶）。 */
     val currentHour: Int,
+    /** 已捕获赛季（§7.2 赛季预设的数据源）；空 ⇒ 窗口选择表里不出现赛季区。 */
+    val seasons: List<SeasonEntity> = emptyList(),
 ) {
     val totalInWindow: Int get() = records.size
     val canLoadMore: Boolean get() = visibleCount < totalInWindow

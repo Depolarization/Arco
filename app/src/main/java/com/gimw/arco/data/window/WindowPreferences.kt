@@ -140,6 +140,34 @@ private fun endpointWindow(start: Long?, end: Long?): TimeWindow? {
 
 private fun last30(today: LocalDate): TimeWindow = TimeWindow(today.minusDays(29), today)
 
+/**
+ * §7.2 默认窗口三规则（D-07）的纯实现：
+ * 1. 用户显式选过且该选择仍然有效 → 永远恢复上次选择（规则 3）；
+ * 2. 否则存在 wholeStart ≤ today ≤ wholeEnd 的赛季 → 「该赛季 · 全程」（规则 1）；
+ * 3. 否则 → 「近 30 天」（规则 2）。
+ *
+ * 赛季预设的有效性：seasonKey 必须还在 [seasons] 里（数据库被清/换账号后不再有效 ⇒ 回到默认）。
+ */
+fun effectiveSelection(
+    explicit: WindowSelection?,
+    seasons: List<SeasonShape>,
+    today: LocalDate,
+): WindowSelection {
+    val stillValid = explicit?.takeIf { saved ->
+        !saved.preset.isSeasonPreset || seasons.any { it.seasonKey == saved.seasonKey }
+    }
+    return stillValid
+        ?: seasons.firstOrNull { coversToday(it, today) }
+            ?.let { WindowSelection(WindowPreset.SEASON_WHOLE, seasonKey = it.seasonKey) }
+        ?: DEFAULT_WINDOW_SELECTION
+}
+
+/** §7.2 规则 1 的判定：天粒度比较（赛季端点 epoch → Asia/Shanghai 日历日）。 */
+private fun coversToday(season: SeasonShape, today: LocalDate): Boolean {
+    val from = season.wholeStart?.let(::epochToLocalDate) ?: return false
+    val to = season.wholeEnd?.let(::epochToLocalDate) ?: return false
+    return !today.isBefore(from) && !today.isAfter(to)
+}
 /** epoch 秒 → Asia/Shanghai 日历日（§7.1 天粒度）。 */
 private fun epochToLocalDate(epochSecond: Long): LocalDate =
     Instant.ofEpochSecond(epochSecond).atZone(ArcoConstants.ZONE).toLocalDate()

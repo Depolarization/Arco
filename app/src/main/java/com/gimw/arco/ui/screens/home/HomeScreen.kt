@@ -72,8 +72,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.R
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.window.WindowPreset
 import com.gimw.arco.data.window.WindowSelection
+import com.gimw.arco.data.window.isSeasonPreset
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.MatchStatsSummary
@@ -150,7 +152,7 @@ private fun HomeContent(vm: HomeViewModel) {
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
             item(key = "window_bar") {
-                WindowBar(state.selection, state.window, onClick = { sheetOpen = true })
+                WindowBar(state.selection, state.window, state.seasons, onClick = { sheetOpen = true })
             }
 
             val summary = state.summary
@@ -237,6 +239,7 @@ private fun HomeContent(vm: HomeViewModel) {
     if (sheetOpen) {
         WindowSheet(
             current = state.selection,
+            seasons = state.seasons,
             onDismiss = { sheetOpen = false },
             onPick = { selection ->
                 vm.setSelection(selection)
@@ -260,7 +263,12 @@ private fun HomeContent(vm: HomeViewModel) {
 
 // ── 窗口条（§8.3 列表首项）────────────────────────────────────────
 @Composable
-private fun WindowBar(selection: WindowSelection, window: TimeWindow, onClick: () -> Unit) {
+private fun WindowBar(
+    selection: WindowSelection,
+    window: TimeWindow,
+    seasons: List<SeasonEntity>,
+    onClick: () -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -279,7 +287,7 @@ private fun WindowBar(selection: WindowSelection, window: TimeWindow, onClick: (
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(presetLabelRes(selection.preset)),
+                    selectionLabel(selection, seasons),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -309,12 +317,42 @@ private fun presetLabelRes(preset: WindowPreset): Int = when (preset) {
     WindowPreset.LAST_30 -> R.string.home_preset_last30
     WindowPreset.ALL -> R.string.home_preset_all
     WindowPreset.CUSTOM -> R.string.home_preset_custom
+    // 赛季预设的正式文案带赛季名（seasonOptionLabel）；这里只是赛季行已不在库里的兜底
+    WindowPreset.SEASON_WHOLE, WindowPreset.SEASON_PLAY -> R.string.home_preset_season
 }
+
+/** §7.2：赛季选项写作「<赛季名>·全程」/「<赛季名>·游玩期」。 */
+@StringRes
+private fun seasonOptionLabelRes(preset: WindowPreset): Int =
+    if (preset == WindowPreset.SEASON_PLAY) R.string.home_season_option_play else R.string.home_season_option_whole
+
+@Composable
+private fun seasonOptionLabel(preset: WindowPreset, seasonName: String): String =
+    stringResource(seasonOptionLabelRes(preset), seasonName)
+
+@Composable
+private fun selectionLabel(selection: WindowSelection, seasons: List<SeasonEntity>): String =
+    if (!selection.preset.isSeasonPreset) {
+        stringResource(presetLabelRes(selection.preset))
+    } else {
+        val name = selection.seasonKey?.let { key -> seasons.firstOrNull { it.seasonKey == key }?.name }
+        if (name != null) seasonOptionLabel(selection.preset, name) else stringResource(presetLabelRes(selection.preset))
+    }
+
+/** 固定预设（§7.2 除赛季外的部分），赛季区单独渲染。 */
+private val fixedPresets = listOf(
+    WindowPreset.TODAY,
+    WindowPreset.LAST_7,
+    WindowPreset.LAST_30,
+    WindowPreset.ALL,
+    WindowPreset.CUSTOM,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WindowSheet(
     current: WindowSelection,
+    seasons: List<SeasonEntity>,
     onDismiss: () -> Unit,
     onPick: (WindowSelection) -> Unit,
     onRequestCustom: () -> Unit,
@@ -326,34 +364,61 @@ private fun WindowSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.sm),
             )
-            // §7.2 + 派单：M3 无赛季数据 ⇒ 只有 今天 / 近7天 / 近30天 / 全部 / 自定义，无赛季项
-            WindowPreset.values().forEach { preset ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            when (preset) {
-                                WindowPreset.CUSTOM -> onRequestCustom()
-                                else -> onPick(WindowSelection(preset))
-                            }
+            fixedPresets.forEach { preset ->
+                SheetRow(
+                    label = stringResource(presetLabelRes(preset)),
+                    selected = current.preset == preset,
+                    onClick = {
+                        when (preset) {
+                            WindowPreset.CUSTOM -> onRequestCustom()
+                            else -> onPick(WindowSelection(preset))
                         }
-                        .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.lg),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(presetLabelRes(preset)),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (current.preset == preset) {
-                        Text(
-                            stringResource(R.string.account_current),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                    },
+                )
+            }
+
+            // §7.4：赛季唯一来源是官方公告流水线 ⇒ 无赛季数据时整区不渲染（不留「暂无赛季」占位）
+            if (seasons.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.home_window_season_section),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.sm),
+                )
+                seasons.forEach { season ->
+                    listOf(WindowPreset.SEASON_WHOLE, WindowPreset.SEASON_PLAY).forEach { preset ->
+                        SheetRow(
+                            label = seasonOptionLabel(preset, season.name),
+                            selected = current.preset == preset && current.seasonKey == season.seasonKey,
+                            onClick = { onPick(WindowSelection(preset, seasonKey = season.seasonKey)) },
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Text(
+                stringResource(R.string.account_current),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

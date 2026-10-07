@@ -11,9 +11,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.window.DEFAULT_WINDOW_SELECTION
+import com.gimw.arco.data.window.SeasonShape
 import com.gimw.arco.data.window.WindowPreferences
 import com.gimw.arco.data.window.WindowSelection
+import com.gimw.arco.data.window.effectiveSelection
 import com.gimw.arco.data.window.resolveWindow
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
@@ -51,43 +54,60 @@ class HomeViewModel(
 
     private val earliestFlow = localRepo.observeEarliest(gameUid, ArcoConstants.LEVEL_ID)
 
-    private val windowFlow = combine(windowPrefs.selection, earliestFlow) { selection, earliest ->
-        selection to resolveWindow(selection, today(), earliest)
+    private val seasonFlow = localRepo.observeSeasons()
+
+    /** 一次 combine 出「生效选择 + 窗口 + 赛季列表」：默认窗口三规则（§7.2 / D-07）全在 effectiveSelection 里。 */
+    private data class WindowPlan(
+        val selection: WindowSelection,
+        val window: TimeWindow,
+        val seasons: List<SeasonEntity>,
+    )
+
+    private val windowFlow = combine(
+        windowPrefs.explicitSelection,
+        seasonFlow,
+        earliestFlow,
+    ) { explicit, seasons, earliest ->
+        val shapes = seasons.map { it.toShape() }
+        val selection = effectiveSelection(explicit, shapes, today())
+        // 只把「这次选择真正指向的那个赛季」交给纯函数，其它赛季一概不参与窗口计算
+        val picked = shapes.firstOrNull { it.seasonKey == selection.seasonKey }
+        WindowPlan(selection, resolveWindow(selection, today(), earliest, picked), seasons)
     }
 
     private fun buildState(
-        selection: WindowSelection,
-        window: TimeWindow,
+        plan: WindowPlan,
         records: List<MatchEntity>,
         requested: Int,
         earliest: Long?,
     ): HomeUiState {
         val matches = records.map { it.toDomainMatch() }
         return HomeUiState(
-            selection = selection,
-            window = window,
+            selection = plan.selection,
+            window = plan.window,
             ready = true,
-            summary = summarize(matches, window),
+            summary = summarize(matches, plan.window),
             records = records,
-            buckets = buildTrendBuckets(matches, window, today()),
+            buckets = buildTrendBuckets(matches, plan.window, today()),
             visibleCount = minOf(requested, records.size),
             hasAnyLocalRecord = earliest != null,
             currentHour = currentHour(),
+            seasons = plan.seasons,
         )
     }
 
     val uiState: StateFlow<HomeUiState> = windowFlow
-        .flatMapLatest { (selection, window) ->
+        .flatMapLatest { plan ->
             combine(
                 localRepo.observeMatchesWindow(
                     gameUid,
                     ArcoConstants.LEVEL_ID,
-                    window.fromEpochSecond,
-                    window.toEpochSecond,
+                    plan.window.fromEpochSecond,
+                    plan.window.toEpochSecond,
                 ),
                 requestedCount,
                 earliestFlow,
-            ) { records, requested, earliest -> buildState(selection, window, records, requested, earliest) }
+            ) { records, requested, earliest -> buildState(plan, records, requested, earliest) }
         }
         .stateIn(
             scope = viewModelScope,
@@ -125,3 +145,7 @@ class HomeViewModel(
             }
     }
 }
+
+/** 实体 → 纯函数入参（赛季窗口只关心这四个端点 + key，Room 类型到此为止）。 */
+private fun SeasonEntity.toShape(): SeasonShape =
+    SeasonShape(seasonKey, wholeStart, wholeEnd, playStart, playEnd)
