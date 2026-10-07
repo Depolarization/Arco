@@ -43,10 +43,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.R
+import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.sync.LocalSyncActions
+import com.gimw.arco.ui.sync.LocalSyncState
+import com.gimw.arco.ui.sync.SyncUiState
 
 @Composable
 fun MyScreen() {
@@ -91,6 +95,18 @@ fun MyScreen() {
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.account_add))
             }
+        }
+
+        item {
+            Spacer(Modifier.padding(top = 8.dp))
+            Text(
+                stringResource(R.string.my_section_sync),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+
+        item {
+            SyncSection()
         }
     }
 
@@ -194,3 +210,91 @@ private fun OtherAccountRow(
         }
     }
 }
+
+@Composable
+private fun SyncSection() {
+    val state = LocalSyncState.current
+    val actions = LocalSyncActions.current
+    Card(shape = RoundedCornerShape(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (state) {
+                is SyncUiState.Idle -> {
+                    if (state.lastSuccessAtMs == null) {
+                        Text(
+                            stringResource(R.string.sync_status_never),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Text(
+                            stringResource(
+                                R.string.sync_last_time_format,
+                                formatSyncTime(state.lastSuccessAtMs),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                is SyncUiState.Running -> {
+                    Text(
+                        stringResource(R.string.sync_running),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                is SyncUiState.Success -> {
+                    Text(
+                        stringResource(
+                            R.string.sync_success_format,
+                            state.rowsInserted,
+                            state.rowsFetched,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        stringResource(
+                            R.string.sync_last_time_format,
+                            formatSyncTime(state.finishedAtMs),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                is SyncUiState.Failed -> {
+                    Text(
+                        stringResource(
+                            when (state.kind) {
+                                com.gimw.arco.ui.sync.FailureKind.Retryable -> R.string.sync_failed_retry
+                                com.gimw.arco.ui.sync.FailureKind.Format -> R.string.sync_failed_format
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    state.lastSuccessAtMs?.let {
+                        Text(
+                            stringResource(R.string.sync_last_time_format, formatSyncTime(it)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            androidx.compose.material3.Button(
+                onClick = { actions.syncNow() },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = state !is SyncUiState.Running,
+            ) {
+                Text(stringResource(R.string.sync_button))
+            }
+        }
+    }
+}
+
+private fun formatSyncTime(ms: Long): String =
+    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        .withZone(ArcoConstants.ZONE)
+        .format(java.time.Instant.ofEpochMilli(ms))
