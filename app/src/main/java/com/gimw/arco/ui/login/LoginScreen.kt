@@ -142,7 +142,8 @@ fun LoginScreen(
             OutlinedButton(
                 onClick = viewModel::retry,
                 modifier = Modifier.fillMaxWidth(),
-                enabled = qr != null && !qr.scanned,
+                // 二维码待扫 / 失败（含过期）态都允许点；已扫待确认、Checking/Finalizing 时禁用。
+                enabled = (qr != null && !qr.scanned) || failed != null,
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
