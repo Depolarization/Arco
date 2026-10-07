@@ -1,7 +1,9 @@
 package com.gimw.arco.data.local.entity
 
 import androidx.room.Entity
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(tableName = "seasons", primaryKeys = ["seasonKey"])
 data class SeasonEntity(
     val seasonKey: String,

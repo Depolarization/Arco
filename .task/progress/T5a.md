@@ -21,7 +21,7 @@
 
 ## 步骤（每步单独 commit，前缀 M5:）
 - [x] Step0 探针 doing + 偏差登记
-- [ ] Step1 4 实体仅加 @Serializable（不改字段/表结构）+ assembleDebug
+- [x] Step1 4 实体仅加 @Serializable（不改字段/表结构）+ assembleDebug ✅（BUILD SUCCESSFUL；首跑 Kotlin 守护进程抖动复跑即绿）
 - [ ] Step2 BackupModels(BackupFile) + BackupCodec(encode/decode 纯函数) + encode→decode 往返单测
 - [ ] Step3 BackupRepository：SAF write(uri,text)/read(uri):String，openOutputStream/openInputStream + use{}
 - [ ] Step4 BackupViewModel：全量 4 表快照 + importIntoLocal(CONFLICT_REPLACE) + uiState 状态机
