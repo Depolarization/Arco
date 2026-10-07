@@ -3,7 +3,6 @@ package com.gimw.arco.data.season
 import com.gimw.arco.domain.ArcoConstants
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * 赛季公告正文（HTML）→ 三段赛程的**纯解析**（派单 §三 / 规格 §7.3 A5–A6）。
@@ -31,9 +30,9 @@ object SeasonHtmlParser {
 
     private val KIND_BY_LABEL = mapOf("准备" to Kind.PREP, "游玩" to Kind.PLAY, "展示" to Kind.SHOW)
 
-    /** 绝对端点形如 `2026/09/24 09:59`（秒可有可无）。 */
-    private val ABSOLUTE = Regex("""\d{4}/\d{1,2}/\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?""")
-    private val ABSOLUTE_FORMAT = DateTimeFormatter.ofPattern("uuuu/M/d H:m[:ss]")
+    /** 墙上时间：年/月/日 与 年-月-日 都吃，秒可选（正文与公告字段共用一份实现）。 */
+    private val WALL_CLOCK = Regex("""(\d{4})\D(\d{1,2})\D(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?""")
+
 
     /** 开放式端点的官方措辞（规格 §7.3 A6）。 */
     private const val OPEN_START_TEXT = "版本更新后"
@@ -126,9 +125,28 @@ object SeasonHtmlParser {
         if (trimmed.isEmpty()) return null
         if (trimmed.contains(OPEN_START_TEXT)) return ScheduleEndpoint.OpenStart
         if (trimmed.contains(OPEN_END_TEXT)) return ScheduleEndpoint.OpenEnd
-        val matched = ABSOLUTE.find(trimmed)?.value ?: return null
-        val absolute = runCatching { LocalDateTime.parse(matched, ABSOLUTE_FORMAT) }.getOrNull()
-            ?: return null
-        return ScheduleEndpoint.Absolute(absolute.atZone(zone).toEpochSecond())
+        val epochSec = parseWallClock(trimmed, zone) ?: return null
+        return ScheduleEndpoint.Absolute(epochSec)
+
+    }
+
+    /**
+     * 墙上时间串 -> epoch 秒；空串或凑不出时间 -> null。
+     *
+     * 分隔符走 `\D`：赛程正文里是「年/月/日」，公告 JSON 的 start_time/end_time 里是「年-月-日」，
+     * 两者是同一种东西 => 只留这一份实现，capture 层不再另写一套（换算口径一漂移就过不了 §11.2）。
+     */
+    fun parseWallClock(text: String?, zone: ZoneId = ArcoConstants.ZONE): Long? {
+        val matched = WALL_CLOCK.find(text?.trim().orEmpty()) ?: return null
+        val parts = matched.groupValues
+        val year = parts[1].toIntOrNull() ?: return null
+        val month = parts[2].toIntOrNull() ?: return null
+        val day = parts[3].toIntOrNull() ?: return null
+        val hour = parts[4].toIntOrNull() ?: return null
+        val minute = parts[5].toIntOrNull() ?: return null
+        val second = parts[6].toIntOrNull() ?: 0
+        return runCatching {
+            LocalDateTime.of(year, month, day, hour, minute, second).atZone(zone).toEpochSecond()
+        }.getOrNull()
     }
 }
