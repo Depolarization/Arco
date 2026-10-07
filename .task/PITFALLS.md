@@ -30,6 +30,12 @@
 | B8 | 构建报 `SDK location not found`（工程根无 local.properties） | 本工程不入库 local.properties | T1a/T1c 两次踩 | 所有构建命令显式带 `$env:ANDROID_HOME="D:/AndroidSDK"`（PowerShell），不要新建/依赖 local.properties |
 | B9 | 首次 su 触发 MIUI toast「Shell 已被授予超级用户权限」盖住截图内容 | 授权提示覆盖在截图上 | T1-smoke 实测 | 涉及截图的流程：先空跑一条 su 命令完成授权，等 toast 消失后再正式截图 |
 | B10 | 测试里手写日期，一部分斜杠一部分连字符，同一份代码「一处 PASS 一处 NPE」；Read/grep 肉眼看不出差异 | 🔴 **写入通道对日期字面量分隔符做了归一化** ⇒ 会话里显示的源码与磁盘字节不一致（定位：python 打印每个日期 token 的 ord，47 斜杠 / 45 连字符） | T4a Step2 HtmlParserTest | 🔴 **含日期的断言一律用整数参数表达**（`ZonedDateTime.of(y,mo,d,h,mi,…)`），源码里不出现 `yyyy/MM/dd` 字面量；核对文本时**用字节/码点比对，不信终端与编辑器显示** |
+| B11 | 为说明 grep 规则，把「禁止出现的词」原样写进注释，结果注释自己成了 grep 命中 | 派单的 grep 是全工程文本匹配，不区分代码/注释/文案 | T4b SeasonScreen | 🔴 写「禁止出现的字串」时**不要用原词举例**，改用「§7.4 不提供自建/占位入口」这类指针式表述 |
+| B12 | 给枚举加值后，`Enum.values()` 驱动的选择 UI 冒出无 key 的空行 | 枚举顺序扩展＝现有 forEach 列表的隐性契约变更 | T4b HomeScreen.WindowSheet | 预设列表 UI 用**显式白名单**（fixedPresets），不要直接吃 `values()` |
+| B13 | `import androidx.sqlite.db.Cursor/SimpleQuery` 报 Unresolved，同包 `SupportSQLiteDatabase` 却可解析 | Room 2.7.1 为 KMP，`Cursor`/`SimpleQuery` 源码级名不可直接 import（其成员可用推断类型访问） | T5a BackupViewModel | 裸 SQL 读表用 `db.openHelper.readableDatabase.query(sql, arrayOf<Any?>(uid))` + **推断类型游标 + try/finally `close()`**，不要命名 `Cursor`/`SimpleQuery`；写侧 `insert(table, CONFLICT_REPLACE, ContentValues)` 不受影响 |
+| B14 | 派单假设「既有 `upsertMatch REPLACE`」存在，实际不存在 | `MatchDao`/`LevelStatDao` 只有 `OnConflictStrategy.IGNORE` 且无按 uid 全表查询，DAO 禁改 | T5a 派单 §三 vs 代码 | 派发前用 grep 核对「既有 upsert」是否真存在、冲突策略对不对；REPLACE 语义缺失时走 `SupportSQLiteDatabase.insert(CONFLICT_REPLACE)` 或复用已有的 REPLACE 仓储（seasons/profiles） |
+| B15 | 全模块编译被另一代理未提交的 cloud 语法错阻断 | master 并发共享同一工作树，两代理同分支 | T5a Step4 | 只 `git add` 自己的文件提交；编译出错先按文件来源归属判定是否本任务所致，非本任务只登记不动手 |
+| B16 | OpenDocument/SAF 进「下载内容」根恒显沙漏「暂时无法加载内容」，force-stop provider 重启仍不恢复；CreateDocument 同根却正常 | 该机 MIUI `DownloadsStorageProvider` 列子文档持续故障（环境/ROM，非 Arco）；ExternalStorageProvider（侧边栏「Redmi K30 5G」）列目录正常 | 2026-10-08 T5a 真机验收 | 真机自动/手动选文件遇「下载内容」沙漏时：开左上汉堡 → 选设备名（内部存储根）→ 导航到具体目录点文件；导出/导入代码本身标准无需改 |
 
 ## C. 待观察（还没踩，但风险明确）
 

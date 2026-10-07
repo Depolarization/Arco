@@ -84,7 +84,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | **M2** | 真机取证 | ✅ 已提前完成 | D-01 键名 / D-02 四态映射（规格 §10.1） |
 | **M3** | 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | ✅ 完成（2026-10-08） | 25 单测全绿（真实 bin 15 例逐字命中 §8.3 + 边界 10 例）；首页四分区真机亮/暗验收过：101 条 48.2%/40·43/−3/KDA2.07，图表/连段/逐局全对；ArcoAvatar 五态兜底完备 |
 | **M4** | 公告与赛季捕获（A1–A9）+ 时间窗口/赛季选择器 | ✅ **完成（2026-10-08 真机亮/暗验收）** | T4a 数据层（公告HTTP/HTML纯解析/A1–A9/S6接线，37单测）；T4b 赛季管理页+窗口条赛季预设。真机在线捕获「霄练赛季」ann_id21900：准备09/23~09/24、游玩09/24 10:00~11/03 03:59、展示11/03~11/04 逐字命中基准；默认窗口规则①自动切赛季全程；手选游玩期持久化（重启恢复）；主代理修复空态 ready 未置位缺陷（commit 53389c1） |
-| **M5** | CloudBase 接入 + 云账号静默登录 + 跨设备下行 + 导出/导入 + `profiles` + 我的页②③ | ⬜ 未开始 | 云接入约束见规格 §12.5 |
+| **M5** | CloudBase 接入 + 云账号静默登录 + 跨设备下行 + 导出/导入 + `profiles` + 我的页②③ | 🔄 进行中（2026-10-08） | **T5a ✅ 导出/导入已真机亮/暗验收**：导出备份经 SAF 落 Downloads，文件核对 matches101/levelStats6/seasons1/profiles1、无凭据泄漏；导入经 SAF 选文件→二次确认（显示各表条数）→落库成功（B16：该机「下载内容」根列目录故障，走侧边栏内部存储根）。**T5b ✅ 云封装收工**：凭据派生（Base32 RFC4648 自实现/HMAC-SHA256/take32/空盐拒）、白名单出口、CloudBaseHttp/Gateway、33 云单测；提交至 `461dfeb`。全工程 **74 单测全绿**（主代理 `--rerun-tasks` 亲验）。**T5c ⬜ 未派发**（SyncOrchestrator 接入 + R1–R7 下行合并）。🔴 云现场验证仍 blocked（SALT 未配置 + 不支持纯账密静默注册） |
 | **M6** | 关于页 + 文案走查 + 空/错态补全 + 真机冒烟 | ⬜ 未开始 | |
 
 **v1 范围 = M0–M6 全部**（规格 §11.1）。**「完成」的定义 = 规格 §11.2 全表通过 + 真机（Redmi K30 5G）证据齐备 + 与设计稿无可见差异。**
@@ -95,10 +95,9 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| T5a | CLI qoderclicn / Qwen3.8-Flash | job-b24811b4b2c44a1688efef9ded44a8f2 | data/backup/**·4实体(仅@Serializable)·MyScreen·strings | `.task/progress/T5a.md` | 🔄 doing（2026-10-08） |
-| T5b | CLI qoderclicn / Qwen3.8-Flash | job-3de827a9532a4421b1339210c69a93a2 | app/build.gradle.kts(buildConfig)·data/cloud/**·test(cloud) | `.task/progress/T5b.md` | 🔄 doing（2026-10-08；云现场验证 blocked） |
+| — | — | — | — | — | ✅ **当前无在跑子代理**（T5a/T5b 均已收工并独立复算；下一步派发 T5c） |
 
-> 🔴 M5 云现场 4 验证 blocked：ARCO_CLOUD_SALT 全级未配置 + CloudBase 不能纯用户名密码静默注册（signup 501/error_code12）。T5a∥T5b 先行，T5c 待其收工。
+> 🔴 M5 云现场 4 验证 blocked：ARCO_CLOUD_SALT 全级未配置 + CloudBase 不能纯用户名密码静默注册（signup 501/error_code12）。T5a/T5b 已收工（T5a 真机验收、T5b 云封装 33 单测），T5c 待派发。
 
 > T4a 已完成并独立复算（37 单测全绿、epoch 逐字命中规格基准、S6 接线正确）。T4b 完成，主代理另修复空态 ready 缺陷（53389c1）。
 
