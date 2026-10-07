@@ -1,0 +1,311 @@
+package com.gimw.arco.data.sync
+
+import android.content.Context
+import android.util.Log
+import com.gimw.arco.data.auth.AuthHttp
+import com.gimw.arco.data.auth.AuthManager
+import com.gimw.arco.data.auth.CredentialStore
+import com.gimw.arco.data.auth.DeviceIdProvider
+import com.gimw.arco.data.cloud.CloudGateway
+import com.gimw.arco.data.cloud.NoopCloudGateway
+import com.gimw.arco.data.gateway.GatewayClient
+import com.gimw.arco.data.gateway.OwnRecordsClient
+import com.gimw.arco.data.gateway.ProtoCodec
+import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.local.entity.LevelStatEntity
+import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.ProfileEntity
+import com.gimw.arco.data.local.entity.SyncLogEntity
+import com.gimw.arco.data.local.entity.SyncStateEntity
+import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.domain.model.LevelFieldMapping
+import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
+import com.gimw.arco.domain.model.mapResult
+import com.gimw.arco.domain.model.matchSemanticValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import org.json.JSONException
+import java.io.IOException
+import kotlin.random.Random
+
+class SyncOrchestrator private constructor(
+    private val auth: AuthManager,
+    private val records: OwnRecordsClient,
+    private val local: LocalRepository,
+    private val cloud: CloudGateway,
+) {
+    companion object {
+        private const val TAG = "ArcoSync"
+        @Volatile private var instance: SyncOrchestrator? = null
+        fun get(context: Context): SyncOrchestrator = instance ?: synchronized(this) {
+            instance ?: create(context.applicationContext).also { instance = it }
+        }
+        private fun create(app: Context): SyncOrchestrator {
+            val deviceId = DeviceIdProvider(app)
+            val auth = AuthManager(app, deviceId, CredentialStore(app), AuthHttp())
+            val records = OwnRecordsClient(
+                credentialProvider = { auth.ugcCallCredential() },
+                deviceIdProvider = { deviceId.deviceId() },
+            )
+            return SyncOrchestrator(auth, records, LocalRepository(app), NoopCloudGateway())
+        }
+    }
+
+    private val runMutex = Mutex()
+
+    suspend fun sync(force: Boolean): SyncOutcome {
+        if (!runMutex.tryLock()) return SyncOutcome.Throttled
+        try {
+            return syncInternal(force)
+        } finally {
+            runMutex.unlock()
+        }
+    }
+
+    private suspend fun syncInternal(force: Boolean): SyncOutcome {
+        val levelId = ArcoConstants.LEVEL_ID
+        val mapping = LEVEL_FIELD_MAPPINGS[levelId]
+            ?: return SyncOutcome.DataFormatFailure("No mapping for level $levelId")
+        val startedMs = System.currentTimeMillis()
+        val nowSec = startedMs / 1000
+
+        val accountKey = auth.activeAccountKey() ?: return SyncOutcome.ReloginRequired
+        val credential = auth.loadCredential(accountKey)
+        val gameUid = credential?.gameUid
+        if (gameUid.isNullOrBlank()) return SyncOutcome.ReloginRequired
+
+        if (!force) {
+            val syncState = local.getSyncState(gameUid, levelId)
+            val lastSuccess = syncState?.lastSuccessAt
+            if (lastSuccess != null && (startedMs - lastSuccess) < ArcoConstants.SYNC_MIN_INTERVAL_MS) {
+                return SyncOutcome.Throttled
+            }
+        }
+
+        var l1Attempt = 0
+        var l2RetryUsed = false
+        while (l1Attempt <= 2) {
+            try {
+                return runOnce(gameUid, levelId, mapping, startedMs, nowSec)
+            } catch (e: GatewayClient.GatewayException) {
+                val msg = e.message ?: ""
+                if (msg.contains("UGC_TOKEN_INVALID")) {
+                    if (l2RetryUsed) return SyncOutcome.ReloginRequired
+                    l2RetryUsed = true
+                    auth.invalidateUgcToken()
+                    val freshToken = auth.ensureFreshToken()
+                    if (freshToken == null) return SyncOutcome.ReloginRequired
+                    continue
+                }
+                if (l1Attempt < 2) {
+                    l1Attempt++
+                    delay(1000L * l1Attempt * l1Attempt + Random.nextLong(500))
+                    continue
+                }
+                return handleFailure(gameUid, levelId, mapping, startedMs, nowSec, e.message, null)
+            } catch (e: IOException) {
+                if (l1Attempt < 2) {
+                    l1Attempt++
+                    delay(1000L * l1Attempt * l1Attempt + Random.nextLong(500))
+                    continue
+                }
+                return handleFailure(gameUid, levelId, mapping, startedMs, nowSec, e.message, null)
+            } catch (e: IllegalStateException) {
+                return handleFailure(gameUid, levelId, mapping, startedMs, nowSec, e.message, null, isDataFormat = true)
+            } catch (e: IllegalArgumentException) {
+                return handleFailure(gameUid, levelId, mapping, startedMs, nowSec, e.message, null, isDataFormat = true)
+            } catch (e: ProtoCodec.MalformedProtoException) {
+                return handleFailure(gameUid, levelId, mapping, startedMs, nowSec, e.message, null, isDataFormat = true)
+            } catch (e: JSONException) {
+                return handleFailure(gameUid, levelId, mapping, startedMs, nowSec, e.message, null, isDataFormat = true)
+            } catch (e: Exception) {
+                if (l1Attempt < 2) {
+                    l1Attempt++
+                    delay(1000L * l1Attempt * l1Attempt + Random.nextLong(500))
+                    continue
+                }
+                return handleFailure(gameUid, levelId, mapping, startedMs, nowSec, e.message, null)
+            }
+        }
+        return SyncOutcome.RetryableFailure("Max retries exceeded", null)
+    }
+
+    private suspend fun runOnce(
+        gameUid: String,
+        levelId: String,
+        mapping: LevelFieldMapping,
+        startedMs: Long,
+        nowSec: Long,
+    ): SyncOutcome {
+        val token = auth.ensureFreshToken()
+        if (token == null) {
+            val accountKey = auth.activeAccountKey()
+            if (accountKey == null) return SyncOutcome.ReloginRequired
+            val cred = auth.loadCredential(accountKey)
+            if (cred?.cookieString.isNullOrBlank() || cred?.gameUid.isNullOrBlank()) {
+                return SyncOutcome.ReloginRequired
+            }
+            throw IOException("Token refresh failed")
+        }
+
+        val playTimeEntries = records.playTime(listOf(levelId.toLong()))
+        val entry = playTimeEntries.find { it.levelId.toString() == levelId }
+
+        val favorites = records.collectionTinyInfo()
+        val isFavorited = favorites.any { it.levelId.toString() == levelId }
+
+        if (isFavorited) {
+            try {
+                records.collectionList()
+            } catch (e: Exception) {
+                Log.w(TAG, "collectionList failed", e)
+            }
+        }
+
+        val gameRecordPage = records.gameRecords(levelId)
+        val gameRecords = gameRecordPage.records
+
+        var profile: ProfileEntity? = null
+        try {
+            val homeInfo = records.creatorHomeInfo(gameUid.toLong())
+            profile = ProfileEntity(
+                gameUid = gameUid,
+                nickname = homeInfo.nickname,
+                avatarType = homeInfo.avatarType,
+                avatarFullKey = homeInfo.avatarFullKey,
+                avatarThumbKey = homeInfo.avatarThumbKey,
+                fetchedAt = startedMs,
+            )
+            local.upsertProfile(profile)
+        } catch (e: Exception) {
+            Log.w(TAG, "creatorHomeInfo failed", e)
+        }
+
+        val before = local.countMatches(gameUid, levelId)
+        val entities = gameRecords.mapNotNull { r ->
+            val playAt = r.playAtUnixSec ?: return@mapNotNull null
+            MatchEntity(
+                gameUid = gameUid,
+                levelId = levelId,
+                playAt = playAt,
+                kill = matchSemanticValue(r.kv.map { it.key to it.value }, mapping.killKeys),
+                death = matchSemanticValue(r.kv.map { it.key to it.value }, mapping.deathKeys),
+                assist = matchSemanticValue(r.kv.map { it.key to it.value }, mapping.assistKeys),
+                result = mapResult(r.resultRaw, mapping),
+                resultRaw = r.resultRaw,
+                rawKv = r.rawKvJson.ifEmpty { "[]" },
+                schemaVersion = mapping.schemaVersion,
+                syncedAt = startedMs,
+                cloudSynced = false,
+            )
+        }
+        local.appendMatches(entities)
+        val after = local.countMatches(gameUid, levelId)
+        val inserted = after - before
+        val fetched = gameRecords.size
+
+        val prevStat = local.latestLevelStat(gameUid, levelId)
+        val currentTotalSeconds = entry?.totalPlaySeconds
+        if (prevStat?.totalPlaySeconds != null && currentTotalSeconds != null &&
+            currentTotalSeconds > prevStat.totalPlaySeconds && inserted == 0) {
+            Log.w(TAG, "Play time increased but no new matches inserted: possible miss")
+        }
+
+        val levelStat = LevelStatEntity(
+            gameUid = gameUid,
+            levelId = levelId,
+            capturedAt = startedMs,
+            totalPlaySeconds = entry?.totalPlaySeconds,
+            lastPlayAt = entry?.lastPlayAtUnixSec,
+            officialTotalMatches = null,
+            isFavorited = isFavorited,
+        )
+        local.upsertLevelStat(levelStat)
+
+        val cloudResult = cloud.uploadNew(entities, levelStat, profile)
+        if (!cloudResult.ok) {
+            Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
+        }
+
+        val oldestPlayAt = gameRecords.mapNotNull { it.playAtUnixSec }.minOrNull()
+        val oldestAgeDays = oldestPlayAt?.let { (nowSec - it) / 86400.0 }
+
+        local.upsertSyncState(
+            SyncStateEntity(
+                gameUid = gameUid,
+                levelId = levelId,
+                lastSuccessAt = startedMs,
+                lastAttemptAt = startedMs,
+                lastRetcode = 0,
+                lastErrorMsg = null,
+                oldestAgeDays = oldestAgeDays,
+                rowsLastSync = fetched,
+            )
+        )
+        local.appendSyncLog(
+            SyncLogEntity(
+                id = "$gameUid-$nowSec",
+                gameUid = gameUid,
+                levelId = levelId,
+                startedAt = nowSec,
+                durationMs = System.currentTimeMillis() - startedMs,
+                rowsFetched = fetched,
+                rowsInserted = inserted,
+                oldestAgeDays = oldestAgeDays,
+                retcode = 0,
+                ok = true,
+                schemaVersion = mapping.schemaVersion,
+            )
+        )
+
+        return SyncOutcome.Success(fetched, inserted, oldestAgeDays, startedMs)
+    }
+
+    private suspend fun handleFailure(
+        gameUid: String,
+        levelId: String,
+        mapping: LevelFieldMapping,
+        startedMs: Long,
+        nowSec: Long,
+        message: String?,
+        retcode: Long?,
+        isDataFormat: Boolean = false,
+    ): SyncOutcome {
+        val prevSyncState = local.getSyncState(gameUid, levelId)
+        val sanitizedMsg = message?.take(100) ?: "Unknown error"
+
+        local.upsertSyncState(
+            SyncStateEntity(
+                gameUid = gameUid,
+                levelId = levelId,
+                lastSuccessAt = prevSyncState?.lastSuccessAt,
+                lastAttemptAt = startedMs,
+                lastRetcode = retcode,
+                lastErrorMsg = sanitizedMsg,
+                oldestAgeDays = prevSyncState?.oldestAgeDays,
+                rowsLastSync = prevSyncState?.rowsLastSync,
+            )
+        )
+        local.appendSyncLog(
+            SyncLogEntity(
+                id = "$gameUid-${nowSec}-fail",
+                gameUid = gameUid,
+                levelId = levelId,
+                startedAt = nowSec,
+                durationMs = System.currentTimeMillis() - startedMs,
+                rowsFetched = 0,
+                rowsInserted = 0,
+                oldestAgeDays = prevSyncState?.oldestAgeDays,
+                retcode = retcode,
+                ok = false,
+                schemaVersion = mapping.schemaVersion,
+            )
+        )
+
+        return if (isDataFormat) {
+            SyncOutcome.DataFormatFailure(sanitizedMsg)
+        } else {
+            SyncOutcome.RetryableFailure(sanitizedMsg, retcode)
+        }
+    }
+}
