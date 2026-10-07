@@ -1,6 +1,6 @@
 # T4b 探针 · M4 赛季管理页 + 窗口条赛季预设
 
-- 状态：✅ done（2026-10-08 收工，5 个 commit，37 单测全绿）
+- 状态：✅ done（2026-10-08 收工，5 个 commit，37 单测全绿。🔯 主代理真机验收时发现并修复空态 ready 未置位缺陷，commit 53389c1，亮/暗走查全通过）
 - 派单：`.task/dispatch/T4b.txt`
 - 前置：T4a 数据层已完成并独立复算（37 单测，epoch 逐字命中基准）
 - 独占：ui/screens/season/**(新)、ArcoNavHost、MyScreen、WindowPreferences、Home*、strings.xml
