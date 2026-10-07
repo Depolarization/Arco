@@ -1,0 +1,102 @@
+【任务 ID】T4a（Arco 工程 · M4 赛季捕获数据层：公告 HTTP + HTML 纯解析 + A1–A9 + S6 接线 + 离线单测）
+
+【开工前必读（顺序不可跳）】
+1. d:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md
+2. d:\AndroidStudioProjects\Arco\.task\PITFALLS.md
+3. d:\AndroidStudioProjects\Arco\ARCO-产品设计规格.md 的 §7.1、§7.2、§7.3、§7.4、§11.2（赛季解析行）
+
+【工程根】d:\AndroidStudioProjects\Arco（分支 master；包名 com.gimw.arco）
+
+【一、独占文件（只允许动这些）】
+1. 新建 `app/src/main/java/com/gimw/arco/data/season/AnnouncementModels.kt`
+2. 新建 `.../data/season/AnnouncementHttp.kt`
+3. 新建 `.../data/season/SeasonHtmlParser.kt`
+4. 新建 `.../data/season/SeasonCapture.kt`
+5. 修改 `data/local/dao/SeasonDao.kt`（只加一个查询，不改既有两方法）
+6. 修改 `data/local/LocalRepository.kt`（只加一个委托）
+7. 修改 `data/sync/SyncOrchestrator.kt`（S6 best-effort 接线，见第五节）
+8. 新建 `app/src/test/java/com/gimw/arco/data/season/` 下测试类
+9. 复制测试资源到 `app/src/test/resources/`（见第六节）
+🔴 禁止改任何 `ui/**`、`strings.xml`、`domain/**`、其它 DAO。
+
+【二、HTTP（免鉴权 GET，OkHttp 4.12.0 + kotlinx.serialization 1.7.3，已在工程）】
+接口（2026-10-08 在线实证，retcode=0）：
+- getAnnList：`https://hk4e-ann-api.mihoyo.com/common/hk4e_cn/announcement/api/getAnnList`
+- getAnnContent：`https://hk4e-ann-static.mihoyo.com/common/hk4e_cn/announcement/api/getAnnContent`
+query（务必逐字；🔴 platform 必须 pc，android/ios 实测 total=0）：
+  game=hk4e & game_biz=hk4e_cn & lang=zh-cn & auth_appid=announcement & authkey_ver=1
+  & bundle_id=hk4e_cn & channel_id=1 & level=60 & platform=pc & region=<gameRegion，默认 cn_gf01>
+  & sdk_presentation_style=fullscreen & sdk_screen_transparent=true & sign_type=2 & uid=<gameUid>
+🔴 必带真实 gameUid（PITFALLS A4：缺 uid 会被误判为接口不可靠）。getAnnContent 忽略 ann_id，返回全量正文。
+
+响应模型（@Serializable，IgnoreUnknownKeys；只建需要的字段）：
+- AnnListResponse.data.list: List<AnnGroup>；AnnGroup(type_id:Int, type_label:String?, list:List<AnnMeta>)
+- AnnMeta：ann_id:Long, title, subtitle:String?, start_time:String?, end_time:String?（时间是 "yyyy-MM-dd HH:mm:ss"，时区 Asia/Shanghai）
+- AnnContentResponse.data.list: List<AnnContent>；AnnContent(ann_id:Long, title, content:String)
+HTTP 失败/retcode≠0 → 抛 IOException/IllegalStateException，禁止吞成空。
+
+【三、SeasonHtmlParser.kt —— 全部纯函数（零 Android 依赖，可 JVM 单测）】
+对某条赛季公告 content（HTML）：
+1. HTML 实体解码：&lt;→<  &gt;→>  &amp;→&（先把转义的 <t> 还原）。
+2. `<t ...>inner</t>` 替换为 inner（保留 inner，不加/不删换行）。
+3. 剥离其余所有 HTML 标签（<p>/<span> 等），得到纯文本。
+4. 截取「〓赛季时间〓」到下一个「〓」之间的块。
+5. 逐行正则：`赛季(准备|游玩|展示)期：\s*(.+?)\s*~\s*(.+)`，左右端各自 trim。
+6. 端点归类（返回 sealed/枚举）：
+   - `2026/MM/dd HH:mm` → 绝对（ZoneId Asia/Shanghai）→ epoch 秒
+   - 含「版本更新后」→ OpenStart（用版本公告 start_time 填）
+   - 含「版本结束」→ OpenEnd（用版本公告 end_time 填）
+   - 空/无法解析 → null（填补后仍缺也存 null）
+参照 `.document/evidence/ann-21900-season-plain.txt`（剥标签后应得文本）。
+产物：data class ParsedSchedule(prep:Pair<End?,End?>, play:Pair, show:Pair) 之类，语义清晰即可。
+
+【四、SeasonCapture.kt —— A1–A9（逐字实现 §7.3）】
+依赖注入：AnnouncementHttp（可传 fake 做测试）、LocalRepository（写 seasons）。
+`suspend fun capture(gameUid: String, region: String = "cn_gf01"): SeasonCaptureResult`
+- A1 getAnnList；A2 取 type_id==26 分组；
+- A3 该组内标题匹配正则 `「(.+?)」\s*赛季开启公告说明` → annId、seasonName（21900→「霄练赛季」）；
+  同时在 type_id==2（游戏公告）组找标题 `「.+?」\s*(\d+\.\d+)\s*版本更新说明` → 取 versionLabel（7.1）及该条 start_time/end_time（2026-09-23 07:00:00 / 2026-11-04 06:00:00）；
+- A4 getAnnContent；A5 按 annId 取 content 交 SeasonHtmlParser；
+- A6 开放端点用版本 start/end 填（parse "yyyy-MM-dd HH:mm:ss"，Asia/Shanghai）；
+- A7 wholeStart/wholeEnd = 版本公告 start/end（epoch 秒）；
+- A8 seasonKey = "$versionLabel-$seasonName"（"7.1-霄练赛季"）；
+- A9 upsert SeasonEntity：name=seasonName，versionLabel，8 个赛程端点，wholeStart/End，annId=21900，
+  source 恒 "OFFICIAL"，parsedBy=1，capturedAt=now。
+任一步失败：返回 SeasonCaptureResult.Failed(reason)，**不抛、不覆盖既有赛季**（§7.4 降级）。
+
+【五、DAO / Repository / S6 接线】
+- SeasonDao 加：`@Query("SELECT * FROM seasons ORDER BY capturedAt DESC") fun observeAll(): Flow<List<SeasonEntity>>`
+- LocalRepository 加：`fun observeSeasons(): Flow<List<SeasonEntity>>`（直委托，Room Flow 主线程安全）。
+- SyncOrchestrator：在 runOnce 中主数据成功落库后（建议 levelStats 落库后、写 syncState 前），
+  best-effort：`try { SeasonCapture(http, local).capture(gameUid, region) } catch(e){ Log.w(...) }`；
+  失败只 Log，**不影响** SyncOutcome.Success。自己组装依赖（AnnouncementHttp 内部可直接 OkHttp）。
+  🔴 不得为它加新的重试/阻塞；保持 §5.2 其余步骤不变。
+
+【六、测试资源（字节复制，禁改）】
+- `ann-21900-season-raw.html` → app/src/test/resources/ann-21900-season-raw.html
+- `annlist-live-20261008.json` → test/resources/annlist.json
+- `anncontent-live-20261008.json` → test/resources/anncontent.json
+复制后用 sha256 断言与源一致（写进测试或构建自检均可）。
+
+【七、离线单测（必须全绿）】
+1. HtmlParserTest：raw html → 断言：
+   - 游玩期 = 2026/09/24 10:00 ~ 2026/11/03 03:59（epoch，Asia/Shanghai）
+   - 准备期上界 2026/09/24 09:59；展示期下界 2026/11/03 04:00；
+   - 开放端（版本更新后/结束）被正确识别为 Open 类型（填值在 capture 层，parser 只标 Open）。
+2. SeasonCaptureTest：用 resources 的 annlist/anncontent + 真实/内存 repo（可 fake LocalRepository 接口，
+   或用 in-memory Room ArcoDatabase）：断言 annId=21900、name=霄练赛季、versionLabel=7.1、
+   seasonKey=7.1-霄练赛季、source=OFFICIAL、parsedBy=1；
+   wholeStart=2026-09-23 07:00 对应 epoch、wholeEnd=2026-11-04 06:00；准备期下界/展示期上界被版本值填补；
+   连跑两次 seasons 行数不变（幂等）。
+3. 失败路径：fake client 抛错 → SeasonCaptureResult.Failed 且不写/不覆盖。
+
+【八、铁律与自检】
+- 时区一律 Asia/Shanghai（ArcoConstants.ZONE），禁止依赖本机默认时区（PITFALLS B5）。
+- 分步 commit，前缀 `M4:`；探针 `.task/progress/T4a.md`（doing→各步→done）。
+- 自检（PowerShell，无 local.properties）：
+  $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+  ./gradlew :app:assembleDebug；./gradlew :app:testDebugUnitTest   必须全绿。
+  （网络测试不要依赖外网：用 resources/fake，避免 flaky。）
+
+【九、收工报告（≤200字）】新增/修改文件、commit 哈希、单测数与全绿结果、三段赛程实测 epoch、
+seasonKey、幂等验证、有无未实现项。

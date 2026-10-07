@@ -82,8 +82,8 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | **M0** | 工程骨架 + 主题 + 导航（2 项）+ 登录墙 UI + 多账号 UI + **生成 keystore** | ✅ **已完成（2026-10-07）** | T1a 骨架/T1c 导航账号UI/T1d 登录墙 + T1-smoke 13 项全过；debug+release 清构建成功；release 经 root 装机；详见各探针 |
 | **M1** | 鉴权 + 网关 + protobuf + Room（6 表）+ 同步编排 | ✅ **已完成（2026-10-08 真机验收通过）** | T2a Room/T2b auth/T2c gateway/T2d sync 编排/T2e 登录接线；提交链 `12f5d64`→`5f34678`（HEAD 见 git log）。真机实测：扫码登录拿 ugc_token；首同步 **93 条**（当时窗口值）写入，四态 WIN39/LOSE38/FINISHED15/UNFINISHED1；E6 头像昵称 Oscuro 入库；**重放 0 新增=幂等**；断网启动进主页不崩、数据可读；重装保留数据。另修刷新按钮失败态禁用缺陷 |
 | **M2** | 真机取证 | ✅ 已提前完成 | D-01 键名 / D-02 四态映射（规格 §10.1） |
-| **M3** | 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | 🔄 进行中（2026-10-08） | **T3a/T3b 已完成并复算**：25/25 单测全绿（真实 bin 验收 15 例逐字命中 §8.3 基准表 + 边界 10 例）；五态 ResultTag/KpiTile/四图表 Canvas 自绘。下一步 T3c 首页四分区 |
-| **M4** | 公告与赛季捕获（A1–A9）+ 时间窗口/赛季选择器 | ⬜ 未开始 | 离线单测素材 `.document/evidence/ann-21900-season-raw.html` |
+| **M3** | 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | ✅ 完成（2026-10-08） | 25 单测全绿（真实 bin 15 例逐字命中 §8.3 + 边界 10 例）；首页四分区真机亮/暗验收过：101 条 48.2%/40·43/−3/KDA2.07，图表/连段/逐局全对；ArcoAvatar 五态兜底完备 |
+| **M4** | 公告与赛季捕获（A1–A9）+ 时间窗口/赛季选择器 | 🔄 进行中（2026-10-08） | T4a 数据层派发中（公告 HTTP 已在线实证 platform=pc；HTML 解析/SeasonCapture/S6）；T4b 赛季管理 UI 待 T4a 后 |
 | **M5** | CloudBase 接入 + 云账号静默登录 + 跨设备下行 + 导出/导入 + `profiles` + 我的页②③ | ⬜ 未开始 | 云接入约束见规格 §12.5 |
 | **M6** | 关于页 + 文案走查 + 空/错态补全 + 真机冒烟 | ⬜ 未开始 | |
 
@@ -95,7 +95,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| T3c | CLI qoderclicn / Qwen3.8-Flash | job-0b4c52007d20425b83fce7805bc082dd | ui/screens/home/**·data/window/**·MatchDao/LocalRepository(加方法)·strings(加键) | `.task/progress/T3c.md` | 🔄 doing（2026-10-08） |
+| T4a | CLI qoderclicn / Qwen3.8-Flash | job-4e2f6b4230ad4cc4965652358f94e716 | data/season/**·SeasonDao/LocalRepository(加1方法)·SyncOrchestrator(S6)·test(season) | `.task/progress/T4a.md` | 🔄 doing（2026-10-08） |
 
 > 派发前先看这张表 + `.task/任务清单-main.md` 的文件占用锁，**确认目标文件未被占用**；冲突则串行。
 

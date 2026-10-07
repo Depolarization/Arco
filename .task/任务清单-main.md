@@ -91,9 +91,9 @@
 
 | 区块 | 对应规格 | 状态 |
 |---|---|---|
-| T2 · M1 鉴权 + 网关 + protobuf + Room(6 表) + 同步编排 | §11.1 M1 / §4 / §5 | 🔄 doing（2026-10-08；T2a∥T2b 先行 → T2c → T2d） |
-| T3 · M3 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | §11.1 M3 / §6 / §8.3 | ⬜ pending |
-| T4 · M4 公告与赛季捕获 + 时间窗口/赛季选择器 | §11.1 M4 / §7 | ⬜ pending |
+| T2 · M1 鉴权 + 网关 + protobuf + Room(6 表) + 同步编排 | §11.1 M1 / §4 / §5 | ✅ done（2026-10-08 真机验收） |
+| T3 · M3 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | §11.1 M3 / §6 / §8.3 | ✅ done（2026-10-08；真机亮/暗验收） |
+| T4 · M4 公告与赛季捕获 + 时间窗口/赛季选择器 | §11.1 M4 / §7 | 🔄 doing（2026-10-08；T4a 数据层先行 → T4b UI） |
 | T5 · M5 CloudBase + 跨设备下行 + 导出/导入 + 我的页②③ | §11.1 M5 / §4.2 / §5.6 / §12.5 | ⬜ pending |
 | T6 · M6 关于页 + 文案走查 + 空/错态 + 真机冒烟 | §11.1 M6 / §9 | ⬜ pending |
 
@@ -143,7 +143,30 @@
 - **验收方式**：主代理独立复算（git show --stat + 抽审 diff + 亲跑单测与构建）；不采信子代理自述
 - **派单文件**：`.task/dispatch/T3a.txt` · `T3b.txt` · `T3c.txt`
 - **探针**：`.task/progress/T3a.md` · `T3b.md` · `T3c.md`
-- **状态**：🔄 doing（2026-10-08）
+- **状态**：✅ done（2026-10-08；25 单测全绿 + 真机亮/暗验收）
+
+---
+
+### T4 · M4 公告与赛季捕获（A1–A9）+ 时间窗口/赛季选择器
+
+- **档位**：2 档；**依赖顺序**：**T4a（数据层/纯解析+单测+S6 接线）→ T4b（赛季管理页 + 窗口条赛季预设）**（串行：T4b 读 T4a 的 seasons Flow）
+- **子任务独占文件**：
+  - **T4a 赛季捕获数据层**：新建 `app/src/main/java/com/gimw/arco/data/season/**`（`AnnouncementHttp.kt` 免鉴权 GET、`AnnouncementModels.kt` @Serializable、`SeasonHtmlParser.kt` 纯函数、`SeasonCapture.kt` A1–A9 编排）；`data/local/dao/SeasonDao.kt`（加 `observeAll(): Flow<List<SeasonEntity>>`）；`data/local/LocalRepository.kt`（加 `observeSeasons()` 委托）；`data/sync/SyncOrchestrator.kt`（S6：best-effort 调 SeasonCapture，失败不阻断，见下）；`app/src/test/java/com/gimw/arco/data/season/**`（离线单测）；测试资源（复制 raw html + annlist/anncontent JSON 到 test/resources）。🔴 **禁止改 `ui/**` 与 `strings.xml`**
+  - **T4b 赛季管理 UI + 窗口条**：新建 `ui/screens/season/SeasonScreen.kt`（§8.5.1 列表 + [重新抓取] + 空态）；`ui/navigation/ArcoNavHost.kt`（加二级路由 `seasons`，从我的页进入；nav graph 加 composable，TopAppBar 标题随路由；不改一级 destinations 与 NavHost startDestination 铁律）；`ui/screens/home/HomeScreen.kt` + `data/window/WindowPreferences.kt`（窗口条加赛季两项：赛季全程/赛季游玩期，无赛季数据时不出现；默认窗口规则 §7.2 优先赛季）；`ui/screens/my/MyScreen.kt`（加「赛季管理」入口行）；`strings.xml`（只加新键）。
+- **参照物（绝对路径）**：
+  - 规格 §7.1–7.2（窗口模型/预设/默认规则）/ §7.3（A1–A9 逐字算法）/ §7.4（唯一官方来源、无兜底、空态文案）/ §8.5.1（赛季管理页）/ §11.2 赛季解析验收
+  - 离线素材：`.document/evidence/ann-21900-season-raw.html`（官方正文 HTML）· `ann-21900-season-plain.txt`（剥标签参照）· `annlist-live-20261008.json` / `anncontent-live-20261008.json`（在线实证全量）
+- **完成标准（全部满足才算完成）**：
+  ① **离线单测**：从 `ann-21900-season-raw.html` 解析出三段赛程，断言 **游玩期 = 2026/09/24 10:00 ~ 2026/11/03 03:59**（epoch，Asia/Shanghai）；准备期上界 2026/09/24 09:59、下界由版本公告 start_time 填；展示期下界 2026/11/03 04:00、上界由版本公告 end_time 填。
+  ② **A1–A9 端到端**：用 test/resources 的 annlist/anncontent（或注入 fake client）跑 SeasonCapture：type_id=26 分组 → 标题「(.+?)赛季开启公告说明」得 annId=21900、name=`霄练赛季`；游戏公告组版本条目得 versionLabel=`7.1`；seasonKey=`7.1-霄练赛季`；wholeStart/wholeEnd=版本公告 start/end；产出的 SeasonEntity source 恒 `"OFFICIAL"`、parsedBy≥1；upsert 幂等（跑两次 seasons 行数不变）。
+  ③ **HTML 纯函数边界**：`<t>` 标签替换保留 inner；其余标签剥离；`&lt;/&gt;/&amp;` 实体解码；开放式端点「7.1版本更新后/结束」识别并用版本 start/end 填补，仍缺存 null；块截取严格限定「〓赛季时间〓」到下一「〓」。
+  ④ **S6 接线**：SyncOrchestrator 在主数据落库后 best-effort 执行赛季捕获；失败只 Log、保留既有赛季、不改变同步成功结果（§7.3 降级）。
+  ⑤ **T4b UI**：赛季管理列表（名/版本/三段日期/`官方`+ann_id）+[重新抓取]；空态「尚未捕获到赛季」+上次时间+[重新抓取]，**无**手动创建/敬请期待；窗口条在有进行中赛季时出「赛季全程/赛季游玩期」两项，默认窗口按 §7.2 优先赛季，用户手选优先恢复；主代理真机亮/暗截图走查。
+  ⑥ 主代理亲跑 `./gradlew :app:testDebugUnitTest` 全绿 + assembleDebug；UI grep 无「手动创建/即将/敬请期待」。
+- **验收方式**：主代理独立复算（git show --stat + 抽审 + 亲跑单测构建）+ 真机截图；不采信子代理自述
+- **派单文件**：`.task/dispatch/T4a.txt` · `T4b.txt`
+- **探针**：`.task/progress/T4a.md` · `T4b.md`
+- **状态**：🔄 doing（2026-10-08，T4a 派发中）
 
 ---
 
