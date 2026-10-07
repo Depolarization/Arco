@@ -39,4 +39,68 @@
     <string name="sync_last_time_format">上次同步：%1$s</string>
     <string name="login_qr_expired">二维码已过期</string>
     <string name="login_failed_generic">登录失败，请重试</string>
+
+    <!-- ── T3c · 首页「游玩」（规格 §8.3 / §7.2 / §8.0.4）── -->
+    <string name="home_preset_today">今天</string>
+    <string name="home_preset_last7">近 7 天</string>
+    <string name="home_preset_last30">近 30 天</string>
+    <string name="home_preset_all">全部</string>
+    <string name="home_preset_custom">自定义</string>
+    <string name="home_window_sheet_title">选择时间范围</string>
+    <string name="home_window_range">%1$s - %2$s</string>
+    <string name="home_window_confirm">确定</string>
+
+    <string name="home_section_overview">总览</string>
+    <string name="home_section_trend">趋势</string>
+    <string name="home_section_rhythm">节奏</string>
+    <string name="home_section_records">逐局记录</string>
+
+    <string name="home_kpi_matches">场次</string>
+    <string name="home_kpi_win_rate">胜率</string>
+    <string name="home_kpi_win_lose">胜 / 负</string>
+    <string name="home_kpi_net_wins">净胜</string>
+    <string name="home_kpi_avg_kda">场均 K/D/A</string>
+    <string name="home_kpi_kda">KDA</string>
+
+    <string name="result_win">胜利</string>
+    <string name="result_lose">失败</string>
+    <string name="result_finished">完成</string>
+    <string name="result_unfinished">未完成</string>
+    <string name="result_unknown">未知</string>
+
+    <string name="home_legend_item">%1$s %2$d（%3$s）</string>
+    <string name="home_footnote_win_rate">胜率 = 胜利 ÷（胜利 + 失败），不含完成 / 未完成的对局</string>
+    <string name="home_footnote_avg_kda">场均按有战绩的 %1$d 局计算（不含完成 / 未完成）</string>
+    <string name="home_footnote_four_states">「完成」= 本局正常结束但未产生战绩；「未完成」= 中途直接退出。两者都不计入胜率分母</string>
+
+    <string name="home_metric_counts">场次</string>
+    <string name="home_metric_win_rate">胜率</string>
+    <string name="home_metric_kda">KDA</string>
+    <string name="home_chart_empty">这段时间没有记录</string>
+
+    <string name="home_active_hours">活跃时段</string>
+    <string name="home_result_flow">对局走势</string>
+    <string name="home_timeline_desc">共 %1$d 局</string>
+    <string name="home_streak_longest_win">最长连胜</string>
+    <string name="home_streak_longest_lose">最长连败</string>
+    <string name="home_streak_current_win">当前连胜</string>
+    <string name="home_streak_current_lose">当前连败</string>
+    <string name="home_streak_current_none">当前连胜 / 连败</string>
+
+    <string name="home_day_header">%1$s %2$s · %3$d 局</string>
+    <string name="home_match_stats">K %1$s / D %2$s / A %3$s</string>
+    <string name="home_no_stats">本局无战绩</string>
+    <string name="home_load_more">加载更多</string>
+    <string name="home_footnote_completeness">数据说明 · 官方仅保留最近约 30 天的逐局记录，每次同步都会存档，超期无法找回</string>
+
+    <!-- 周一..周日（下标 = DayOfWeek.value - 1）-->
+    <string-array name="weekday_short">
+        <item>周一</item>
+        <item>周二</item>
+        <item>周三</item>
+        <item>周四</item>
+        <item>周五</item>
+        <item>周六</item>
+        <item>周日</item>
+    </string-array>
 </resources>
