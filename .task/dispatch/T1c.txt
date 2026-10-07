@@ -1,0 +1,159 @@
+你是 Arco Android 工程的子代理，任务 ID = T1c。开工前必读（按顺序，不许跳）：
+1. D:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md（子代理纪律，全部）
+2. D:\AndroidStudioProjects\Arco\.task\PITFALLS.md（已踩的坑）
+3. 本派单全部内容。
+
+# 一、工程背景与前置状态
+
+- 工程根：D:\AndroidStudioProjects\Arco（PowerShell）。包名 com.gimw.arco，Kotlin + Compose。
+- T1a 已完成并 commit：gradle 骨架、AndroidManifest、res（含 strings.xml 全部键、三張头像占位图）、
+  ui/theme（ArcoTheme）、ui/login/AccountContract.kt（ArcoAccount / AccountActions /
+  LocalAccounts / LocalAccountActions）、ui/login/AppGate.kt 临时桩。
+  你开工前先读这两个文件确认契约（逐字以它们为准，不许修改）：
+  - app/src/main/java/com/gimw/arco/ui/login/AccountContract.kt
+  - app/src/main/java/com/gimw/arco/domain/ArcoConstants.kt
+- 只读区（禁止修改）：ARCO-产品设计规格.md、.document/**、GIGI、GIMW、res/**、AccountContract.kt。
+
+# 二、你独占的文件（只能创建/修改这 4 个）
+
+- app/src/main/java/com/gimw/arco/ui/navigation/ArcoNavHost.kt
+- app/src/main/java/com/gimw/arco/ui/components/ArcoAvatar.kt
+- app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt
+- app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt
+
+# 三、参照物（先读再写）
+
+- D:\AndroidStudioProjects\GIGI\app\src\main\java\com\gigi\tcg\ui\navigation\GigiNavHost.kt
+  （Scaffold + NavigationBar/Rail、TabMemory、恒定 startDestination、navigateToTab 的成熟写法）
+- ARCO-产品设计规格.md §8.0（设计系统/间距/圆角）、§8.1（导航）、§8.4.0（账号操作语义）、
+  §8.4.1（头像规范）、§9（文案）。
+
+# 四、必须产出的具体内容
+
+## 1) ui/navigation/ArcoNavHost.kt
+
+package com.gimw.arco.ui.navigation。照 GigiNavHost 的机制（含其顶部注释里的 V39-C 教训），
+简化为本期 2 个 destination：
+
+```kotlin
+private data class ArcoDestination(
+    val route: String,
+    val icon: ImageVector,
+    @StringRes val labelRes: Int,
+)
+private val destinations = listOf(
+    ArcoDestination("home", Icons.Outlined.QueryStats, R.string.nav_home),
+    ArcoDestination("my",   Icons.Outlined.Person,      R.string.nav_my),
+)
+```
+
+无参 @Composable fun ArcoNavHost()，要求：
+
+- 从 LocalAccounts.current 取当前账号 gameUid（firstOrNull{it.isCurrent}）作为 key 量。
+- key(currentUid) { … }：内部 rememberNavController()；TabMemory 照抄 GIGI
+  （非 State 的普通类，LaunchedEffect 记录当前 baseRoute，图起点 = remember { tabMemory.route }）；
+  NavHost(startDestination=graphStartDestination) 在本 key 作用域内必须恒定。
+- BoxWithConstraints：maxWidth≥840dp 用 NavigationRail（rail 与 NavHost 放在同一 Row），
+  否则 Scaffold.bottomBar 用 NavigationBar；NavigationBarItem / NavigationRailItem 的
+  selected=baseRoute==dest.route，onClick=navigateToTab(dest.route)，icon+label 齐全，
+  label 单行省略；modifier.semantics { role=Role.Tab; selected=… }。
+- topBar：CenterAlignedTopAppBar（规格 §8.1 要求居中标题），title=当前 baseRoute 对应 labelRes
+  （stringResource）；无 navigationIcon、无 actions。
+- NavHost 内只注册：composable("home"){ HomeScreen() }；composable("my"){ MyScreen() }。
+- private fun NavHostController.navigateToTab(route:String)：照抄 GIGI
+  （popUpTo(findStartDestination){saveState=true}; launchSingleTop; restoreState）。
+
+## 2) ui/components/ArcoAvatar.kt
+
+package com.gimw.arco.ui.components。全应用唯一头像组件（规格 §8.4.1）：
+
+```kotlin
+@Composable
+fun ArcoAvatar(
+    avatarType: Int?,          // 千星 f1
+    avatarThumbKey: String?,   // 自定义头像缩略图 key
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+)
+```
+
+实现要求：
+
+- 外层 Box(modifier.size(size).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))。
+- avatarThumbKey != null → 🔴 忽略 avatarType：
+  AsyncImage(
+      model = ImageRequest.Builder(LocalContext.current)
+          .data("${ArcoConstants.AVATAR_CDN}/$avatarThumbKey")
+          .crossfade(true).diskCacheKey(avatarThumbKey).build(),
+      contentDescription = null,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.matchParentSize(),
+      placeholder = painterResource(R.drawable.avatar_placeholder_default),
+      error = painterResource(R.drawable.avatar_placeholder_default),
+  )
+- avatarThumbKey == null → 按 avatarType 选内置图：
+  900001→R.drawable.avatar_placeholder_male；900002→R.drawable.avatar_placeholder_female；
+  其它（含 900003/null/未知）→R.drawable.avatar_placeholder_default。
+  Image(painterResource(res), null, ContentScale.Crop, Modifier.matchParentSize())。
+
+## 3) ui/screens/home/HomeScreen.kt
+
+package com.gimw.arco.ui.screens.home。M0 诚实占位页（不填任何假数字）：
+Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally)：
+Icon(Icons.Outlined.QueryStats, modifier=Modifier.size(48.dp), tint=primary)；
+Spacer(12)；Text(stringResource(R.string.login_title), style=titleLarge)。
+（"Arco" 是品牌名，复用 login_title；禁止硬编码中文。）
+
+## 4) ui/screens/my/MyScreen.kt
+
+package com.gimw.arco.ui.screens.my。多账号管理 UI（规格 §8.4/§8.4.0；只做分区①，
+不做②–⑤——那些属于后续里程碑）。取数：LocalAccounts.current、LocalAccountActions.current。
+
+单条 LazyColumn：contentPadding=PaddingValues(16.dp)，verticalArrangement=spacedBy(12.dp)。
+
+- item：Text(stringResource(R.string.my_section_account), style=titleMedium)。
+- 当前账号卡（accounts.firstOrNull{it.isCurrent}；为空则不渲染该 item）：
+  Card(shape=RoundedCornerShape(12.dp)) { Row(Modifier.padding(16.dp), spacedBy(16.dp), CenterVertically) {
+    ArcoAvatar(a.avatarType, a.avatarThumbKey, size=56.dp)
+    Column {
+      a.nickname?.takeIf{it.isNotEmpty()}?.let{ Text(it, style=titleMedium) }  // W-24：缺失不渲染占位文字
+      Text(stringResource(R.string.account_uid, a.gameUid), bodySmall, onSurfaceVariant)
+    }
+    Spacer(Modifier.weight(1f))
+    Text(stringResource(R.string.account_current), labelMedium, color=primary)
+  }}
+- 其余账号逐项（含 loggedIn=false 的账号；点击一律 actions.switchAccount(a.gameUid)，
+  已登出账号的重登逻辑由 GateViewModel 负责）：
+  Row(Modifier.fillMaxWidth().clickable{ actions.switchAccount(a.gameUid) }.padding(vertical=12.dp),
+      spacedBy(12.dp), CenterVertically) {
+    ArcoAvatar(a.avatarType, a.avatarThumbKey, size=40.dp)
+    Column(Modifier.weight(1f)) {
+      a.nickname?.takeIf{it.isNotEmpty()}?.let{ Text(it, bodyLarge) }
+      Text(stringResource(R.string.account_uid, a.gameUid), bodySmall, onSurfaceVariant)
+    }
+    Box {
+      IconButton(onClick={ menuOpen=true }) { Icon(Icons.Outlined.MoreVert, contentDescription=null) }
+      DropdownMenu(menuOpen, onDismissRequest={menuOpen=false}) {
+        DropdownMenuItem(text={Text(stringResource(R.string.account_menu_logout))}, onClick={
+          menuOpen=false; logoutTarget=a
+        })
+      }
+    }
+  }
+- item：OutlinedButton(onClick={ actions.addAccount() }, Modifier.fillMaxWidth()) {
+  Icon(Icons.Outlined.PersonAdd, contentDescription=null); Spacer(Modifier.width(8.dp))
+  Text(stringResource(R.string.account_add))
+}
+- logoutTarget 非空时 AlertDialog：
+  title=logout_confirm_title；text=logout_confirm_message；
+  confirmButton 文字 logout_confirm_ok → actions.logout(logoutTarget.gameUid)、清空 logoutTarget；
+  dismissButton 文字 action_cancel → 清空 logoutTarget。
+
+# 五、完成判据（全部满足才算 done）
+
+1. 先写探针 .task/progress/T1c.md：doing → 逐文件更新 → done。
+2. 自己跑构建（T1a 已保证骨架可用）：
+   $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"
+   ./gradlew :app:assembleDebug  ⇒ BUILD SUCCESSFUL。只许改你独占的 4 个文件。
+3. git 只 add 这 4 个文件并 commit，前缀 "M0:"；commit 后 git status --short 无输出。
+4. 报告 ≤200 字：结论 + commit hash + 探针路径。能力边界写 blocked + 原因，禁止伪造证据。

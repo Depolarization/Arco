@@ -65,7 +65,27 @@
 
 | 区块 | 对应规格 | 状态 |
 |---|---|---|
-| T1 · M0 工程骨架 + 主题 + 导航 + 登录墙 UI + 多账号 UI + keystore | §11.1 M0 / §12.2 / §12.6 | ⬜ pending |
+| T1 · M0 工程骨架 + 主题 + 导航 + 登录墙 UI + 多账号 UI + keystore | §11.1 M0 / §12.2 / §12.6 | 🔄 doing（拆 T1a 骨架 / T1c 导航+账号UI / T1d 登录墙；详见下方 T1 区块） |
+
+### T1 · M0 工程骨架 + 主题 + 导航 + 登录墙 UI + 多账号 UI + keystore
+
+- **档位**：2–3 档（全新工程，多文件，按归属切 3 块：T1a 串行先行 → T1c∥T1d）
+- **独占文件**：
+  - T1a：`settings.gradle.kts` / `build.gradle.kts` / `gradle.properties` / `gradlew` / `gradlew.bat` / `gradle/**` / `app/build.gradle.kts` / `app/proguard-rules.pro` / `app/src/main/AndroidManifest.xml` / `app/src/main/java/com/gimw/arco/{ArcoApp.kt,MainActivity.kt}` / `domain/ArcoConstants.kt` / `ui/theme/**` / `ui/login/{AppGate.kt(临时桩),AccountContract.kt}` / `app/src/main/res/**`
+  - T1c：`ui/navigation/ArcoNavHost.kt` / `ui/components/ArcoAvatar.kt` / `ui/screens/home/HomeScreen.kt` / `ui/screens/my/MyScreen.kt`
+  - T1d：`ui/login/{AppGate.kt(覆写桩),LoginScreen.kt,LoginViewModel.kt}` / `data/login/DemoLoginGateway.kt`
+- **参照物（绝对路径）**：`D:\AndroidStudioProjects\GIGI`（gradle/theme/nav/login/多账号骨架，只读）· `ARCO-产品设计规格.md` §8/§9/§12（只读）
+- **完成标准（全部满足才算完成）**：
+  ① `./gradlew :app:assembleDebug` 与 `:app:assembleRelease` 均成功；`AndroidManifest.xml` 含 `INTERNET` 权限、`allowBackup=false`；`git status --short` 无 keystore/apk 出现（应全 0）
+  ② 真机（2162f16c）：release 包可 `adb install -r` 安装；亮/暗两档对「登录墙 / 游玩页 / 我的页（含账号列表、切换、添加账号叠加层、登出确认框）」逐页截图落盘；两页可切换
+  ③ 三个子任务各自分步 commit，前缀 `M0:`；keystore 已生成（口令走环境变量，不入库）、SHA-256 指纹落 `.task/progress/T1-keystore.md`；仓库根 bak + 工程外备份各一份
+- **验收方式**：主代理独立复算（不派修复代理同改）：`git show` 逐行审三个 commit；`apksigner verify --print-certs` 比对指纹；派 1 个只读 CLI 冒烟子代理按口径做真机逐页走查 + 截图，主代理抽验一处
+- **派单文件**：`.task/dispatch/T1a.txt` · `T1c.txt` · `T1d.txt`
+- **探针**：`.task/progress/T1a.md` · `T1c.md` · `T1d.md` · `T1-keystore.md`
+- **状态**：🔄 doing
+
+| 区块 | 对应规格 | 状态 |
+|---|---|---|
 | T2 · M1 鉴权 + 网关 + protobuf + Room(6 表) + 同步编排 | §11.1 M1 / §4 / §5 | ⬜ pending |
 | T3 · M3 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | §11.1 M3 / §6 / §8.3 | ⬜ pending |
 | T4 · M4 公告与赛季捕获 + 时间窗口/赛季选择器 | §11.1 M4 / §7 | ⬜ pending |

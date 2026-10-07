@@ -1,0 +1,153 @@
+你是 Arco Android 工程的子代理，任务 ID = T1a。开工前必读（按顺序，不许跳）：
+1. D:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md（子代理纪律，全部）
+2. D:\AndroidStudioProjects\Arco\.task\PITFALLS.md（已踩的坑）
+3. 本派单全部内容。
+
+# 一、工程背景
+
+- 工程根：D:\AndroidStudioProjects\Arco（你所有命令在此目录执行；Shell 用 PowerShell）
+- 新建 Android 应用：包名 com.gimw.arco，Kotlin + Jetpack Compose，只服务《原神》千星奇域单关卡。
+- 当前仓库没有任何 gradle/代码，你的任务是建立「能编译通过的工程骨架 + 主题 + 资源」。
+- 只读区（禁止修改）：ARCO-产品设计规格.md、.document/**、D:\AndroidStudioProjects\GIGI、D:\AndroidStudioProjects\GIMW。
+
+# 二、你独占的文件（只能创建/修改这些；不要碰其它路径）
+
+- settings.gradle.kts、build.gradle.kts、gradle.properties
+- gradlew、gradlew.bat、gradle/wrapper/gradle-wrapper.properties、gradle/wrapper/gradle-wrapper.jar
+- app/build.gradle.kts、app/proguard-rules.pro
+- app/src/main/AndroidManifest.xml
+- app/src/main/java/com/gimw/arco/ArcoApp.kt
+- app/src/main/java/com/gimw/arco/MainActivity.kt
+- app/src/main/java/com/gimw/arco/domain/ArcoConstants.kt
+- app/src/main/java/com/gimw/arco/ui/theme/Color.kt、Theme.kt、Type.kt
+- app/src/main/java/com/gimw/arco/ui/login/AccountContract.kt
+- app/src/main/java/com/gimw/arco/ui/login/AppGate.kt（⚠️ 临时桩，T1d 会覆写）
+- app/src/main/res/**（全部资源）
+
+# 三、必须产出的具体内容
+
+## 1) Gradle 工程文件（照抄 GIGI，仓库源保持阿里云镜像优先）
+
+- settings.gradle.kts、根 build.gradle.kts、gradle.properties：直接读并照抄
+  D:\AndroidStudioProjects\GIGI\settings.gradle.kts、build.gradle.kts、gradle.properties，
+  仅把 rootProject.name 改为 "Arco"。插件版本不动（AGP 8.9.1 / Kotlin 2.1.20 / compose / serialization）。
+- Wrapper：把 GIGI 的 gradlew、gradlew.bat、gradle/wrapper/gradle-wrapper.jar、
+  gradle-wrapper.properties 二进制/原样复制到本工程同位置（gradle-wrapper.properties 不改，Gradle 8.14.5）。
+  复制后确认 gradle-wrapper.jar 大小与 GIGI 一致。
+- app/proguard-rules.pro：只写一行注释 "# Arco proguard rules (M0: 未启用混淆)"。
+
+## 2) app/build.gradle.kts
+
+读 D:\AndroidStudioProjects\GIGI\app\build.gradle.kts 作为蓝本，产出 Arco 版：
+
+- plugins 同 GIGI（application / kotlin.android / compose / serialization）。
+- 保留「条件守卫」整段，变量与异常文案改为 Arco 环境变量名：ARCO_STORE_PASSWORD / ARCO_KEY_PASSWORD，
+  setx 指引中的三个变量：ARCO_STORE_PASSWORD、ARCO_KEY_PASSWORD、ARCO_KEY_ALIAS（别名缺省 arco_key），
+  文案里「详见」写 ARCO-产品设计规格.md §12.6。
+- android{}：namespace 与 applicationId 都为 "com.gimw.arco"；compileSdk=36；minSdk=24；targetSdk=36；
+  versionCode=1；versionName="0.1.0"；删除 GIGI 的 testInstrumentationRunner 与全部 buildConfigField；
+  signingConfigs release：storeFile=file("../arco_release.keystore")、keyAlias 缺省 "arco_key"、口令取上述环境变量。
+  buildTypes：删除 debug{} 整段；release{ isMinifyEnabled=false; isShrinkResources 不写;
+  proguardFiles 保留 getDefaultProguardFile + "proguard-rules.pro"; signingConfig=release }。
+  compileOptions/kotlinOptions（17）、buildFeatures{compose=true; buildConfig=true} 同蓝本。
+- dependencies：照抄蓝本依赖块，但删除 coil-gif、androidTest 三行；
+  保留 compose-bom 2025.09.00 / ui / material3 / material-icons-extended / activity-compose 1.8.2 /
+  navigation-compose 2.9.8 / lifecycle-viewmodel-compose / lifecycle-runtime-compose /
+  datastore-preferences 1.1.1 / okhttp 4.12.0 / kotlinx-serialization-json 1.7.3 /
+  coil-compose 2.7.0 / zxing core 3.5.3 / material 1.12.0 / debugImplementation ui-tooling 两行 /
+  testImplementation junit + kotlinx-coroutines-test。版本一个都不许改。
+
+## 3) AndroidManifest.xml
+
+- 只声明 <uses-permission android:name="android.permission.INTERNET" />（不要写存储权限）。
+- application：android:name=".ArcoApp"；android:allowBackup="false"；
+  android:dataExtractionRules="@xml/data_extraction_rules"；android:fullBackupContent="@xml/backup_rules"；
+  android:icon="@mipmap/ic_launcher"；android:roundIcon="@mipmap/ic_launcher_round"；
+  android:label="@string/app_name"；android:supportsRtl="true"；android:theme="@style/Theme.Arco"。
+- 一个 activity：android:name=".MainActivity" android:exported="true"，MAIN/LAUNCHER intent-filter。
+- 不写 localeConfig。
+
+## 4) Kotlin 源码
+
+- ArcoApp.kt：`package com.gimw.arco`；`class ArcoApp : Application()`。
+- MainActivity.kt：package com.gimw.arco；照 GIGI MainActivity 结构但简化为：
+  enableEdgeToEdge()；setContent { ArcoTheme { AppGate() } }。不持有任何 ViewModel（AppGate 内部自建）。
+- domain/ArcoConstants.kt：按 ARCO-产品设计规格.md §12.8 的 object ArcoConstants 逐字实现
+  （含全部常量与注释；需要 import java.time.ZoneId）。
+- ui/theme：
+  · Color.kt：照抄 GIGI 的 ...\ui\theme\Color.kt（WinColor/LoseColor/GoldColor 与亮色三枚、
+    ContrastUtils、LightColors、DarkColors），只改 package。
+  · Theme.kt：照抄 GIGI Theme.kt 的实现方式，但删掉 scoreDeltaColor / ScoreDelta 相关一切
+    （GIGI 业务依赖）；保留 SemanticColors、LocalSemanticColors；入口函数名改为 ArcoTheme，
+    参数 darkTheme=isSystemInDarkTheme()、content。内部逻辑（固定色板、禁动态取色、语义色注入）不变。
+  · Type.kt：照抄（val Typography = Typography()），改 package。
+- ui/login/AccountContract.kt（最终契约，后续 T1c/T1d 都依赖它，逐字按此）：
+  package com.gimw.arco.ui.login
+  ```kotlin
+  data class ArcoAccount(
+      val gameUid: String,
+      val nickname: String?,
+      val avatarType: Int?,        // 千星 f1：900001/900002/900003/null
+      val avatarThumbKey: String?,
+      val loggedIn: Boolean,
+      val isCurrent: Boolean,
+  )
+
+  data class AccountActions(
+      val switchAccount: (gameUid: String) -> Unit,
+      val addAccount: () -> Unit,
+      val logout: (gameUid: String) -> Unit,
+  )
+  ```
+  另定义两个 CompositionLocal（import androidx.compose.runtime.compositionLocalOf）：
+  `val LocalAccounts = compositionLocalOf<List<ArcoAccount>> { error("LocalAccounts not provided") }`
+  `val LocalAccountActions = compositionLocalOf<AccountActions> { error("LocalAccountActions not provided") }`
+- ui/login/AppGate.kt（临时桩，文件头注释写明「T1a 临时桩，T1d 覆写」）：
+  package com.gimw.arco.ui.login；无参 @Composable fun AppGate()；用 CompositionLocalProvider
+  提供 LocalAccounts=emptyList()、LocalAccountActions=AccountActions({},{},{})；内容为
+  Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center){ Text(stringResource(R.string.appgate_stub)) }。
+
+## 5) res 资源
+
+- values/strings.xml：单份中文。包含且只包含以下键（name → 文案）：
+  app_name→Arco；nav_home→游玩；nav_my→我的；action_back→返回；
+  login_title→Arco；login_qr_title→扫码登录；login_expired_notice→登录已失效，请重新扫码；
+  login_qr_image_desc→登录二维码；login_qr_scanned_badge→已扫描；login_qr_scanned_confirm→请在手机上确认登录；
+  login_status_generating→正在生成二维码…；login_status_waiting→请使用米哈游 App 扫码登录；
+  login_status_scanned→已扫描，请在手机上确认；login_status_refreshing→二维码已失效，正在刷新…；
+  login_status_finalizing→正在登录…；login_status_success→登录成功；
+  login_status_failed→二维码生成失败：%1$s；login_servers_supported→仅限国服（官服）原神账号；
+  action_regenerate→刷新二维码；account_add→添加账号；
+  my_section_account→账号管理；account_current→当前；account_menu_logout→登出；account_uid→UID %1$s；
+  logout_confirm_title→登出账号；
+  logout_confirm_message→登出后本地战绩仍会保留，重新扫码登录即可继续使用；
+  logout_confirm_ok→登出；action_cancel→取消；appgate_stub→Arco · M0 骨架。
+- values/themes.xml：读 D:\AndroidStudioProjects\GIGI\app\src\main\res\values\themes.xml 照抄结构，
+  主题名改为 Theme.Arco（parent 保持 Theme.Material3.DayNight.NoActionBar）。
+- xml/backup_rules.xml 与 xml/data_extraction_rules.xml：标准最小版（全文件只含根标签 + 注释，
+  disableAllSharingIfNoRule 之类不写；data_extraction_rules 的 root 不声明任何 include）。
+- mipmap-anydpi-v26/ic_launcher.xml、ic_launcher_round.xml：adaptive-icon，
+  background=@drawable/ic_launcher_background，foreground=@drawable/ic_launcher_foreground，
+  monochrome=@drawable/ic_launcher_foreground。
+- drawable/ic_launcher_background.xml：矢量，简单对角渐变（用你自选的两个低饱和深色，禁止米哈游素材）。
+- drawable/ic_launcher_foreground.xml：纯几何抽象矢量——单色「弓（弧线+弦直线）+ 三个小圆点」，
+  居中于 108dp adaptive 安全区；禁止文字、禁止任何游戏素材。
+- API 24/25 回退位图：用 PowerShell + System.Drawing 生成纯色底+简单几何的
+  ic_launcher.png（144×144）与 ic_launcher_round.png（144×144，圆形裁切），
+  放入 mipmap-xxhdpi/。图形风格与矢量版一致即可。
+- 头像占位图（三张，直接文件复制，保持 PNG 二进制）：
+  .document/evidence/kv_capture/avatar_male.png   → res/drawable/avatar_placeholder_male.png
+  .document/evidence/kv_capture/avatar_female.png → res/drawable/avatar_placeholder_female.png
+  .document/evidence/kv_capture/avatar_default.png→ res/drawable/avatar_placeholder_default.png
+
+# 四、完成判据（全部满足才算 done）
+
+1. 先写探针 .task/progress/T1a.md：开工写 doing，每完成一节追加，收工写 done。
+2. 构建通过（不许跳过，自己跑）：
+   $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"
+   ./gradlew :app:assembleDebug
+   ⇒ 必须 BUILD SUCCESSFUL。失败就修你自己的文件直到通过（只许改你独占的文件）。
+3. git：只 add 你独占的文件并 commit，提交信息前缀 "M0:"；
+   严禁 add 任何 *.apk、*.keystore、.gradle/、build/。commit 后 git status --short 应无输出。
+4. 收工报告 ≤200 字：结论 + commit hash + 证据路径（探针）。过程细节写探针。
+   到能力边界写 blocked + 原因，禁止伪造证据。

@@ -1,0 +1,201 @@
+你是 Arco Android 工程的子代理，任务 ID = T1d。开工前必读（按顺序，不许跳）：
+1. D:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md（子代理纪律，全部）
+2. D:\AndroidStudioProjects\Arco\.task\PITFALLS.md（已踩的坑）
+3. 本派单全部内容。
+
+# 一、工程背景与前置状态
+
+- 工程根：D:\AndroidStudioProjects\Arco（PowerShell）。包名 com.gimw.arco，Kotlin + Compose。
+- T1a 已完成：骨架/资源/主题/ui/login/AccountContract.kt（最终契约，逐字以它为准，不许修改）；
+  现有 ui/login/AppGate.kt 是 **T1a 临时桩，本任务要覆写**它。
+- 同时 T1c 在并行：它创建 ui/navigation/ArcoNavHost.kt（无参 @Composable）、
+  ui/screens/home/HomeScreen.kt、ui/screens/my/MyScreen.kt（MyScreen 读取 LocalAccounts /
+  LocalAccountActions 并调用 switchAccount/addAccount/logout）。
+  ⚠️ 你绝对不要碰 T1c 的 4 个文件，也不要碰 res/**、AccountContract.kt、theme/**。
+- 🔴 M0 只做 UI：登录走「演示网关」，不联网、不做真实鉴权（真实鉴权属 M1）。
+
+# 二、你独占的文件（只能创建/修改这 4 个）
+
+- app/src/main/java/com/gimw/arco/ui/login/AppGate.kt（覆写）
+- app/src/main/java/com/gimw/arco/ui/login/LoginScreen.kt
+- app/src/main/java/com/gimw/arco/ui/login/LoginViewModel.kt
+- app/src/main/java/com/gimw/arco/data/login/DemoLoginGateway.kt
+
+# 三、参照物（先读再写）
+
+- D:\AndroidStudioProjects\GIGI\...\ui\login\AppGate.kt、LoginScreen.kt、LoginViewModel.kt
+  （AppGate 分支结构、二维码状态机、ZXing 位图、登录成功回写、ViewModel 工厂写法）
+- ARCO-产品设计规格.md §8.2（登录墙交互）、§8.4.0（账号操作语义：登出/切换/添加）、§9（文案键）。
+- strings.xml 中可用键：login_title、login_qr_title、login_expired_notice、login_qr_image_desc、
+  login_qr_scanned_badge、login_qr_scanned_confirm、login_status_generating、login_status_waiting、
+  login_status_scanned、login_status_refreshing、login_status_finalizing、login_status_success、
+  login_status_failed、login_servers_supported、action_regenerate、account_add、action_back、action_cancel。
+  缺的键不许自己加（找主代理），全部文案必须 stringResource。
+
+# 四、必须产出的具体内容
+
+## 1) data/login/DemoLoginGateway.kt
+
+package com.gimw.arco.data.login。文件头注明「🔴 M0 演示实现：不联网，定时推进扫码状态；M1 由真实 AuthManager 替换」。
+
+```kotlin
+data class DemoIdentity(
+    val gameUid: String,
+    val nickname: String,
+    val avatarType: Int,   // 900001/900002/900003
+)
+enum class DemoStage { Checking, Qr, Scanned, Finalizing }
+
+class DemoLoginGateway {
+    private var counter = 0
+
+    fun nextIdentity(): DemoIdentity { counter++; return DemoIdentity(
+        gameUid = String.format("990000%03d", counter),   // 9 位
+        nickname = "演示账号$counter",
+        avatarType = listOf(900001, 900002, 900003)[(counter - 1) % 3],
+    )}
+
+    // 一次性扫码流程流：Checking(0.6s) → Qr(2.5s) → Scanned(2s) → Finalizing(1s)
+    // 不支持取消（取消由 ViewModel 丢弃 Job）；url 每次 begin 生成不同 ticket（UUID）。
+    fun begin(identity: DemoIdentity): Flow<Pair<DemoStage, String>>
+}
+```
+
+用 kotlinx.coroutines.flow.flow + delay 实现；Qr 阶段携带的 url 形如
+"https://www.miyoushe.com/arco-demo?ticket=${UUID.randomUUID()}"。
+
+## 2) ui/login/LoginViewModel.kt
+
+package com.gimw.arco.ui.login。包含 LoginViewModel（扫码状态机）。
+
+- 状态（不可直接复用 GIGI 的多角色选择，本版没有角色选择）：
+```kotlin
+sealed interface LoginUiState {
+    data object Checking : LoginUiState
+    data class Qr(val qrPayload: String, val scanned: Boolean) : LoginUiState
+    data object Finalizing : LoginUiState
+    data class Failed(val message: String) : LoginUiState
+    data class LoggedIn(val identity: DemoIdentity) : LoginUiState
+}
+```
+- class LoginViewModel(app: Application, private val identity: DemoIdentity) : AndroidViewModel(app)：
+  · uiState: StateFlow<LoginUiState>（初始 Checking）。
+  · init { begin() }
+  · fun begin()：取消旧 Job，collect gateway.begin(identity)：
+    Checking→uiState=Checking；Qr→Qr(payload,false)；Scanned→Qr(payload,true)；
+    Finalizing→Finalizing；collect 正常结束→LoggedIn(identity)。
+    异常→Failed(e.message ?: "unknown")。
+  · fun retry() = begin()（仅 Waiting 状态由 UI 放开按钮；其它态按钮禁用）。
+  · 暴露 encodeQrBitmap(payload: String): Bitmap —— 照抄 GIGI 的 ZXing 实现（560px）。
+- 工厂：companion object { fun factory(app, identity) = object : ViewModelProvider.Factory{…} }。
+
+## 3) ui/login/LoginScreen.kt
+
+package com.gimw.arco.ui.login。全屏扫码页（规格 §8.2；M0 版：无保存登录按钮、无角色选择、
+无多角色文案）。签名：
+
+```kotlin
+@Composable
+fun LoginScreen(
+    viewModel: LoginViewModel,
+    addAccount: Boolean,      // true=添加账号/重新登录的覆盖层（有返回键）；false=首登墙
+    expired: Boolean = false, // 被踢下线再登录时显示 login_expired_notice（本版默认 false 但要渲染分支）
+    onCancel: (() -> Unit)? = null, // addAccount=true 时返回按钮回调
+)
+```
+
+布局：Scaffold，topBar = CenterAlignedTopAppBar：
+- title：addAccount→account_add；否则 login_qr_title；
+- addAccount 时 navigationIcon = Icon(Icons.AutoMirrored.Filled.ArrowBack, action_back)，onClick=onCancel。
+
+content 用 verticalScroll + padding(24.dp) + spacedBy(24.dp) 的 Column：
+
+1. addAccount=false 时：Text(stringResource(login_title), style=headlineSmall)。
+2. expired=true 时：Text(login_expired_notice, color=MaterialTheme.colorScheme.error, bodyMedium)。
+3. 二维码 Card（shape=RoundedCornerShape(16.dp)，Modifier.fillMaxWidth().aspectRatio(1f)，内边距 16dp）：
+   - state is Qr：Box(AspectRatio 1f)：
+     Image(bitmap=asImageBitmap(encodeQrBitmap(state.qrPayload)), login_qr_image_desc,
+           Modifier.matchParentSize())
+     若 state.scanned：覆盖半层 surface(alpha 0.92f) 居中 Column：
+     Icon(Icons.Filled.CheckCircle, 56dp, primary) + login_qr_scanned_badge(titleMedium) +
+     login_qr_scanned_confirm(bodyMedium, onSurfaceVariant)。
+   - Checking/Finalizing：Box 居中 CircularProgressIndicator（Finalizing 可叠加在图上：本版直接转圈位）。
+   - Failed：Box 居中 Text(stringResource(login_status_failed, state.message)，颜色 error)。
+4. OutlinedButton(onClick=viewModel::retry, Modifier.fillMaxWidth(),
+   enabled = state is LoginUiState.Qr && !state.scanned)：
+   Icon(Icons.Outlined.Refresh, null)；Spacer(8)；Text(action_regenerate)。
+5. 状态文案 Text(textAlign=Center, bodySmall, color：Failed→error，否则 onSurfaceVariant)：
+   - Checking→login_status_generating
+   - Qr(!scanned)→login_status_waiting；Qr(scanned)→login_status_scanned
+   - Finalizing→login_status_finalizing
+   - LoggedIn→login_status_success
+   - Failed→stringResource(login_status_failed, state.message)
+   文案结尾统一追加 "。" + login_servers_supported（Failed 时不追加）。
+- BackHandler(addAccount){ onCancel?.invoke() }。
+
+## 4) ui/login/AppGate.kt（覆写 T1a 桩）
+
+package com.gimw.arco.ui.login。同文件内定义 GateViewModel + AppGate。照 GIGI AppGate 的
+分支机制，去掉多角色/真实网关：
+
+```kotlin
+class GateViewModel(app: Application) : AndroidViewModel(app) {
+    private val gateway = DemoLoginGateway()
+    val accounts: StateFlow<List<ArcoAccount>>
+    sealed interface GateState {
+        data object Login : GateState
+        data class Main(val showLoginOverlay: Boolean) : GateState
+    }
+    val gateState: StateFlow<GateState>
+    private var reactivateTarget: ArcoAccount? = null
+    private var pendingIdentity: DemoIdentity? = null
+
+    fun consumeIdentity(): DemoIdentity   // reactivateTarget!=null → 用其字段构 DemoIdentity(gameUid,nickname?:"演示账号",avatarType?:900003) 并清空；否则 gateway.nextIdentity() 缓存于 pendingIdentity
+    fun cancelAddAccount()               // showLoginOverlay=false；丢弃 pendingIdentity
+    fun onLoginSuccess(identity: DemoIdentity)  // upsert：loggedIn=true、isCurrent=true（其余置 false）；gateState=Main(false)
+    fun switchAccount(gameUid: String)   // 见下
+    fun addAccount()                     // Main(true)，新身份路径（reactivateTarget=null）
+    fun logout(gameUid: String)          // 见下
+}
+```
+
+语义（规格 §8.4.0）：
+
+- switchAccount：目标 loggedIn=true → 仅切换 isCurrent（其余 false）；
+  目标 loggedIn=false → 记录 reactivateTarget=目标，gateState=Main(true)。
+- logout：目标 loggedIn=false；若它是当前账号：isCurrent 改挂到另一个 loggedIn 账号；
+  一个已登录账号都没有 → gateState=Login。
+- accounts 初值 = emptyList；gateState 初值 = Login。
+
+@Composable fun AppGate()（无参，MainActivity 已调用它，签名保持无参）：
+
+- val vm: GateViewModel = viewModel()
+- CompositionLocalProvider(LocalAccounts provides accounts；
+  LocalAccountActions provides AccountActions(vm::switchAccount, vm::addAccount, vm::logout))：
+  - gateState==Login：
+    val loginVm: LoginViewModel = viewModel(key="first_login"){
+      LoginViewModel(factory app + identity = vm.consumeIdentity()) }
+    LoginScreen(loginVm, addAccount=false)
+    LaunchedEffect(loginVm.uiState) 监听 LoggedIn → vm.onLoginSuccess(identity)。
+  - gateState is Main：
+    Box(Modifier.fillMaxSize()) {
+      ArcoNavHost()   // import com.gimw.arco.ui.navigation.ArcoNavHost
+      if (state.showLoginOverlay) 覆盖层（Box matchParentSize，背景 surface 纯色不透明）：
+        val overlayVm = viewModel(key="overlay_${vm.consumeIdentityForOverlay().gameUid}"){…}
+        // 注意身份获取时机：进入覆盖层时 consumeIdentity() 只取一次（remember 包住），
+        //  viewModel 工厂与成功回写都用同一个 DemoIdentity。
+        LoginScreen(overlayVm, addAccount=true, onCancel=vm::cancelAddAccount)
+        LaunchedEffect 监听 LoggedIn → vm.onLoginSuccess(identity)。
+    }
+
+实现细节自行保证：consumeIdentity 在覆盖层一次展示中只能消费一次（在 remember{} 里调用），
+首登墙同理（remember{ vm.consumeIdentity() }），不得在每次 recompose 调用。
+
+# 五、完成判据（全部满足才算 done）
+
+1. 先写探针 .task/progress/T1c.md 之外的 **.task/progress/T1d.md**：doing → 更新 → done。
+2. 自己跑：$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"；./gradlew :app:assembleDebug
+   ⇒ BUILD SUCCESSFUL。若因 T1c 尚未完成导致 ArcoNavHost 缺失：等待 60s 轮询最多 10 次；
+   仍无则 blocked，绝不自己创建 T1c 文件。
+3. git 只 add 你独占的 4 个文件并 commit，前缀 "M0:"；commit 后 git status --short 无输出。
+4. 报告 ≤200 字：结论 + commit hash + 探针路径。能力边界写 blocked + 原因，禁止伪造证据。
