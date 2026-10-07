@@ -1,0 +1,219 @@
+任务ID：T2e（M1 · 真实登录接线 + 同步分区）
+开工先读 .task/SUBAGENT_HANDBOOK.md。
+
+# 目标
+1) LoginViewModel 改由 AuthManager + QrLoginSession 驱动真实扫码登录；
+2) GateViewModel 的账号列表改由 CredentialStore + Room profiles 推导（§8.4.0）；
+3) MyScreen 加最小「数据同步」分区（状态行 + 按钮；§5 完整版留 M5）；
+4) 删除 DemoLoginGateway。
+🔴 两条 M0 不变式必须保留：① 添加账号走 Main 上的不透明叠加层、不切分支；
+② LoginViewModel 挂 Activity 级 ViewModelStore，离组合必须 cancel() 复位。
+
+# 工作目录
+D:\AndroidStudioProjects\Arco
+
+# 独占文件
+- app/src/main/java/com/gimw/arco/ui/login/LoginViewModel.kt（重写）
+- app/src/main/java/com/gimw/arco/ui/login/LoginScreen.kt（仅 Failed 取词两处改动）
+- app/src/main/java/com/gimw/arco/ui/login/AppGate.kt（重写 GateViewModel + AppGate）
+- app/src/main/java/com/gimw/arco/ui/sync/SyncContract.kt（新建）
+- app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt（加同步分区）
+- app/src/main/res/values/strings.xml（只加键/或改本派单列出的键）
+- app/src/main/java/com/gimw/arco/data/local/dao/ProfileDao.kt（加 getAll）
+- app/src/main/java/com/gimw/arco/data/local/LocalRepository.kt（加 listProfiles）
+- 删除 app/src/main/java/com/gimw/arco/data/login/DemoLoginGateway.kt（含清空该目录）
+不得改其它文件。
+
+# 已核实 API（先 Read 确认签名再用）
+- AuthManager(app, DeviceIdProvider(app), CredentialStore(app), AuthHttp())
+  suspend fun loginByQrCode(
+      session: QrLoginSession = QrLoginSession(...),   // 默认即用 auth 内部 deviceId，勿自建
+      onState: (QrState) -> Unit = {},
+  ): LoginResult
+  savedAccountKeys(): List<String>；activeAccountKey(): String?
+  loadCredential(key): StoredCredential?（字段 accountKey, gameUid, ugcTokenExpireAt...）
+  switchAccount(key)；logout(key: String?)
+- QrState（data/auth/QrLoginSession.kt）：Idle / WaitingForScan(qrContent,expiresAt,note) /
+  ScannedAwaitingConfirm / Succeeded(credentials) / Cancelled / Expired / Failed(code,message,retcode)
+- LoginResult.Success(accountKey, uidMasked, ugcTokenExpireAt) / Failure(code,message,retcode)
+- SyncOrchestrator.get(context)；suspend fun sync(force: Boolean): SyncOutcome
+  SyncOutcome：Throttled / Success(rowsFetched,rowsInserted,oldestAgeDays,finishedAtMs) /
+  RetryableFailure(message,retcode) / ReloginRequired / DataFormatFailure(message)
+- LocalRepository：getSyncState(gameUid,levelId)；getProfile(gameUid)
+- ArcoConstants.LEVEL_ID / ZONE
+- ProfileEntity(gameUid,nickname,avatarType,avatarFullKey,avatarThumbKey,fetchedAt)
+- ArcoAccount / AccountActions / LocalAccounts / LocalAccountActions（AccountContract 签名禁止改）
+
+# 施工（分步提交，前缀 "M1: T2e"）
+
+## 1) data/local 增补（先做，后续依赖）
+ProfileDao 加：
+```kotlin
+@Query("SELECT * FROM profiles")
+suspend fun getAll(): List<ProfileEntity>
+```
+LocalRepository 加：
+```kotlin
+suspend fun listProfiles(): List<ProfileEntity> = db.profileDao().getAll()
+```
+
+## 2) ui/sync/SyncContract.kt（新建）
+```kotlin
+package com.gimw.arco.ui.sync
+
+import androidx.compose.runtime.compositionLocalOf
+
+sealed interface SyncUiState {
+    data class Idle(val lastSuccessAtMs: Long?) : SyncUiState
+    data object Running : SyncUiState
+    data class Success(
+        val finishedAtMs: Long,
+        val rowsInserted: Int,
+        val rowsFetched: Int,
+    ) : SyncUiState
+    data class Failed(val kind: FailureKind, val lastSuccessAtMs: Long?) : SyncUiState
+}
+
+enum class FailureKind { Retryable, Format }
+
+val LocalSyncState = compositionLocalOf<SyncUiState> { error("LocalSyncState not provided") }
+
+fun interface SyncActions { fun syncNow() }
+val LocalSyncActions = compositionLocalOf<SyncActions> { error("LocalSyncActions not provided") }
+```
+
+## 3) LoginViewModel.kt（重写）
+状态：
+```kotlin
+sealed interface LoginUiState {
+    data object Checking : LoginUiState
+    data class Qr(val qrPayload: String, val scanned: Boolean) : LoginUiState
+    data object Finalizing : LoginUiState
+    /** messageRes=可展示文案的字符串资源；禁止把网络报文塞进 UI。 */
+    data class Failed(val messageRes: Int) : LoginUiState
+    data class LoggedIn(val accountKey: String) : LoginUiState
+}
+```
+实现要点：
+- 构造：`LoginViewModel(app, private val auth: AuthManager) : AndroidViewModel(app)`
+- begin()：取消旧 Job；在 viewModelScope 中：
+  Checking → 调 `auth.loginByQrCode { qr -> ... }`（默认 session）；onState 映射：
+    Idle → Checking
+    WaitingForScan → Qr(qr.qrContent, false)（记住 payload）
+    ScannedAwaitingConfirm → Qr(记住的 payload, true)
+    Succeeded → Finalizing
+    Expired → Failed(R.string.login_qr_expired)
+    Cancelled → Failed(R.string.login_failed_generic)
+    Failed → Failed(R.string.login_failed_generic)
+  返回后：LoginResult.Success → LoggedIn(result.accountKey)；
+          Failure → Failed(R.string.login_failed_generic)。
+  CancellationException 照常重抛；其它异常一律 Failed(R.string.login_failed_generic)。
+- retry()=begin()；cancel()=取消 Job + 状态回 Checking（保留方法与 M0 语义）。
+- encodeQrBitmap 原样保留（560px、ZXing）。
+- factory：`fun factory(app: Application, auth: AuthManager): ViewModelProvider.Factory`。
+
+## 4) LoginScreen.kt（最小改动）
+- `failed` 两处取词：卡面 `Text(stringResource(R.string.login_status_failed, failed.message))`
+  改 `Text(stringResource(failed.messageRes))`；statusBlockText 内同样改
+  `stringResource(state.messageRes)`。其余一字不动。
+
+## 5) AppGate.kt（重写，保留全部组合结构注释与叠加层不变式）
+GateViewModel：
+- 成员：
+  `private val auth = AuthManager(app, DeviceIdProvider(app), CredentialStore(app), AuthHttp())`
+  `private val local = LocalRepository(app)`
+  `private val orchestrator = SyncOrchestrator.get(app)`
+  accounts/gateState 同 M0；`_syncState = MutableStateFlow<SyncUiState>(Idle(null))`
+- init：viewModelScope.launch { refreshAccounts(); if (auth.activeAccountKey()!=null)
+  _gateState.value = Main(false) else Login }（初始 Login 仅一瞬间）
+- private suspend fun refreshAccounts()：
+  keys=auth.savedAccountKeys()；activeKey=auth.activeAccountKey()
+  creds=keys.mapNotNull{ k -> auth.loadCredential(k)?.let{ k to it } }
+  profiles=local.listProfiles().associateBy{it.gameUid}
+  knownUids=(creds.mapNotNull{it.second.gameUid}+profiles.keys).distinct()
+  产出 ArcoAccount 列表（nickname/avatarType/avatarThumbKey 取 profile；
+  loggedIn=该 uid 有凭据；isCurrent=凭据 key==activeKey）。
+- private var reactivateUid: String? = null
+- consumeOverlayKey(): String = reactivateUid?.let{"overlay_reactivate_$it"} ?: "overlay_add"；
+  每次展示叠加层时取一次（remember 包住，防 recompose 漂移——M0 同一坑）。
+- switchAccount(gameUid)：launch { 凭据存在 → 找其 key → auth.switchAccount(key)；
+  不存在 → reactivateUid=gameUid；Main(true)。refreshAccounts()+reloadSyncIdle() }
+- addAccount()：reactivateUid=null；Main(true)
+- logout(gameUid)：launch { 找 key → auth.logout(key)；refreshAccounts()；
+  activeAccountKey()==null → gate=Login；否则 reloadSyncIdle() }
+- cancelAddAccount()：reactivateUid=null；Main(false)
+- onLoggedIn(accountKey)：launch { reactivateUid=null；refreshAccounts()；Main(false) }
+  （Main 组合后 LaunchedEffect 自动触发同步，无需在此手调）
+- private suspend fun reloadSyncIdle()：按当前 active uid 取
+  local.getSyncState(uid, ArcoConstants.LEVEL_ID)?.lastSuccessAt ⇒ Idle(ms)。
+- autoSync() / syncNow()：launchSync(force=false / true)；
+  Running 中直接 return；否则置 Running，结果映射：
+    Throttled → reloadSyncIdle()
+    Success → SyncUiState.Success(finishedAtMs, rowsInserted, rowsFetched)
+    RetryableFailure → Failed(Retryable, 旧 lastSuccessAtMs)
+    DataFormatFailure → Failed(Format, 旧 lastSuccessAtMs)
+    ReloginRequired → gate=Login
+  映射后 refreshAccounts()（S3b 可能更新了 profiles）。
+
+AppGate() 组合（保持 M0 形态）：
+- CompositionLocalProvider 同时提供 accounts/actions 与
+  LocalSyncState=syncState、LocalSyncActions=SyncActions{ vm.syncNow() }。
+- Login 分支：key="first_login"，factory=LoginViewModel.factory(app, auth—从 vm 取，
+  可在 GateViewModel 上暴露 `val authManager` 或内部工厂方法 `fun loginVmFactory()`，
+  二选一，保持整洁)；LoginScreen(addAccount=false)；begin/cancel/LoggedIn 观察同 M0，
+  LoggedIn 调 vm.onLoggedIn(it.accountKey)。
+- Main 分支：Box{ ArcoNavHost()；进 Main 时 LaunchedEffect(Unit){ vm.autoSync() }；
+  叠加层：key=remember{ vm.consumeOverlayKey() }；reactivateUid 非空时
+  LoginScreen(addAccount=true, expired=true)，否则 expired=false；
+  onCancel 里 overlayViewModel.cancel()+vm.cancelAddAccount()；
+  LoggedIn → vm.onLoggedIn(it.accountKey)。不透明 surface 覆盖层保持。
+  注意 begin 的 LaunchedEffect key 随 overlay VM 实例。
+
+## 6) MyScreen.kt（加同步分区，账号分区逻辑不动）
+在账号分区标题 item 之后、或 LazyColumn 末尾（推荐末尾，保持账号区紧凑）插入：
+- item：标题 stringResource(R.string.my_section_sync)，titleMedium
+- item：Card(shape=RoundedCornerShape(12.dp))，Column(padding16, spacedBy12)：
+  状态行（bodyMedium，失败用 error 色）：
+    Idle(last)：last==null → sync_status_never；否则 sync_last_time_format+formatSyncTime
+    Running → sync_running
+    Success → sync_success_format(inserted,fetched)，下一行小字 last_time
+    Failed(kind,last)：Retryable→sync_failed_retry；Format→sync_failed_format；
+      下一行小字 last_time（非空时）
+  按钮 Button(fillMaxWidth, enabled = state !is Running, onClick = actions.syncNow())：
+    文字 sync_button
+formatSyncTime（文件内 private）：
+```kotlin
+java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    .withZone(java.time.ZoneId.of(ArcoConstants.ZONE))
+    .format(java.time.Instant.ofEpochMilli(ms))
+```
+SyncUiState/Local* 从 ui.sync 导入。
+
+## 7) strings.xml 只加以下键（既有键不改；login_status_failed 保留即使暂未使用）
+```xml
+<string name="my_section_sync">数据同步</string>
+<string name="sync_status_never">尚未同步</string>
+<string name="sync_running">正在同步…</string>
+<string name="sync_success_format">同步成功，新增 %1$d 条（共 %2$d 条）</string>
+<string name="sync_failed_retry">同步失败，请稍后重试</string>
+<string name="sync_failed_format">数据格式异常，已保留本地数据</string>
+<string name="sync_button">立即同步</string>
+<string name="sync_last_time_format">上次同步：%1$s</string>
+<string name="login_qr_expired">二维码已过期</string>
+<string name="login_failed_generic">登录失败，请重试</string>
+```
+
+## 8) 删除 DemoLoginGateway.kt
+先 grep 全工程确认 DemoLoginGateway / DemoIdentity 无其它引用，再删文件与空目录。
+
+# 验证
+- PowerShell：$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK";
+  ./gradlew :app:assembleDebug 必须 BUILD SUCCESSFUL。
+- grep 确认工程内无 DemoLoginGateway/DemoIdentity/DemoStage 残留；无硬编码 UI 中文（UI 文案全在 strings.xml）。
+- 探针 .task/progress/T2e.md：doing→done（文件清单、提交哈希、自验结果）。
+- 报告 ≤200 字。
+
+# 完成标准（主代理独立复算）
+① assembleDebug 成功；② 真实 loginByQrCode 令牌链驱动、状态映射正确；
+③ 账号列表=凭据∪profiles、登出只删凭据、当前账号流转正确；④ 叠加层两不变式保留；
+⑤ 同步分区状态/按钮接线与本派单一致；⑥ Demo 桩全清。

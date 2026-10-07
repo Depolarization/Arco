@@ -89,12 +89,19 @@ class SyncOrchestrator private constructor(
                 return runOnce(gameUid, levelId, mapping, startedMs, nowSec)
             } catch (e: GatewayClient.GatewayException) {
                 val msg = e.message ?: ""
-                if (msg.contains("UGC_TOKEN_INVALID")) {
-                    if (l2RetryUsed) return SyncOutcome.ReloginRequired
+                // 🔴 必须匹配完整信号名：前缀匹配会误伤含 UGC_ERROR_ 的用户自撰关卡名（GIMW 实测坑）。
+                if (msg.contains("UGC_ERROR_UGC_TOKEN_INVALID")) {
+                    if (l2RetryUsed) {
+                        return recordAuthFailure(gameUid, levelId, mapping, startedMs, nowSec,
+                            "UGC token still invalid after one renewal")
+                    }
                     l2RetryUsed = true
                     auth.invalidateUgcToken()
                     val freshToken = auth.ensureFreshToken()
-                    if (freshToken == null) return SyncOutcome.ReloginRequired
+                    if (freshToken == null) {
+                        return recordAuthFailure(gameUid, levelId, mapping, startedMs, nowSec,
+                            "Token renewal failed after invalidation")
+                    }
                     continue
                 }
                 if (l1Attempt < 2) {
@@ -155,11 +162,9 @@ class SyncOrchestrator private constructor(
         val isFavorited = favorites.any { it.levelId.toString() == levelId }
 
         if (isFavorited) {
-            try {
-                records.collectionList()
-            } catch (e: Exception) {
-                Log.w(TAG, "collectionList failed", e)
-            }
+            // S2b：本期 officialTotalMatches 字段号未实测 ⇒ 保持 null、禁止猜字段。
+            // 调用仅为验证收藏明细链路；🔴 网关失败不许内部吞——异常上抛后按 L1/L2 分级。
+            records.collectionList()
         }
 
         val gameRecordPage = records.gameRecords(levelId)
@@ -199,7 +204,11 @@ class SyncOrchestrator private constructor(
                 cloudSynced = false,
             )
         }
-        local.appendMatches(entities)
+        // IGNORE 冲突行返回 rowId=-1 ⇒ 精确识别实际新增行（供 S5 只上行新增，避免重复推送）。
+        val insertRowIds = local.appendMatches(entities)
+        val newEntities = entities.filterIndexed { index, _ ->
+            insertRowIds.getOrNull(index)?.let { it >= 0L } ?: false
+        }
         val after = local.countMatches(gameUid, levelId)
         val inserted = after - before
         val fetched = gameRecords.size
@@ -222,7 +231,7 @@ class SyncOrchestrator private constructor(
         )
         local.upsertLevelStat(levelStat)
 
-        val cloudResult = cloud.uploadNew(entities, levelStat, profile)
+        val cloudResult = cloud.uploadNew(newEntities, levelStat, profile)
         if (!cloudResult.ok) {
             Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
         }
@@ -307,5 +316,49 @@ class SyncOrchestrator private constructor(
         } else {
             SyncOutcome.RetryableFailure(sanitizedMsg, retcode)
         }
+    }
+
+    /**
+     * L2 终态落盘：凭据失效且自动恢复失败 ⇒ sync_state.lastRetcode 记有符号 -1000433，
+     * sync_log 追加 ok=false 一条；保留上次成功时刻与本地全部战绩，然后要求回登录墙。
+     */
+    private suspend fun recordAuthFailure(
+        gameUid: String,
+        levelId: String,
+        mapping: LevelFieldMapping,
+        startedMs: Long,
+        nowSec: Long,
+        message: String,
+    ): SyncOutcome {
+        val prevSyncState = local.getSyncState(gameUid, levelId)
+        val shortMsg = message.take(100)
+        local.upsertSyncState(
+            SyncStateEntity(
+                gameUid = gameUid,
+                levelId = levelId,
+                lastSuccessAt = prevSyncState?.lastSuccessAt,
+                lastAttemptAt = startedMs,
+                lastRetcode = -1000433L,
+                lastErrorMsg = shortMsg,
+                oldestAgeDays = prevSyncState?.oldestAgeDays,
+                rowsLastSync = prevSyncState?.rowsLastSync,
+            )
+        )
+        local.appendSyncLog(
+            SyncLogEntity(
+                id = "$gameUid-${nowSec}-authfail",
+                gameUid = gameUid,
+                levelId = levelId,
+                startedAt = nowSec,
+                durationMs = System.currentTimeMillis() - startedMs,
+                rowsFetched = 0,
+                rowsInserted = 0,
+                oldestAgeDays = prevSyncState?.oldestAgeDays,
+                retcode = -1000433L,
+                ok = false,
+                schemaVersion = mapping.schemaVersion,
+            )
+        )
+        return SyncOutcome.ReloginRequired
     }
 }
