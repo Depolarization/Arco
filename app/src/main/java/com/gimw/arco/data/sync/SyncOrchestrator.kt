@@ -17,6 +17,9 @@ import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
 import com.gimw.arco.data.local.entity.SyncStateEntity
+import com.gimw.arco.data.season.OkHttpAnnouncementHttp
+import com.gimw.arco.data.season.SeasonCapture
+import com.gimw.arco.data.season.SeasonCaptureResult
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LevelFieldMapping
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
@@ -230,6 +233,18 @@ class SyncOrchestrator private constructor(
             isFavorited = isFavorited,
         )
         local.upsertLevelStat(levelStat)
+
+        // S6 赛季捕获（规格 §7.3）：best-effort——任一步失败只记日志，保留既有赛季、不影响本次同步成功（§7.4）。
+        // 🔴 不给它加重试、不阻塞主链路：主数据已经落库，这里挂了也没资格把 SyncOutcome 拖成失败。
+        try {
+            val capture = SeasonCapture(OkHttpAnnouncementHttp(), local::upsertSeason)
+                .capture(gameUid)
+            if (capture is SeasonCaptureResult.Failed) {
+                Log.w(TAG, "Season capture skipped: ${capture.reason}")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Season capture threw", e)
+        }
 
         val cloudResult = cloud.uploadNew(newEntities, levelStat, profile)
         if (!cloudResult.ok) {

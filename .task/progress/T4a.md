@@ -8,8 +8,8 @@
 ## 步骤
 - [x] Step1 AnnouncementModels + AnnouncementHttp（platform=pc 实证参数）
 - [x] Step2 SeasonHtmlParser 纯函数
-- [ ] Step3 SeasonCapture A1–A9
-- [ ] Step4 DAO/Repository observeSeasons + S6 接线
+- [x] Step3 SeasonCapture A1–A9
+- [x] Step4 DAO/Repository observeSeasons + S6 接线
 - [ ] Step5 复制测试资源 + 离线单测全绿
 - [ ] done
 
@@ -36,6 +36,26 @@
 - `&amp;` **必须最后**替换（否则 `&amp;lt;` 会被二次解码成正文里的字面 `<`）。
 - 剥标签后正文**没有换行**（`<p>` 直接相邻），所以 §三.5 的「逐行」不能靠 `\n` 切：
   SEGMENT 正则用 `(?=\s*赛季(准备|游玩|展示)期：|\r?\n|$)` 做右边界，两种正文形态都能切出三段。
+
+### Step3（capture A1–A9 + 端到端单测）
+- `SeasonCapture(http, upsertSeason, nowMs)`：`nowMs` 注入是为把 `capturedAt` 钉成可断言常量，不是为将来留扩展位。
+- A6 的开放端点填值放在 capture 层（parser 只标 `OpenStart`/`OpenEnd`），职责与 §7.3 的分步一致；
+  版本公告起止解不出 ⇒ 填成 null 照实落库（**不编造**）。
+- 重构一处：`SeasonHtmlParser` 里原本是「斜杠专用正则 + `DateTimeFormatter`」两套口径，
+ 公告 JSON 的 `start_time` 是连字符 ⇒ 又需要第二套。**合并成 `parseWallClock()` 一份**（分隔符走 `\D`、秒可选），
+ 正文与公告字段共用，避免两处换算漂移。§11.2 的验收值仍然由单测钉死。
+- 单测 6 条（`SeasonCaptureTest`，全部离线）：A1–A9 端到端 / 幂等（跑两次仍 1 行、字段全等）/
+  请求参数带真实 uid+region / HTTP 抛错 → `Failed` 且**不覆盖既有赛季** / 缺 type_id=26 分组 → `Failed` 且零写入 /
+  版本公告无时间 → 开放端点存 null。
+  fake 的解码用 `Json { ignoreUnknownKeys = true }` 走**真 `@Serializable` 模型**，顺带钉住字段名映射。
+- 实测：`--tests "*season*"` → 12 tests, 0 failures。
+- 登记（派单外，不动手）：同组内若并存多条赛季公告，本实现按列表顺序取**第一条**；规格 §7.3 A3 未规定多赛季并存时的取舍。
+
+### Step4（DAO / Repository / S6 接线）
+- `SeasonDao.observeAll()`（`ORDER BY capturedAt DESC`）+ `LocalRepository.observeSeasons()` 直委托，Room Flow 自带线程投递。
+- `SyncOrchestrator.runOnce`：`local.upsertLevelStat(...)` 之后、`cloud.uploadNew(...)` 与写 syncState 之前插 best-effort 块；
+  自己组装依赖（`OkHttpAnnouncementHttp()` + `local::upsertSeason`），🔴 无新增重试、无阻塞，
+  失败/异常只 `Log.w`，`SyncOutcome.Success` 不变（§7.3 降级 / §7.4）。§5.2 其余步骤一行未动。
 
 ### 🔴 新坑（待主代理合并进 PITFALLS.md，本代理无该文件写权）
 | 现象 | 根因 | 出处 | 本可如何避免 |
