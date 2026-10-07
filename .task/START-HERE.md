@@ -35,7 +35,7 @@
 | 包名 | **`com.gimw.arco`**（`namespace` = `applicationId`；Arco 是 GIMW 大项目的一部分；**装机后不可改**） |
 | 关卡 | `level_id = 7027512957`（「元素战争：猛弓」，**本期唯一关卡**） |
 | 云 | 腾讯云 CloudBase，环境 `mw-mb1-d0g66zqrs01c46114` |
-| 测试真机 | **Redmi K30 5G**（已就位，长期可用） |
+| 测试真机 | **Redmi K30 5G**（已就位，长期可用）<br>adb 序列号 **`2162f16c`**（2026-10-07 核实已连接）· Android **10 / API 29** · arm64-v8a |
 | JDK | **`C:/Users/oscur/.jdks/ms-21.0.12.1`**（必须 JDK 21） |
 | Android SDK | `D:\AndroidSDK`（adb = `D:\AndroidSDK\platform-tools\adb.exe`） |
 | 参考工程（**只读，禁止修改**） | `D:\AndroidStudioProjects\GIMW`（鉴权/网关/protobuf/Room/同步）<br>`D:\AndroidStudioProjects\GIGI`（导航/主题/登录墙/多账号/关于页/签名方案） |
@@ -68,6 +68,7 @@ export JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"
 
 | 期 | 内容 | 状态 | 证据 / 备注 |
 |---|---|---|---|
+| — | **git 基线** | ✅ 已建立 | `git log --oneline -1` = `1d0f480`（规格 v1.7 + 工具链 + 取证材料，208 文件）；**从 M0 起每个任务区块一个 commit** |
 | — | 产品设计规格（权威文档） | ✅ **v1.7 定稿** | `ARCO-产品设计规格.md`（2098 行） |
 | — | 数据能力取证（接口 / KV / 头像） | ✅ 完成 | `.document/evidence/kv_capture/`（90 个文件 + README 索引） |
 | — | 决策点 | ✅ **18/18 闭合**（9 已裁决 + 9 默认生效） | 规格 §10 |
@@ -97,6 +98,8 @@ export JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"
 
 1. **先读本文件 + 更新 §3 看板**，再去读规格；不要直接翻代码猜进度。
 2. **看板与实际不符时以实际为准**（`git log --oneline -15` / `git status` / 产物文件），并修正本文件。
+   git 基线 = `1d0f480`；**每个任务区块完成即 commit 一次**（提交信息用 `M<里程碑>: <做了什么>` 前缀），
+   这样任何接手者都能用 `git log` 一眼看出真实进度，而不是读一份可能过期的看板。
 3. 接手时若发现 §4 有在跑的子代理：**先判活**（三指标：进程存活 × 会话新鲜度 × 证据新增；先跑 `date` 取真实时间），
    **不要重派、不要替它提交、不要停它**。
 4. 每完成一个任务区块：**更新探针 → commit → 更新本文件 §3 → 更新 `.task/任务清单-main.md` 事件总表**。
