@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -69,7 +70,8 @@ class SeasonViewModel(
     private val ready = MutableStateFlow(false)
 
     val uiState: StateFlow<SeasonUiState> = combine(
-        localRepo.observeSeasons(),
+        // Room 首帧到达即置 ready：首帧之前「还没查到」不等于「没有赛季」，首帧后才允许渲染空态。
+        localRepo.observeSeasons().onEach { ready.value = true },
         phase,
         ready,
         prefs.lastSuccessAtMs,
