@@ -6,7 +6,7 @@
 
 ## 步骤
 - [x] Step1 TimeWindow + Match 模型
-- [ ] Step2 全部 §6.1 纯函数
+- [x] Step2 全部 §6.1 纯函数
 - [ ] Step3 GameRecordsDecoder + OwnRecordsClient 委托
 - [ ] Step4 真实 bin 端到端验收单测（§8.3 基准表）
 - [ ] Step5 边界单测 + assembleDebug
@@ -24,6 +24,22 @@ KDA 2.0026；连胜6/连败4/当前+2；活跃日 5（10-01/04/05/06/07）；max
 - `domain/model/TimeWindow.kt`：`fromEpochSecond`(00:00:00) / `toEpochSecond`(23:59:59) / 两个 milli / `contains(epochSecond)` / `days`；时区取自 `ArcoConstants.ZONE`（=写死 Asia/Shanghai）。
 - `domain/stats/Match.kt`：`Match(playAt, kill?, death?, assist?, result?)` + `MatchResults` 常量（WIN/LOSE/FINISHED/UNFINISHED，null=未知）。
 - 未动 `ArcoConstants.kt`（不在派单独占清单内），故结果字符串常量放本文件。
+
+## Step2 落点（`domain/stats/MatchStats.kt`）
+`MatchOutcome` + `Match.outcome()/isDecided()` + `MatchStatsSummary`（含 `share(count)` 出四态占比）+ `summarize(matches, window)`。
+关键口径决定（都写进 KDoc，UI 侧不要再重复判断）：
+- 「有战绩局」= `result ∈ {WIN, LOSE}`（§6.1 明写 n = 胜+负）；完成 / 未完成 / 未知既不 Σ 也不进分母。
+- 缺值局：胜负局内某项 K/D/A 为 null ⇒ **计 0 进 Σ、n 不变**（派单④「按有值汇总、分母按有战绩局」）。
+- `winRate` / `longestWinStreak` / `longestLoseStreak` 在 `胜+负=0` 时为 null；`avg*` / `kda` / 单局峰值在 `n=0` 时为 null。
+- `currentStreak` 正=连胜、负=连败；最新一局非胜负局 ⇒ null（§8.3.1 禁止 0）。
+- 并列取最早 ⇒ 除数值外再带 `maxSingleKillPlayAt` / `bestMatchKdaPlayAt`，单测可断言选中了哪一局。
+- 单局最佳 KDA 的分母同样 `max(D,1)`，D 缺失按 0→1。
+- 字段命名 `gapSeconds`（🔴 不叫 duration/时长）；时区全部走 `ArcoConstants.ZONE`。
+
+## ⚠️ 构建环境现状（Step2 结束时）
+`./gradlew :app:compileDebugKotlin` 目前**因 T3b 在改的 `ui/components/ArcoCharts.kt`、`ui/components/ResultTag.kt` 报错而失败**（`grep ^e:` 去重后仅这两个文件，均属 T3b 独占区，我不动）。
+⇒ 我的口径验证改用**隔离 harness**：只用 kotlinc 编译 `domain/**` + `data/gateway/ProtoCodec.kt` + `GameRecordsDecoder.kt` + 单测，直接跑 JUnit（见 Step4）。
+🔴 收工前仍必须回到派单指定的 gradle 命令跑全绿；若届时仍被 ui/** 阻塞，如实写进报告。
 
 ## 收工摘要
 （待填）
