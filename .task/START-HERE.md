@@ -95,7 +95,8 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| — | — | — | — | — | 当前无在跑代理 |
+| T3a | CLI qoderclicn / Qwen3.8-Flash | job-b0829ea9cf484b8a9069438aa5211a7f | domain/stats·TimeWindow·GameRecordsDecoder·OwnRecordsClient(小改)·test | `.task/progress/T3a.md` | 🔄 doing |
+| T3b | CLI qoderclicn / Qwen3.8-Flash | job-be743e9566cb4138889d91c33fe28680 | ui/components 新建 5 文件 | `.task/progress/T3b.md` | 🔄 doing（与 T3a 并行） |
 
 > 派发前先看这张表 + `.task/任务清单-main.md` 的文件占用锁，**确认目标文件未被占用**；冲突则串行。
 

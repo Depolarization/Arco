@@ -1,0 +1,60 @@
+【任务 ID】T3b（Arco 工程 · M3 设计系统组件：ResultTag + KPI + 图表）
+
+【开工前必读（顺序不可跳）】
+1. d:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md
+2. d:\AndroidStudioProjects\Arco\.task\PITFALLS.md
+3. d:\AndroidStudioProjects\Arco\ARCO-产品设计规格.md 的 §8.0（8.0.1–8.0.4）、§6.2
+
+【工程根】d:\AndroidStudioProjects\Arco（分支 master；包名 com.gimw.arco）
+
+【目标】新建首页要复用的 Compose 组件：五态 ResultTag、KPI 瓦片、五张 Canvas 图表与等宽数字修饰。全部自绘，不引第三方图表库。
+
+【一、独占文件（只允许新建这些；ArcoAvatar.kt 只读；🔴 禁改 strings.xml / domain / HomeScreen / data）】
+1. app/src/main/java/com/gimw/arco/ui/components/ResultTag.kt
+2. app/src/main/java/com/gimw/arco/ui/components/KpiTile.kt
+3. app/src/main/java/com/gimw/arco/ui/components/SegmentedBar.kt
+4. app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt
+5. app/src/main/java/com/gimw/arco/ui/components/Modifiers.kt
+
+【二、ResultTag（规格 §8.0.1 唯一实现）】
+- 入参：`result: String?`（WIN/LOSE/FINISHED/UNFINISHED/null=UNKNOWN）+ 标签文案与可选内容描述由**调用方参数传入**（组件内禁中文/禁硬编码字符串；建议 `label: String`、可选 `contentDescription: String? = label`）。
+- 五态视觉（透明填充，1dp 描边胶囊，圆角全圆）：
+  | 结果 | 文字/图标色 | 矢量图标 | 边框 |
+  | WIN | LocalSemanticColors.current.win | Icons.Outlined.Check | win 实线 |
+  | LOSE | LocalSemanticColors.current.lose | Icons.Outlined.Close | lose 实线 |
+  | FINISHED | onSurfaceVariant | Icons.Outlined.Circle | outlineVariant 实线 |
+  | UNFINISHED | onSurfaceVariant | Icons.Outlined.RadioButtonUnchecked | outlineVariant **虚线**（drawBehind + drawRoundRect/PathEffect.dashPathEffect(floatArrayOf(6f,6f),0f)，1dp） |
+  | UNKNOWN(null) | onSurfaceVariant | Icons.Outlined.HelpOutline | outlineVariant 实线 |
+- 🔴 图标必须用 material-icons-extended 矢量图标，禁止 ✓✕●○? 文字字形；文字+图标同时出现（不得仅靠颜色传达）；语义色仅作前景。
+- 图标约 14dp、文字 labelMedium。组件加 semantics { role=Role.Label }。
+
+【三、KpiTile（§8.0.2/8.0.3）】
+- 入参：`label: String`、`value: String`、可选 icon；Card 12dp 圆角、内 padding 16dp；
+  数值 headlineMedium（28/36）+ `fontFeatureSettings = "tnum"`（等宽）；标签 labelMedium onSurfaceVariant。
+- Modifiers.kt 提供 `Modifier.tabularNumbers()`（统一 tnum，给所有数字复用）。
+
+【四、SegmentedBar（四态构成分段条，§8.0.4）】
+- 入参：四段计数（win/lose/finished/unfinished）按 N 比例；高 12dp，Canvas 绘制四段：
+  win=semantic.win、lose=semantic.lose、finished/未完成=onSurfaceVariant 的两档区分（建议完成=onSurfaceVariant 100%、未完成=onSurfaceVariant 50% alpha，或用 outlineVariant；在注释说明口径）。
+- 0 条段不占位；N=0 时整组件不画分段（空态由调用方处理）。
+- 段间可留 1dp 分隔（surface 色）。组件本身不含图例/文字（图例由调用方用文字+计数+百分比组装，保证颜色不是唯一信息载体）。
+
+【五、ArcoCharts（Canvas 自绘五图，§8.0.4）】
+1. `BarChart`（场次趋势）：高 160dp；柱宽 8dp、圆角 4dp、primary；入参 List<Pair<标签,x值>>；X 轴标签 labelSmall onSurfaceVariant（标签过密时等间隔抽样，首末必显）。
+2. `LineChart`（胜率 / KDA 通用）：高 160dp；2dp stroke、圆角连接（StrokeJoin.Round/Cap.Round）；入参 List<Double?>（null=缺口断开）+ 可选 `baseline: Double?`（胜率传 0.5 → 画 1dp outlineVariant 虚线基准）；Y 轴按数据 min/max 自动取域，留出 5% 余量；标签 labelSmall。
+3. `ActivityHoursChart`：高 96dp；24 桶柱图，桶宽自适应；入参 IntArray(24) + `currentHour: Int`；当前小时桶用 primary，其余用 onSurfaceVariant 50% alpha；X 轴可只标 0/6/12/18。
+4. `ResultTimeline`（对局色块条）：高 40dp；入参 List<String?>（每局结果）；每局一个 **6dp 宽竖块**，按结果着色（win/lose=semantic；FINISHED=onSurfaceVariant；UNFINISHED=outlineVariant；null=outlineVariant alpha 50%）；圆角 1dp；时间从左到右。加 `contentDescription` 参数（调用方可给「共 N 局」）。
+5. 统一：空数据（全 0/null）时组件内画调用方传入的 `emptyContent: (@Composable () -> Unit)? = null` 占位，默认就不画坐标轴；🔴 不引三方库、不做 tooltip/缩放；数值轴标签用 tnum。
+
+【六、间距令牌（组件内一律遵守 §8.0.2）】
+xs4/sm8/md12/lg16/xl24/xxl32；Card 12dp 圆角；图表容器 12dp；页面边距由调用方控制。
+
+【七、铁律】
+- 组件不出现 §6.2 禁止指标；不 import 任何数据源（Room/network/sync/auth）；组件是哑组件，数据全靠参数。
+- 只动列出的 5 个新文件；分步 commit，前缀 `M3:`；探针 d:\AndroidStudioProjects\Arco\.task\progress\T3b.md（doing→各步→done）。
+- 自检（工程无 local.properties，PowerShell）：
+  $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+  ./gradlew :app:assembleDebug
+  （本次改动不被任何页面引用，构建通过即可；主代理收工会做亮/暗截图验证。）
+
+【八、收工报告（≤200 字）】列出：5 文件、commit 哈希、构建结果、各组件入参签名一览、是否有任何硬编码字符串（应为无）。

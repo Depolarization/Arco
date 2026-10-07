@@ -1,0 +1,67 @@
+【任务 ID】T3a（Arco 工程 · M3 分析层纯函数 + JUnit 单测）
+
+【开工前必读（顺序不可跳）】
+1. d:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md
+2. d:\AndroidStudioProjects\Arco\.task\PITFALLS.md
+3. d:\AndroidStudioProjects\Arco\ARCO-产品设计规格.md 的 §6.1、§6.2、§7.1、§4.3、§8.3、§8.3.1
+
+【工程根】d:\AndroidStudioProjects\Arco（分支 master；包名 com.gimw.arco）
+
+【目标】把规格 §6.1 的全部指标写成**纯 Kotlin 函数**，并用真实取证 bin 做端到端 JUnit 单测，逐字命中 §8.3 验收基准表。
+
+【一、要新建/修改的文件（独占，他人勿动）】
+1. app/src/main/java/com/gimw/arco/domain/model/TimeWindow.kt
+   - `data class TimeWindow(val from: LocalDate, val to: LocalDate)`（§7.1，闭区间，最小单位天）
+   - 纯函数：from→当日 00:00:00、to→当日 23:59:59 的 epoch 秒/毫秒（时区**写死** ZoneId.of("Asia/Shanghai")，禁止 TimeZone.getDefault()）
+   - `fun contains(epochSecond): Boolean`；窗口天数 = ChronoUnit.DAYS.between(from,to)+1
+2. app/src/main/java/com/gimw/arco/domain/stats/Match.kt
+   - 领域入参模型（不依赖 Room Entity）：建议
+     `data class Match(val playAt: Long /*epoch 秒, UTC+8 语义*/, val kill: Int?, val death: Int?, val assist: Int?, val result: String? /*WIN/LOSE/FINISHED/UNFINISHED/null 未知*/)`
+3. app/src/main/java/com/gimw/arco/domain/stats/MatchStats.kt（全部 §6.1 指标，纯函数）
+   - 场次 N；四态分类计数（win/lose/finished/unfinished/unknown）；四态占比（分母 N）
+   - 胜率 = win/(win+lose)，分母只含胜负局；win+lose=0 → null（UI 显 —）
+   - 净胜 = win-lose
+   - ΣK/ΣD/ΣA（**只统计有战绩的局 = 胜负局**；完成/未完成不计 Σ 也不计分母）；场均 = Σ/n，n=有战绩局数，n=0 → null
+   - KDA = (ΣK+ΣA)/max(ΣD,1)（死亡为 0 以 1 作分母）
+   - 最长连胜/最长连败：时间升序上连续同结果段最大值；**完成/未完成/未知一律中断连段，且不单独成段**；窗口内无胜负局 → null
+   - 当前连胜/连败：最新一局所在连段（正=连胜负=连败）；最新一局非胜负局 → null（§8.3.1：禁止显示 0）
+   - 单局最高击杀 max(K)（并列取最早）；最佳 KDA 局 max((K+A)/max(D,1))（并列取最早）
+   - 活跃天数 = 有 ≥1 局的 Asia/Shanghai 自然日数；日均场次 = N / 选定窗口天数（用 TimeWindow 天数，含 0 场天）
+   - 活跃时段 24 桶 = playAt 的 Asia/Shanghai 小时 0..23 计数
+   - 周内分布 = 周一..周日计数
+   - 每局间隔 = 相邻 playAt 之差（命名只能叫「间隔」，禁止叫「时长」）
+   - 建议产出一个聚合 data class（如 MatchStatsSummary）承载以上全部结果，外加一个入口 `fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary`；内部先按窗口 epoch 边界过滤。
+   - 🔴 禁止实现 §6.2 任何指标（逐局时长/段位/排名/对手等）。
+4. app/src/main/java/com/gimw/arco/data/gateway/GameRecordsDecoder.kt（新建，纯 JVM，零 android.* 依赖）
+   - 用现有 com.gimw.arco.data.gateway.ProtoCodec 解析 gameRecords 成功响应：**顶层 f4 容器 → 容器内 f1 条目**；每条目 f1=playAt(秒)、f2=resultRaw、f3=重复 length-delimited msg（f1=key、f2=value；其中恒有 f3="3"，忽略它做映射但要保留在原始 kv 里）。
+   - 产出 `data class DecodedGameRecord(val playAt: Long, val resultRaw: Int?, val kv: List<Pair<String,String>>)`；无 f4 容器 = 空列表；🔴 解析到非预期结构时 throw（禁止吞错返回幻影数据）；单条 malformed 可跳过（与 OwnRecordsClient 现有 entry_malformed 语义一致），但要在纯函数里以返回计数或可选回调方式让调用方可观测（不引 Android Log）。
+   - 参照 OwnRecordsClient.kt 第 154–200 行现有逻辑（f4/f1/f3 那一跳不能少——少了恒 0 条）。
+5. 修改 app/src/main/java/com/gimw/arco/data/gateway/OwnRecordsClient.kt：把 gameRecords 内联的解析逻辑替换为调用 GameRecordsDecoder；保留 android.util.Log 的 container_absent / entry_malformed / ugc token 信号与 GameRecord/rawKvArray JSON 序列化逻辑（fieldsToJson 等保持，未知字段永不丢）。外部行为不变。
+6. app/src/test/resources/P1_game_records_menggong.bin —— 用文件复制方式从
+   d:\AndroidStudioProjects\Arco\.document\evidence\kv_capture\P1_game_records_menggong.bin 原样复制（二进制一致；禁改一个字节）。
+7. app/src/test/java/com/gimw/arco/domain/stats/GameRecordsAcceptanceTest.kt
+   - 读 resource bin → GameRecordsDecoder.decode → 对每条记录用现有 domain/model/LevelFieldMapping.kt 的 LEVEL_FIELD_MAPPINGS["7027512957"] + mapResult() + matchSemanticValue()（击杀/阵亡/助攻键）构造 domain Match（f3="3" 忽略；未命中 result 传 null=未知；kv 里的值可能形如 "5/20"，matchSemanticValue 已处理斜杠）
+   - TimeWindow 取覆盖全部记录的区间（如 2026-10-01..2026-10-07）
+   - summarize 后**逐项断言**下面验收表（浮点显式比较，胜率/场均按显示口径四舍五入到 1 位小数、KDA 2 位）：
+
+【二、验收基准（规格 §8.3，必须逐字命中）】
+N=76；四态 胜33/负27/完成15/未完成1/未知0；胜率 55.0%（=33/(33+27)）；净胜 +6；
+有战绩局 n=60；ΣK/ΣD/ΣA=418/386/355；场均 7.0/6.4/5.9（6.97/6.43/5.92）；KDA 2.00；
+最长连胜 6 / 最长连败 4 / 当前 连胜 2；活跃自然日 5（10-01/10-04/10-05/10-06/10-07）；
+单局最高击杀 18；最佳 KDA 局 10.50；记录跨度 2026-10-01 16:27 ~ 2026-10-07 02:46（UTC+8）；
+活跃时段 24 桶（0→23）= 11,15,8,0,0,0,0,0,0,0,0,0,0,0,0,0,7,8,6,0,0,2,9,10
+
+【三、边界单测（新建 MatchStatsEdgeCasesTest.kt，§11.2 要求）】
+分别构造：① 空集（所有可空指标返回 null，不抛异常）；② 全为完成/未完成（胜率 null、场均 null、连段 null、N 正确）；③ 死亡全 0（KDA=(ΣK+ΣA)/1）；④ 缺值局（kill/death/assist 部分 null，按有值汇总、分母按有战绩局）；⑤ 单局；⑥ 含未知枚举（result=null：不进胜率分母、不进场均分母、中断连段）；⑦ TimeWindow 边界：from 当天 00:00:00 与 to 当天 23:59:59 的对局恰好命中，窗口外一条不进；⑧ 连段：序列 WIN,WIN,FINISHED,WIN 中断后最长连胜=2 而非 3。
+
+【四、铁律】
+- 纯函数文件**禁止** import android.* / androidx.* / Room；时区只用 ZoneId.of("Asia/Shanghai")。
+- 只允许动上面列出的文件；🔴 禁止改 ui/**、strings.xml、sync/**、auth/**、其它 DAO。
+- 分步 commit，前缀 `M3:`；每步在探针 d:\AndroidStudioProjects\Arco\.task\progress\T3a.md 更新（doing→各步→done）。
+- 构建/测试命令（工程无 local.properties，必须显式环境变量；PowerShell）：
+  $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+  ./gradlew :app:testDebugUnitTest --tests "*domain.stats*"
+  ./gradlew :app:assembleDebug
+  必须全绿；如验收表某一项对不上，**禁止改断言凑数**——报告真实差异（可能是解码器跳层/映射键名问题），先修实现。
+
+【五、收工报告（≤200 字）】列出：新增文件、commit 哈希序列、测试结果（通过数）、验收表实际算出值与期望值是否全一致、有无与期望不符项及原因。

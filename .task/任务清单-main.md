@@ -119,6 +119,30 @@
 - **验收方式**：主代理独立复算：每块收工 `git show --stat` + 抽审 diff + 亲跑构建；M1 总验收到真机上独立完成（不采信子代理自述）
 - **派单文件**：`.task/dispatch/T2a.txt` · `T2b.txt` · `T2c.txt` · `T2d.txt` · `T2e.txt`
 - **探针**：`.task/progress/T2a.md` · `T2b.md` · `T2c.md` · `T2d.md` · `T2e.md`
+- **状态**：✅ done（2026-10-08 真机验收通过）
+
+---
+
+### T3 · M3 分析层（纯函数+单测）+ 首页四分区 + 图表 + ArcoAvatar（已存在）
+
+- **档位**：2–3 档；**依赖顺序**：**T3a ∥ T3b（可并行，目录互不相交）→ T3c**
+- **子任务独占文件**：
+  - **T3a 分析层纯函数 + JUnit 单测**：`app/src/main/java/com/gimw/arco/domain/model/TimeWindow.kt`（新建：§7.1 闭区间 LocalDate + 边界 epoch 转换，Asia/Shanghai）/ `app/src/main/java/com/gimw/arco/domain/stats/**`（`Match` 领域入参模型 + 全部 §6.1 指标纯函数；**不碰 Room/网络/Android Context**）/ `app/src/test/java/com/gimw/arco/domain/stats/**`（单测）/ `app/src/test/resources/P1_game_records_menggong.bin`（从 `.document/evidence/kv_capture/` 复制真实 bin，禁改内容）/ `data/gateway/GameRecordsDecoder.kt`（新建：f4容器→f1条目的**纯**解码器，零 Android 依赖）+ `OwnRecordsClient.kt`（小改：gameRecords 委托解码器；保留 Log 与信号逻辑）。🔴 **禁止改 `ui/**` 与 `strings.xml`**
+  - **T3b 设计系统组件**：`app/src/main/java/com/gimw/arco/ui/components/**`（新建 `ResultTag.kt`/`KpiTile.kt`/`ArcoCharts.kt`/`SegmentedBar.kt`/`Modifiers.kt`；ArcoAvatar.kt 只读勿改）。🔴 **禁止改 strings.xml、domain/**、HomeScreen**；所有文案由调用方以参数传入（组件不带中文字面量）
+  - **T3c 首页四分区**：`app/src/main/java/com/gimw/arco/ui/screens/home/**`（重写 HomeScreen + 新建 HomeViewModel/HomeContract）/ `data/local/dao/MatchDao.kt`（加按 uid+level 有序查询 Flow）、`LocalRepository.kt`（加对应方法）/ `app/src/main/java/com/gimw/arco/data/window/WindowPreferences.kt`（新建：DataStore 存窗口选择，默认近30天）/ `strings.xml`（只加新键）
+- **参照物（绝对路径）**：
+  - 规格 §6.1（指标字典逐字口径）/ §6.2（禁止指标）/ §7.1–7.2（窗口模型与预设；M3 无赛季数据 ⇒ 只出 今天/近7天/近30天/全部/自定义）/ §8.0（色板/间距/圆角字体/图表规范）/ §8.3（首页四分区 + 验收基准表）/ §8.3.1（连段边界）
+  - `D:\AndroidStudioProjects\GIGI` 与 `D:\AndroidStudioProjects\GIMW` 的统计/图表/首页实现（只读，仅借写法；数字口径**一律以规格 §6.1/§8.3 为准**）
+- **完成标准（全部满足才算完成）**：
+  ① **T3a 纯函数**：全部 §6.1 指标齐备，函数为纯函数（入参 `List<Match>` + TimeWindow，无 Android/Room/网络依赖）；JUnit 单测用 76 局 fixture 断言规格 §8.3 验收基准表**逐字命中**（N=76；胜33/负27/完成15/未完成1/未知0；胜率55.0%；净胜+6；ΣK/D/A=418/386/355；场均7.0/6.4/5.9；KDA2.00；最长连胜6/连败4/当前连胜2；活跃5天；最高击杀18；最佳KDA10.50；24 桶 `11,15,8,0,0,0,0,0,0,0,0,0,0,0,0,0,7,8,6,0,0,2,9,10`；跨度 10-01 16:27~10-07 02:46）
+  ② **T3a 边界单测**（§11.2）：空集 / 全为完成或未完成 / 死亡为0（KDA 分母取1）/ 缺值局 / 单局 / 含未知枚举值；断言 胜率分母不含完成未完成未知、场均 KDA 分母不含完成未完成、连段被完成/未完成/未知中断；窗口边界日 00:00/23:59 命中
+  ③ **T3b ResultTag**：五态（WIN/LOSE/FINISHED/UNFINISHED/UNKNOWN）文字+矢量图标齐备（material-icons-extended，禁文字字形）；语义色仅前景；透明底 1dp 描边胶囊，UNFINISHED 虚线；组件内部不出现 §6.2 禁止指标；复用现有 LocalSemanticColors
+  ④ **T3b 图表**：Canvas 自绘无三方库；柱图（场次 160dp/柱宽8/圆角4）、折线（胜率/KDA 160dp/2dp、胜率图含 50% 虚线基准）、24 桶活跃柱（96dp、当前小时桶高亮）、四态分段条（12dp 高、四段按比例）、对局色块条（40dp、6dp 竖块）；空数据显示占位不画空轴
+  ⑤ **T3c**：首页单条 LazyColumn 四分区 A总览/B趋势/C节奏/D逐局；窗口条 + ModalBottomSheet（无赛季预设；默认近30天）；D 区默认 20 条 + 加载更多每次20 + 按天 sticky + 点项展开原始 kv；下拉刷新走 SyncOrchestrator(force=true)；全部六种状态（首加载/刷新中/两空态/失败/登录失效）有对应 UI；所有数值 tnum 等宽
+  ⑥ 主代理亲跑 `./gradlew :app:testDebugUnitTest` 全绿 + assembleDebug 成功；M3 真机亮/暗两档截图走查；UI 层 grep 无 §6.2 禁止指标、无 api-takumi/米游社头像字段
+- **验收方式**：主代理独立复算（git show --stat + 抽审 diff + 亲跑单测与构建）；不采信子代理自述
+- **派单文件**：`.task/dispatch/T3a.txt` · `T3b.txt` · `T3c.txt`
+- **探针**：`.task/progress/T3a.md` · `T3b.md` · `T3c.md`
 - **状态**：🔄 doing（2026-10-08）
 
 ---
