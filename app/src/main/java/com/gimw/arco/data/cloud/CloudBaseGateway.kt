@@ -3,6 +3,7 @@ package com.gimw.arco.data.cloud
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -187,14 +188,24 @@ class CloudBaseGateway(
         return out
     }
 
-    /** 从命令响应里取出文档数组：认容器键，认不出就把对象本身当文档。 */
-    private fun docsOf(element: JsonElement): List<JsonObject> = when (element) {
-        is JsonObject -> {
-            val nested = DOC_KEYS.mapNotNull { element[it]?.let(::docsOf) }.flatten()
-            if (nested.isNotEmpty()) nested else listOf(element)
+    /**
+     * 从命令响应里取出文档数组：认容器键，认不出就把对象本身当文档。
+     *
+     * 🔴 命中容器键时**一律采用它的结果**（包括空数组）：空页必须返回空列表，
+     * 否则 `{"data":[]}` 会被当成「一条文档」喂给解析器，下行就变成「云端有一堆 null 记录」。
+     */
+    private fun docsOf(element: JsonElement): List<JsonObject> {
+        if (element is JsonArray) return element.flatMap { docsOf(it) }
+        if (element !is JsonObject) return emptyList()
+        for (key in DOC_KEYS) {
+            val child = element[key] ?: continue
+            // 数组容器：命中就采用其结果（含空数组 ⇒ 空列表，分页到此为止）。
+            if (child is JsonArray) return docsOf(child)
+            // 对象容器：只有真取出文档才下钻，否则继续找下一个键。
+            val docs = docsOf(child)
+            if (docs.isNotEmpty()) return docs
         }
-        is kotlinx.serialization.json.JsonArray -> element.flatMap { docsOf(it) }
-        else -> emptyList()
+        return listOf(element)
     }
 
     // ------------------------------------------------------------------ 文档拼装（上行）
