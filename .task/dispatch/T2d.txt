@@ -1,0 +1,268 @@
+任务ID：T2d（M1 · 字段映射 + 云桩 + 同步编排）
+开工先读 .task/SUBAGENT_HANDBOOK.md。
+
+# 目标
+1) 建 §4.3 字段语义层（内置常量 + 纯函数）；
+2) 建 CloudGateway 接口与 Noop 实现（M5 替换）；
+3) 按 §5.2 S0–S7 写 SyncOrchestrator，并按 §5.3 做失败分级。
+🔴 本任务只写 Kotlin 类型与逻辑，不改任何 UI 文件。
+
+# 工作目录
+D:\AndroidStudioProjects\Arco
+
+# 独占文件
+- app/src/main/java/com/gimw/arco/domain/model/LevelFieldMapping.kt（新建）
+- app/src/main/java/com/gimw/arco/data/cloud/CloudGateway.kt（新建）
+- app/src/main/java/com/gimw/arco/data/cloud/NoopCloudGateway.kt（新建）
+- app/src/main/java/com/gimw/arco/data/sync/**（新建：SyncOutcome.kt、SyncOrchestrator.kt）
+不得改其它文件。
+
+# 参照物（只读）
+- ARCO-产品设计规格.md §4.3（行 732–791，映射表与规则）、§5.2（行 817–839）、§5.3（行 840–848）、
+  §5.4（时长哨兵）、§4.1（Entity 字段）、§4.4（幂等键）
+- 已移植代码：data/auth/**（AuthManager API）、data/gateway/**（T2c 产物）、data/local/**（T2a 产物）
+- GIMW 编排参考：D:\AndroidStudioProjects\GIMW\app\src\main\java\com\gimw\app\ui\login\OwnServices.kt
+  （装配模板）；data/sync/OwnRecordsSyncWorker.kt 只看触发口径，业务逻辑以规格 §5.2 为准
+
+# 已核实的 API（直接使用，签名以仓库现状为准，先 Read 确认）
+- DeviceIdProvider(app)；suspend fun deviceId(): String
+- AuthManager(app, deviceId, CredentialStore(app), AuthHttp())
+  suspend fun activeAccountKey(): String?
+  suspend fun loadCredential(accountKey): StoredCredential?
+  suspend fun ensureFreshToken(): String?     // null=失败（网络/无凭据/落盘失败）
+  suspend fun invalidateUgcToken(): Boolean
+  suspend fun currentState(): AuthState
+  val ugcCallCredential: suspend () -> UgcCallCredential?
+- OwnRecordsClient(credentialProvider, deviceIdProvider)：
+  suspend fun playTime(levelIds: List<Long>): List<PlayTimeEntry>
+  suspend fun collectionTinyInfo(): List<FavoriteEntry>
+  suspend fun collectionList(): List<CollectedLevel>
+  suspend fun gameRecords(levelId: String): GameRecordPage
+  suspend fun creatorHomeInfo(gameUid: Long): CreatorHomeInfo
+- LocalRepository(context) 全部方法（见 data/local/LocalRepository.kt）
+
+# 施工（分步提交，前缀 "M1: T2d"）
+
+## 1) LevelFieldMapping.kt（§4.3 逐字）
+```kotlin
+package com.gimw.arco.domain.model
+
+data class LevelFieldMapping(
+    val levelId: String,
+    val schemaVersion: Int,
+    val recordResultField: Int,
+    val recordResultMap: Map<Int?, String>,   // null 键 = 字段缺省
+    val killKeys: List<String>,
+    val deathKeys: List<String>,
+    val assistKeys: List<String>,
+    val valueKind: ValueKind,
+)
+
+enum class ValueKind { PER_MATCH }
+
+/** 以 levelId 为键的内置常量表；不入库不入云。 */
+val LEVEL_FIELD_MAPPINGS: Map<String, LevelFieldMapping> = mapOf(
+    "7027512957" to LevelFieldMapping(
+        levelId = "7027512957",
+        schemaVersion = 2,
+        recordResultField = 2,
+        recordResultMap = mapOf(
+            1 to "WIN",
+            2 to "LOSE",
+            3 to "UNFINISHED",
+            null to "FINISHED",
+        },
+        killKeys = listOf("击杀"),
+        deathKeys = listOf("阵亡"),
+        assistKeys = listOf("助攻"),
+        valueKind = ValueKind.PER_MATCH,
+    ),
+)
+```
+同文件写三个纯函数（禁止依赖 Android Framework）：
+
+a) `fun normalizeKey(raw: String?): String`
+   null→""；trim；全角 ASCII（！ ～及 Ａ-Ｚａ-ｚ０-９）转半角（可用 java.text.Normalizer NFKC，
+   再补全角空格等）；结果再 trim。
+
+b) `fun matchSemanticValue(kv: List<Pair<String?, String?>>, keys: List<String>): Int?`
+   三级匹配，每个候选 key 依次：① 精确（kv 首字段 == 候选）；② 归一化相等；
+   ③ 包含（归一化 kv 键 .contains(归一化候选)）。取第一个命中条目的值：
+   先取 '/' 前的子串（"5/20"→"5"），trim，toIntOrNull；失败/未命中→null。
+
+c) `fun mapResult(resultRaw: Int?, mapping: LevelFieldMapping): String?`
+   resultRaw==null → mapping.recordResultMap[null]（="FINISHED"）；
+   非空且键存在 → 映射值；非空但未命中 → null（未知；禁止猜值）。
+
+## 2) data/cloud/（S5 桩；M5 用腾讯云 CloudBase 替换）
+```kotlin
+package com.gimw.arco.data.cloud
+
+import com.gimw.arco.data.local.entity.LevelStatEntity
+import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.ProfileEntity
+
+data class CloudUploadResult(
+    val ok: Boolean,
+    val uploadedMatches: Int = 0,
+    val message: String? = null,
+)
+
+/** 云封装唯一出口；M5 实现必须在此层做 §4.2.1 凭据白名单校验。 */
+interface CloudGateway {
+    suspend fun uploadNew(
+        matches: List<MatchEntity>,
+        levelStat: LevelStatEntity?,
+        profile: ProfileEntity?,
+    ): CloudUploadResult
+}
+
+/** M1–M4 兜底：全部成功、0 条上行 ⇒ 同步永不被云阻塞；新记录保持 cloudSynced=false 待 M5 补推。 */
+class NoopCloudGateway : CloudGateway {
+    override suspend fun uploadNew(
+        matches: List<MatchEntity>,
+        levelStat: LevelStatEntity?,
+        profile: ProfileEntity?,
+    ): CloudUploadResult = CloudUploadResult(ok = true, uploadedMatches = 0)
+}
+```
+
+## 3) data/sync/SyncOutcome.kt
+```kotlin
+sealed interface SyncOutcome {
+    /** 节流命中：未执行（UI 保持原状）。 */
+    data object Throttled : SyncOutcome
+    data class Success(
+        val rowsFetched: Int,
+        val rowsInserted: Int,
+        val oldestAgeDays: Double?,
+        val finishedAtMs: Long,
+    ) : SyncOutcome
+    /** L1：重试 2 次仍失败；登录态保留。 */
+    data class RetryableFailure(val message: String, val retcode: Long?) : SyncOutcome
+    /** L2：凭据失效，自动恢复失败，需要回登录墙。 */
+    data object ReloginRequired : SyncOutcome
+    /** L3：响应结构不符；本地数据不动。 */
+    data class DataFormatFailure(val message: String) : SyncOutcome
+}
+```
+
+## 4) data/sync/SyncOrchestrator.kt（§5.2 严格顺序；§5.3 分级）
+类与装配：
+```kotlin
+class SyncOrchestrator private constructor(
+    private val auth: AuthManager,
+    private val records: OwnRecordsClient,
+    private val local: LocalRepository,
+    private val cloud: CloudGateway,
+) {
+    companion object {
+        @Volatile private var instance: SyncOrchestrator? = null
+        fun get(context: Context): SyncOrchestrator = instance ?: synchronized(this) {
+            instance ?: create(context.applicationContext).also { instance = it }
+        }
+        private fun create(app: Context): SyncOrchestrator {
+            val deviceId = DeviceIdProvider(app)
+            val auth = AuthManager(app, deviceId, CredentialStore(app), AuthHttp())
+            val records = OwnRecordsClient(
+                credentialProvider = { auth.ugcCallCredential() },
+                deviceIdProvider = { deviceId.deviceId() },
+            )
+            return SyncOrchestrator(auth, records, LocalRepository(app), NoopCloudGateway())
+        }
+    }
+
+    suspend fun sync(force: Boolean): SyncOutcome { ... }
+}
+```
+
+sync() 算法（🔴 顺序不许改）：
+
+- 常量：levelId = ArcoConstants.LEVEL_ID；mapping = LEVEL_FIELD_MAPPINGS[levelId]
+  （null → DataFormatFailure）；startedMs = System.currentTimeMillis()；nowSec = startedMs/1000。
+- 取 activeAccountKey()；null → 直接 ReloginRequired。
+  loadCredential(key)；gameUid 为空 → ReloginRequired。
+- 节流（force=false 时）：local.getSyncState(gameUid,levelId)?.lastSuccessAt 若距 startedMs
+  < ArcoConstants.SYNC_MIN_INTERVAL_MS → return Throttled。
+- 并发守卫：成员 `private val runMutex = Mutex()`；sync() 首行 `if (!runMutex.tryLock()) return Throttled`，
+  finally 解锁（冷启动自动同步与手动按钮可能同时触发；同一时刻只许一轮）。
+- L1 重试循环（attempt = 0..2）：在 try 中执行 runOnce（下面的 S0–S7 主体）：
+  · Success/DataFormatFailure/ReloginRequired 为终态，直接返回。
+  · 内部异常分级：
+      - GatewayException：消息含 "UGC_TOKEN_INVALID" → L2 路径：
+        auth.invalidateUgcToken()；随后 auth.ensureFreshToken()：
+        token 非空 ⇒ 整轮重跑一次（不计入 L1 次数；L2 只允许一次，第二次见 L2 → ReloginRequired）；
+        token 为空 → ReloginRequired。
+      - java.io.IOException / SocketTimeoutException → L1
+      - IllegalStateException / IllegalArgumentException / MalformedProtoException
+        / JsonException（解析类）→ 不重试，DataFormatFailure（不覆盖本地）
+      - 其它 Exception → L1
+  · L1：attempt<2 ⇒ delay（attempt0→1000ms，attempt1→4000ms，+0..500ms 抖动）后重试；
+    attempt==2 ⇒ 写失败状态后返回 RetryableFailure。
+- runOnce 内部步骤（任一步失败按上面分级）：
+
+  S0 ensureFreshToken() 返回 null：
+     activeAccountKey==null 或凭据缺 stokenCookie/gameUid → ReloginRequired；
+     否则按 L1（网络抖动）处理。
+  S1 playTime(listOf(levelId.toLong()))：取 levelId 匹配的条目（无则字段全 null 也允许）；
+  S2 collectionTinyInfo()：isFavorited = 条目任一 levelId 相等；
+  S2b isFavorited 为真 → collectionList() 找该关（officialTotalMatches 本期无可信字段 ⇒ 保持 null，
+     禁止猜字段）；
+  S3 gameRecords(levelId)：page.records；
+  S3b creatorHomeInfo(gameUid.toLong())：🔴 try/catch 包住——任何异常/字段缺失只记日志继续；
+     成功则 upsert ProfileEntity(gameUid, nickname=f4.f3, avatarType=f4.f4.f1,
+       avatarFullKey=f4.f4.f4, avatarThumbKey=f4.f4.f5, fetchedAt=startedMs)；
+  S4 映射 + 去重 + 只追加：
+     before = local.countMatches(gameUid, levelId)
+     val entities = records.mapNotNull { r →
+       val playAt = r.playAtUnixSec ?: return@mapNotNull null   // 无时刻条不入库
+       MatchEntity(
+         gameUid = gameUid,
+         levelId = levelId,
+         playAt = playAt,
+         kill = matchSemanticValue(r.kv.map { it.key to it.value }, mapping.killKeys),
+         death = matchSemanticValue(..., mapping.deathKeys),
+         assist = matchSemanticValue(..., mapping.assistKeys),
+         result = mapResult(r.resultRaw, mapping),
+         resultRaw = r.resultRaw,
+         rawKv = r.rawKvJson.ifEmpty { "[]" },
+         schemaVersion = mapping.schemaVersion,
+         syncedAt = startedMs,
+         cloudSynced = false,
+       )
+     }
+     local.appendMatches(entities)
+     after = local.countMatches(...)
+     inserted = after - before；fetched = records.size
+     🔴 时长哨兵：上一 level_stat.totalPlaySeconds 与本次值都非空、本次变大而 inserted==0 →
+       Log.w 标记疑似漏采（不打断）。
+     levelStat = LevelStatEntity(gameUid, levelId, capturedAt=startedMs,
+       totalPlaySeconds=entry.totalPlaySeconds, lastPlayAt=entry.lastPlayAtUnixSec,
+       officialTotalMatches=null, isFavorited=isFavorited)；local.upsertLevelStat(levelStat)
+  S5 cloud.uploadNew(entities 中实际新增行, levelStat, profile)：
+     result.ok=false → Log.w（cloudSynced 保持 false，不阻塞）；noop 恒 ok/0 上传，同样保持 false。
+  S6 M4 范围，本期末执行（留一行注释）。
+  S7 oldestAgeDays = records.mapNotNull{it.playAtUnixSec}.minOrNull()?.let { (nowSec-it)/86400.0 }
+     upsert SyncStateEntity(lastSuccessAt=startedMs, lastAttemptAt=startedMs, lastRetcode=0,
+       lastErrorMsg=null, oldestAgeDays=oldestAgeDays, rowsLastSync=fetched)
+     appendSyncLog(SyncLogEntity(id="$gameUid-$nowSec", gameUid, levelId, startedAt=nowSec,
+       durationMs=System.currentTimeMillis()-startedMs, rowsFetched=fetched,
+       rowsInserted=inserted, oldestAgeDays=oldestAgeDays, retcode=0, ok=true,
+       schemaVersion=mapping.schemaVersion))
+     return Success(fetched, inserted, oldestAgeDays, startedMs)
+
+  失败分支也必须：upsert SyncStateEntity(lastAttemptAt=startedMs, lastRetcode=对应有符号 Long
+  （L2=-1000433；L1/其它无数字→null）, lastErrorMsg=脱敏短消息，保留上次 lastSuccessAt 与
+  oldestAgeDays)；appendSyncLog 一条 ok=false（retcode 同口径，其余字段按实际，rowsFetched/
+  Inserted 按已完成进度计）。🔴 任何失败不得删除/覆盖 matches 与旧 level_stats。
+
+# 验证
+- PowerShell：$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK";
+  ./gradlew :app:assembleDebug 必须 BUILD SUCCESSFUL。
+- grep 确认无 fallbackToDestructiveMigration（本任务不涉及 DB 版本）；无硬编码 UI 中文文案。
+- 探针 .task/progress/T2d.md：doing→done（文件清单、提交哈希、自验结果）。
+- 报告 ≤200 字。
+
+# 完成标准（主代理独立复算）
+① assembleDebug 成功；② LevelFieldMapping 与 §4.3 逐字一致；③ S0–S7 顺序、L1/L2/L3 处理、
+有符号 retcode、只追加、S3b 容错、节流均符合本派单。

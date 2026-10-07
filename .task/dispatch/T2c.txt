@@ -1,0 +1,154 @@
+任务ID：T2c（M1 · 网关层移植 + E6）
+开工先读 .task/SUBAGENT_HANDBOOK.md。
+
+# 目标
+把 GIMW 已验证的手写 protobuf 网关移植到 Arco（ProtoCodec/GatewayClient/OwnRecordsClient），
+精简到 Arco 实际所需端点，新增 E6 creator/home_info。网关协议层逻辑（wire 解析、4 必需头、
+token 失效自愈、白名单、禁重定向、脱敏）一字不动。
+
+# 工作目录
+D:\AndroidStudioProjects\Arco
+
+# 独占文件（只许建/改这些）
+app/src/main/java/com/gimw/arco/data/gateway/**
+🔴 不得改 auth/、local/、ui/ 等任何其它文件。
+
+# 参照物（只读）
+- D:\AndroidStudioProjects\GIMW\app\src\main\java\com\gimw\app\data\gateway\ProtoCodec.kt
+- 同目录 GatewayClient.kt
+- 同目录 OwnRecordsClient.kt
+- 同目录 GatewayModels.kt
+（其它 8 个 gateway 文件一律不看不要：LevelRec/StaticGateway/Social/LevelExtra 等）
+- 已落库的 M2 取证：.document/evidence/kv_capture/P1_game_records_menggong.txt、
+  P2_play_time_menggong.txt、P3_collection_list.txt、P4_collection_tiny_info.txt
+- 实证请求构造脚本：.agent_work/kv_capture/capture.py（行 474–491，真实 token 跑通的请求）
+- E6 实证解码：.agent_work/kv_capture/probe_avatar8.py 行 28–46
+- 规格：ARCO-产品设计规格.md §5.2（步骤）、§4.1 注释（E6/E3 字段路径）
+
+# 施工（分 4 步，分步提交，message 前缀 "M1: T2c"）
+
+## 1) ProtoCodec.kt —— 照抄
+package 改 com.gimw.arco.data.gateway；其余一字不动（Field/Writer/parse/MalformedProtoException、
+WIRE_VARINT=0/FIXED64=1/LENGTH_DELIMITED=2/FIXED32=5）。提交。
+
+## 2) GatewayClient.kt —— 照抄，仅改两处
+- package/import 中 com.gimw.app.data.auth 改 com.gimw.arco.data.auth
+- TAG "GimwGateway"→"ArcoGateway"；USER_AGENT 中 "GIMW/0.1"→"Arco/0.1"
+保留：主机白名单 setOf("ugc-api.mihoyo.com")、前缀 "/ugc_gateway/v1"、4 必需头、
+UGC_ERROR_UGC_TOKEN_INVALID 全等扫描 + onInvalid 硬重试 1 次、进程级 AtomicInteger 封顶、
+350ms 节流、退避、2MiB 限制、禁重定向、全脱敏。GatewayException 保留（message 脱敏）。
+构造签名保持：
+  class GatewayClient(
+      private val credentialProvider: suspend () -> UgcCallCredential?,
+      private val deviceIdProvider: suspend () -> String,
+  )
+  suspend fun postProto(path: String, body: ByteArray): ByteArray
+提交。
+
+## 3) GatewayModels.kt —— 按下面 Arco 裁剪版落盘（放本包，可保留 SERVER_WINDOW_NOTE 常量）
+```kotlin
+/** levels/collection/tiny_info 的收藏条目。 */
+data class FavoriteEntry(
+    val levelId: Long,             // f1
+    val collectedAtUnixSec: Long?, // f2
+)
+
+/** levels/collection/list 的收藏条目。 */
+data class CollectedLevel(
+    val levelId: Long,
+    val name: String?,              // LevelInfo.f2
+    val coverUrl: String?,          // LevelInfo.f3.f2
+    val collectedAtUnixSec: Long?,  // 外层 f8
+)
+
+/** levels/play_time 单关累计。 */
+data class PlayTimeEntry(
+    val levelId: Long,
+    val name: String?,              // f2
+    val coverUrl: String?,          // f3.f2
+    val lastPlayAtUnixSec: Long?,   // f4（缺失=从未玩）
+    val totalPlaySeconds: Long?,    // f5（全历史累计秒）
+    val fetchedAtMs: Long,
+)
+
+/** game_records 条目内单个作者自定义 kv（f3 容器内的一项）。 */
+data class RawKvEntry(
+    val key: String?,   // 条目 f1
+    val value: String?, // 条目 f2
+)
+
+/** levels/game_records 一局。 */
+data class GameRecord(
+    val playAtUnixSec: Long?,   // 条目 f1：结算 unix 秒
+    val resultRaw: Int?,        // 条目 f2：1胜/2负/3未完成/缺省=完成（缺省→null）
+    val kv: List<RawKvEntry>,   // 条目 f3 重复
+    /** 每个 f3 条目的完整字段 JSON（含 f3="3" 与任何未知字段）；永不丢字段。 */
+    val rawKvJson: String,
+)
+
+data class GameRecordPage(
+    val levelId: String,
+    val page: Int,
+    val records: List<GameRecord>,
+    val hasMore: Boolean?,   // 字段号未实测：恒 null，禁止写死 false
+    val note: String?,
+)
+
+/** E6 creator/home_info。 */
+data class CreatorHomeInfo(
+    val gameUid: Long?,          // 顶层 f1 回显（如有）
+    val nickname: String?,       // f4.f3
+    val avatarType: Int?,        // f4.f4.f1：900001/900002/900003
+    val avatarFullKey: String?,  // f4.f4.f4
+    val avatarThumbKey: String?, // f4.f4.f5
+)
+```
+
+## 4) OwnRecordsClient.kt —— 精简移植
+构造保持 GIMW 签名：class OwnRecordsClient(credentialProvider: suspend () -> UgcCallCredential?,
+deviceIdProvider: suspend () -> String)，内部 `private val gateway = GatewayClient(...)`。
+TAG 改 "ArcoOwnRecords"。只保留下面 5 个方法，删除 trend 两方法及相关常量：
+
+a) suspend fun playTime(levelIds: List<Long>): List<PlayTimeEntry>
+   请求（实证 capture.py:480）：Writer().packedVarints(1, levelIds).string(2,"zh-cn").string(4,"Chip")
+   响应：parseResponse → 取 f4 容器字节 parseContainer → f1 条目；
+   条目 f1=id、f2=name、f3.f2=coverUrl、f4=lastPlay、f5=seconds。无 f4 容器 = 空列表（从未玩）。
+
+b) suspend fun collectionTinyInfo(): List<FavoriteEntry>
+   空 body（Writer().toByteArray()）。响应 f4 容器 → f1 条目：f1=id、f2=collectedAt。
+
+c) suspend fun collectionList(): List<CollectedLevel>
+   空 body。响应 f4 容器 → f3 条目数组：条目 f1=LevelInfo(f1=id,f2=name,f3.f2=coverUrl)、
+   外层 f8=collectedAt。
+
+d) suspend fun gameRecords(levelId: String): GameRecordPage
+   🔴 请求用 capture.py:475 的实证形状（GIMW 旧形状从未经真机扫码验证；该形状真实拉到过 76 局）：
+     Writer().varint(1, levelId.toLong()).varint(2, 2L).string(3, "zh-cn").string(5, "1/$levelId")
+   🔴 网关失败一律 throw GatewayException（删掉 GIMW 版内部 catch→readFailed 的吞异常逻辑；
+   失败分级由同步编排层做，不能在本层吞成空页）。
+   成功响应：parseResponse + ensureNoErrorSignal → f4 容器 parseContainer → f1 条目：
+     - f1 = playAt varint
+     - f2 = resultRaw varint（缺省 null）
+     - f3 重复 msg：每个完整 Field 列表先序列化成 JSON 对象 {"f<n>": <string|number>}
+       （字符串字段按 UTF-8，varint 按数值；f3="3" 与未知字段都保留），rawKvJson 为这些对象组成的数组；
+       同时 RawKvEntry(key=f1 字符串, value=f2 字符串) 填入 kv。
+   hasMore 恒 null；page 固定 1（M1 不翻页：76 局在单页 3.6KB 内）。
+
+e) suspend fun creatorHomeInfo(gameUid: Long): CreatorHomeInfo
+   请求（参照 probe_avatar8.py:29）：Writer().varint(1, gameUid).string(2, "zh-cn")，
+   端点路径常量 "creator/home_info"。
+   响应解析（probe_avatar8.py:33–45）：顶层 f4 msg 内：
+     f3(string)=nickname；f4(msg) 头像块：f1(varint)=avatarType、f4(string)=avatarFullKey、
+     f5(string)=avatarThumbKey。顶层 f1 若回显则记入 gameUid。
+   任一字段缺失置 null，不抛（装饰性数据，上层容错）；网关失败仍 throw。
+
+# 自检与验证
+- PowerShell：$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK";
+  ./gradlew :app:assembleDebug 必须 BUILD SUCCESSFUL。
+- grep 确认：无 "Gimw" 残留（package 行除外，且本包 package 不含 gimw 字样 except com.gimw.arco 根包）；
+  gateway 白名单 ugc-api.mihoyo.com；E6 字段路径 f4.f3 / f4.f4.f1 / f4.f4.f4 / f4.f4.f5。
+- 探针 .task/progress/T2c.md：doing→每步更新→done（含提交哈希）。
+- 报告 ≤200 字。
+
+# 完成标准（主代理独立复算）
+① assembleDebug 成功；② 5 方法签名与请求形状符合本派单；③ 无多余端点/无残留 Gimw 标识。

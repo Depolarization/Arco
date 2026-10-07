@@ -331,7 +331,13 @@ class OwnRecordsClient(
                     if (s != null) {
                         obj.put(key, s)
                     } else {
-                        obj.put(key, f.bytesValue.size)
+                        // 未知二进制字段也不许丢：Base64 原样保留（前缀 b64: 以便识别）
+                        obj.put(
+                            key,
+                            "b64:" + android.util.Base64.encodeToString(
+                                f.bytesValue, android.util.Base64.NO_WRAP
+                            ),
+                        )
                     }
                 }
                 ProtoCodec.WIRE_FIXED64 -> obj.put(key, f.fixedValue)
