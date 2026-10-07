@@ -59,6 +59,7 @@ import com.gimw.arco.R
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.my.MyScreen
+import com.gimw.arco.ui.about.AboutScreen
 import com.gimw.arco.ui.screens.season.SeasonScreen
 
 private const val ROUTE_HOME = "home"
@@ -66,6 +67,7 @@ private const val ROUTE_MY = "my"
 
 /** 二级页路由（§8.5.1）：🔴 不进 destinations，也因此永远不可能成为 startDestination。 */
 private const val ROUTE_SEASONS = "seasons"
+private const val ROUTE_ABOUT = "about"
 
 private data class ArcoDestination(
     val route: String,
@@ -123,6 +125,7 @@ fun ArcoNavHost() {
                         title = {
                             val labelRes = when (baseRoute) {
                                 ROUTE_SEASONS -> R.string.season_screen_title
+                                ROUTE_ABOUT -> R.string.about_screen_title
                                 else -> destinations.firstOrNull { it.route == baseRoute }?.labelRes
                             }
                             Text(
@@ -132,7 +135,7 @@ fun ArcoNavHost() {
                             )
                         },
                         navigationIcon = {
-                            if (baseRoute == ROUTE_SEASONS) {
+                            if (baseRoute == ROUTE_SEASONS || baseRoute == ROUTE_ABOUT) {
                                 IconButton(onClick = { navController.popBackStack() }) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -217,10 +220,16 @@ fun ArcoNavHost() {
                     ) {
                         composable(ROUTE_HOME) { HomeScreen() }
                         composable(ROUTE_MY) {
-                            MyScreen(onManageSeasons = { navController.navigate(ROUTE_SEASONS) })
+                            MyScreen(
+                                onManageSeasons = { navController.navigate(ROUTE_SEASONS) },
+                                onAbout = { navController.navigate(ROUTE_ABOUT) },
+                            )
                         }
                         composable(ROUTE_SEASONS) {
                             SeasonScreen(onBack = { navController.popBackStack() })
+                        }
+                        composable(ROUTE_ABOUT) {
+                            AboutScreen()
                         }
                     }
                 }

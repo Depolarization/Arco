@@ -68,7 +68,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun MyScreen(onManageSeasons: () -> Unit) {
+fun MyScreen(
+    onManageSeasons: () -> Unit,
+    onAbout: () -> Unit,
+) {
     val accounts = LocalAccounts.current
     val actions = LocalAccountActions.current
     val current = accounts.firstOrNull { it.isCurrent }
@@ -153,6 +156,17 @@ fun MyScreen(onManageSeasons: () -> Unit) {
             item {
                 BackupSection(gameUid = current.gameUid)
             }
+        }
+
+        item {
+            Spacer(Modifier.padding(top = 8.dp))
+            Text(
+                stringResource(R.string.my_section_about),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        item {
+            AboutEntryRow(onAbout = onAbout)
         }
     }
 
@@ -253,6 +267,26 @@ private fun OtherAccountRow(
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AboutEntryRow(onAbout: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onAbout),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                stringResource(R.string.my_about_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.my_about_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
