@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.gimw.arco.data.local.entity.MatchEntity
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MatchDao {
@@ -17,4 +18,12 @@ interface MatchDao {
 
     @Query("SELECT * FROM matches WHERE gameUid = :gameUid AND levelId = :levelId ORDER BY playAt ASC")
     suspend fun getByLevel(gameUid: String, levelId: String): List<MatchEntity>
+
+    // 首页窗口条：闭区间 [fromSec, toSec]（TimeWindow 已按 Asia/Shanghai 折算到当日 00:00:00 ~ 23:59:59）
+    @Query("SELECT * FROM matches WHERE gameUid=:gameUid AND levelId=:levelId AND playAt BETWEEN :fromSec AND :toSec ORDER BY playAt DESC")
+    fun observeWindow(gameUid: String, levelId: String, fromSec: Long, toSec: Long): Flow<List<MatchEntity>>
+
+    // 「全部」预设的下界 + 两种空态的判据（MIN 为 null ⇒ 该 uid+关卡本地 0 条）
+    @Query("SELECT MIN(playAt) FROM matches WHERE gameUid=:gameUid AND levelId=:levelId")
+    fun observeEarliest(gameUid: String, levelId: String): Flow<Long?>
 }

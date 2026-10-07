@@ -8,6 +8,7 @@ import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
 import com.gimw.arco.data.local.entity.SyncStateEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
 class LocalRepository(context: Context) {
@@ -21,6 +22,17 @@ class LocalRepository(context: Context) {
     suspend fun countMatches(gameUid: String, levelId: String): Int = withContext(Dispatchers.IO) {
         database.matchDao().count(gameUid, levelId)
     }
+
+    // Room 的 Flow 查询自带后台线程 + 主线程投递，无需 withContext（M3 首页窗口条）
+    fun observeMatchesWindow(
+        gameUid: String,
+        levelId: String,
+        fromSec: Long,
+        toSec: Long,
+    ): Flow<List<MatchEntity>> = database.matchDao().observeWindow(gameUid, levelId, fromSec, toSec)
+
+    fun observeEarliest(gameUid: String, levelId: String): Flow<Long?> =
+        database.matchDao().observeEarliest(gameUid, levelId)
 
     suspend fun latestLevelStat(gameUid: String, levelId: String): LevelStatEntity? =
         withContext(Dispatchers.IO) {
