@@ -25,6 +25,10 @@
 | B3 | `bbs-api.miyoushe.com` 一律 403 `Forbidden` | 🔴 **缺 `Referer: https://www.miyoushe.com/`**（不是缺签名） | `probe_holder2.py` 实测 | 米游社免鉴权接口撞 403 时，**先补 `Referer`/`Origin` 再怀疑鉴权** |
 | B4 | 米游社 `getUserFullInfo` 忽略 `ann_id` 之类的过滤参数，一次返回全部 | 端点设计如此 | 规格 §2.3 | 这类"过滤参数无效"的端点，**客户端自行索引**，别指望服务端过滤 |
 | B5 | 本地时间换算时给时间戳又 `+8h`，导致"活跃天数"算成 4（实际 5） | 🔴 本机 `time.localtime` **已经是 UTC+8**，再加 8 小时＝双重偏移 | 本次会话实测 | 一律用 `ZoneId.of("Asia/Shanghai")` / `timezone(timedelta(hours=8))` **显式指定**，禁止"依赖本机时区 + 手动偏移" |
+| B6 | adb install 报 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`（重试/pm install/改 installer 均无效） | MIUI 的「USB 安装」开关未开，系统层拦截，非确认弹窗 | 2026-10-07 T1 验收实测 | 真机已 root：`adb push xxx.apk /data/local/tmp/` 后 `adb shell "su -c 'pm install -r /data/local/tmp/xxx.apk'"` 直接成功；别再反复重试普通通道 |
+| B7 | `adb shell input tap/keyevent` 报 `SecurityException: INJECT_EVENTS` | MIUI 未开「USB 调试(安全设置)」 | T1-smoke 实测 | 走 root：`adb shell "su -c 'input tap x y'"` / `su -c 'input keyevent 4'` |
+| B8 | 构建报 `SDK location not found`（工程根无 local.properties） | 本工程不入库 local.properties | T1a/T1c 两次踩 | 所有构建命令显式带 `$env:ANDROID_HOME="D:/AndroidSDK"`（PowerShell），不要新建/依赖 local.properties |
+| B9 | 首次 su 触发 MIUI toast「Shell 已被授予超级用户权限」盖住截图内容 | 授权提示覆盖在截图上 | T1-smoke 实测 | 涉及截图的流程：先空跑一条 su 命令完成授权，等 toast 消失后再正式截图 |
 
 ## C. 待观察（还没踩，但风险明确）
 

@@ -40,13 +40,20 @@
 | Android SDK | `D:\AndroidSDK`（adb = `D:\AndroidSDK\platform-tools\adb.exe`） |
 | 参考工程（**只读，禁止修改**） | `D:\AndroidStudioProjects\GIMW`（鉴权/网关/protobuf/Room/同步）<br>`D:\AndroidStudioProjects\GIGI`（导航/主题/登录墙/多账号/关于页/签名方案） |
 
-```bash
+PowerShell（本工程无 local.properties，必须显式 ANDROID_HOME）：
+```powershell
 cd "D:/AndroidStudioProjects/Arco"
-export JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"
+$env:ANDROID_HOME="D:/AndroidSDK"
 ./gradlew :app:assembleDebug          # 日常（不需要签名口令）
 ./gradlew :app:testDebugUnitTest      # 单测
-./gradlew :app:assembleRelease        # 需要 §12.6 的环境变量
-"D:/AndroidSDK/platform-tools/adb.exe" install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease        # 另需 ARCO_STORE_PASSWORD/ARCO_KEY_PASSWORD（§12.6，用户级环境变量）
+```
+安装（MIUI 拦普通 adb install；真机已 root，走 su）：
+```powershell
+$adb="D:/AndroidSDK/platform-tools/adb.exe"
+& $adb -s 2162f16c push app/build/outputs/apk/release/app-release.apk /data/local/tmp/arco.apk
+& $adb -s 2162f16c shell "su -c 'pm install -r /data/local/tmp/arco.apk'"
 ```
 
 ---
@@ -68,12 +75,12 @@ export JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"
 
 | 期 | 内容 | 状态 | 证据 / 备注 |
 |---|---|---|---|
-| — | **git 基线** | ✅ 已建立 | 基线 `1d0f480`；**当前 HEAD = `44a6714`**（docs/chore 补丁，2026-10-07）；开工前发现工作区规格被旧草稿覆盖，已 `git stash` 备份（stash@{0}）并恢复定稿 v1.7；**从 M0 起每个任务区块一个 commit** |
+| — | **git 基线** | ✅ 已建立 | 基线 `1d0f480`；**当前 HEAD 见 `git log`**（M0 收尾时更新）；开工前发现工作区规格被旧草稿覆盖，已 `git stash` 备份（stash@{0}）并恢复定稿 v1.7；**每个任务区块一个/多个 commit** |
 | — | 产品设计规格（权威文档） | ✅ **v1.7 定稿** | `ARCO-产品设计规格.md`（2098 行） |
 | — | 数据能力取证（接口 / KV / 头像） | ✅ 完成 | `.document/evidence/kv_capture/`（90 个文件 + README 索引） |
 | — | 决策点 | ✅ **18/18 闭合**（9 已裁决 + 9 默认生效） | 规格 §10 |
-| **M0** | 工程骨架 + 主题 + 导航（2 项）+ 登录墙 UI + 多账号 UI + **生成 keystore** | ⬜ 未开始 | 完成判据见规格 §11.1 |
-| **M1** | 鉴权 + 网关 + protobuf + Room（6 表）+ 同步编排 | ⬜ 未开始 | |
+| **M0** | 工程骨架 + 主题 + 导航（2 项）+ 登录墙 UI + 多账号 UI + **生成 keystore** | ✅ **已完成（2026-10-07）** | T1a 骨架/T1c 导航账号UI/T1d 登录墙 + T1-smoke 13 项全过；debug+release 清构建成功；release 经 root 装机；详见各探针 |
+| **M1** | 鉴权 + 网关 + protobuf + Room（6 表）+ 同步编排 | ⬜ 未开始（下一步） | 拆分方案待写入任务清单 |
 | **M2** | 真机取证 | ✅ 已提前完成 | D-01 键名 / D-02 四态映射（规格 §10.1） |
 | **M3** | 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | ⬜ 未开始 | 验收基准表见规格 §8.3 |
 | **M4** | 公告与赛季捕获（A1–A9）+ 时间窗口/赛季选择器 | ⬜ 未开始 | 离线单测素材 `.document/evidence/ann-21900-season-raw.html` |

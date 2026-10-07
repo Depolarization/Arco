@@ -65,7 +65,7 @@
 
 | 区块 | 对应规格 | 状态 |
 |---|---|---|
-| T1 · M0 工程骨架 + 主题 + 导航 + 登录墙 UI + 多账号 UI + keystore | §11.1 M0 / §12.2 / §12.6 | 🔄 doing（拆 T1a 骨架 / T1c 导航+账号UI / T1d 登录墙；详见下方 T1 区块） |
+| T1 · M0 工程骨架 + 主题 + 导航 + 登录墙 UI + 多账号 UI + keystore | §11.1 M0 / §12.2 / §12.6 | ✅ done（2026-10-07；T1a/T1c/T1d + T1-smoke 13 项全过，debug+release 构建成功，真机已装） |
 
 ### T1 · M0 工程骨架 + 主题 + 导航 + 登录墙 UI + 多账号 UI + keystore
 
@@ -81,8 +81,8 @@
   ③ 三个子任务各自分步 commit，前缀 `M0:`；keystore 已生成（口令走环境变量，不入库）、SHA-256 指纹落 `.task/progress/T1-keystore.md`；仓库根 bak + 工程外备份各一份
 - **验收方式**：主代理独立复算（不派修复代理同改）：`git show` 逐行审三个 commit；`apksigner verify --print-certs` 比对指纹；派 1 个只读 CLI 冒烟子代理按口径做真机逐页走查 + 截图，主代理抽验一处
 - **派单文件**：`.task/dispatch/T1a.txt` · `T1c.txt` · `T1d.txt`
-- **探针**：`.task/progress/T1a.md` · `T1c.md` · `T1d.md` · `T1-keystore.md`
-- **状态**：🔄 doing
+- **探针**：`.task/progress/T1a.md` · `T1c.md` · `T1d.md` · `T1-keystore.md` · `T1-smoke.md`
+- **状态**：✅ done（2026-10-07）。实现 commit：8a988f8→baeb9cb→69d9404（T1a 骨架）/ 51104da（T1c）/ 2ade700（T1d）；keystore 95b11a8；主代理独立复算：clean 后 debug+release 双构建成功，apksigner 指纹与 T1-keystore 记录一致，root 装机启动正常，抽验 L1/L8/D1 截图属实
 
 | 区块 | 对应规格 | 状态 |
 |---|---|---|
@@ -99,6 +99,7 @@
 | commit | 内容 | 备注 |
 |---|---|---|
 | `1d0f480` | 建仓基线：规格 v1.7 + `.task/` 工具链 + 执行提示词 + `.document/` 证据 + 复用探测脚本 | 208 文件；**一切从此点起可比对** |
+| `2ade700`（及 T1a/T1c 各 commit） | ✅ **M0 完成**：工程骨架/主题/导航/登录墙/多账号 UI | 详见 T1 区块状态行；release keystore 已生成、真机已装 release 包 |
 
 **回退方法**：`git revert <hash>` 优先；**禁止** `git reset --hard` 抹掉他人提交。
 **禁止**：`git push --force`、跳过 hooks、提交 `session.json` / `arco_release.keystore`。
