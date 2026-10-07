@@ -1,0 +1,36 @@
+任务ID：T2e-resume（T2e 续作；前序 CLI 内部报错中断）
+开工先读 .task/SUBAGENT_HANDBOOK.md 与 .task/dispatch/T2e.txt。
+
+# 现状
+T2e Step1–Step6 已完成并提交（6544455→aa71de9）：
+- ProfileDao.getAll / LocalRepository.listProfiles ✓
+- ui/sync/SyncContract.kt ✓
+- LoginViewModel 真实扫码重写 ✓
+- LoginScreen messageRes ✓
+- AppGate 重写 ✓
+- MyScreen 同步分区 ✓
+🔴 禁止重做以上步骤；先 Read 这些文件确认现状即可。
+
+# 剩余工作（严格按 T2e.txt 的 Step7/Step8）
+
+## 1) strings.xml
+检查 app/src/main/res/values/strings.xml，把 T2e.txt Step7 列出的 10 个键补齐
+（已有的不要重复加；既有键一律不改）：
+my_section_sync / sync_status_never / sync_running / sync_success_format /
+sync_failed_retry / sync_failed_format / sync_button / sync_last_time_format /
+login_qr_expired / login_failed_generic。
+
+## 2) 删除演示网关
+grep 全工程确认 DemoLoginGateway / DemoIdentity / DemoStage 已无引用
+（若 MyScreen/AppGate/LoginViewModel 等仍有残留引用，先按 T2e.txt 语义修掉再删），
+然后删除 app/src/main/java/com/gimw/arco/data/login/DemoLoginGateway.kt，
+若 data/login 目录变空则保留或删除空目录均可（不得留编译残留）。
+
+## 3) 验证（PowerShell）
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK";
+./gradlew :app:assembleDebug 必须 BUILD SUCCESSFUL。
+再 grep 确认无 DemoLoginGateway/DemoIdentity/DemoStage 残留、无硬编码 UI 中文。
+
+## 4) 提交（前缀 "M1: T2e"）与探针
+分步 commit；把 .task/progress/T2e.md 更新为 done：勾选全部步骤，
+列全 8 步提交哈希与自验结果。报告 ≤200 字。
