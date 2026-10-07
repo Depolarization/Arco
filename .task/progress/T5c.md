@@ -7,7 +7,7 @@
 
 ## 步骤（每步单独 commit，前缀 M5:）
 - [x] Step0 探针 doing
-- [ ] Step1 CloudGateway 接口加 downloadCloudData；Noop 返回 DISABLED；assembleDebug
+- [x] Step1 CloudGateway 接口加 downloadCloudData；Noop 返回 DISABLED；assembleDebug
 - [ ] Step2 CloudDataMapper 纯函数（matches/levelStats/seasons + Number 转换 + missingPlayats）+ 单测
 - [ ] Step3 SyncOrchestrator：create 按盐选云；sync 加进度回调；提取 restoreFromCloud（IGNORE 只补 + R6 markCloudSynced + seasons REPLACE）；MatchDao/LocalRepository 加方法
 - [ ] Step4 restoreFromCloudManually + CloudRestoreOutcome；UI：SyncContract(CloudRestore/Running 升级/CloudStatus)、AppGate 接线、MyScreen SyncSection 云状态行+W16+[从云端恢复]；strings 只加键
