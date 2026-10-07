@@ -5,7 +5,7 @@
 - 独占：`ui/components/` 下 ResultTag.kt / KpiTile.kt / SegmentedBar.kt / ArcoCharts.kt / Modifiers.kt（新建 5 文件）
 
 ## 步骤
-- [ ] Step1 Modifiers(tnum) + ResultTag 五态
+- [x] Step1 Modifiers(tnum) + ResultTag 五态 —— Modifiers.kt 提供 ArcoSpacing/ArcoShapes + `TextStyle.tabularNumbers()`（fontFeature 属 TextStyle，Modifier 无法向子 Text 注入字形，故收在 TextStyle 上）；ResultTag 五态矢量图标 + 文字，虚线用 drawBehind+PathEffect，semantics role=Label
 - [ ] Step2 KpiTile + SegmentedBar
 - [ ] Step3 ArcoCharts 五图（柱/折线/活跃/分段/色块）
 - [ ] Step4 assembleDebug 自检
