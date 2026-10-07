@@ -95,7 +95,9 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| T4a | CLI qoderclicn / Qwen3.8-Flash | job-4e2f6b4230ad4cc4965652358f94e716 | data/season/**·SeasonDao/LocalRepository(加1方法)·SyncOrchestrator(S6)·test(season) | `.task/progress/T4a.md` | 🔄 doing（2026-10-08） |
+| T4b | CLI qoderclicn / Qwen3.8-Flash | job-e0de1d8dcd6b4909870bd674eb924e56 | ui/screens/season/**·ArcoNavHost·MyScreen·WindowPreferences·Home*·strings | `.task/progress/T4b.md` | 🔄 doing（2026-10-08） |
+
+> T4a 已完成并独立复算（37 单测全绿、epoch 逐字命中规格基准、S6 接线正确）。
 
 > 派发前先看这张表 + `.task/任务清单-main.md` 的文件占用锁，**确认目标文件未被占用**；冲突则串行。
 

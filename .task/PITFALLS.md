@@ -29,6 +29,7 @@
 | B7 | `adb shell input tap/keyevent` 报 `SecurityException: INJECT_EVENTS` | MIUI 未开「USB 调试(安全设置)」 | T1-smoke 实测 | 走 root：`adb shell "su -c 'input tap x y'"` / `su -c 'input keyevent 4'` |
 | B8 | 构建报 `SDK location not found`（工程根无 local.properties） | 本工程不入库 local.properties | T1a/T1c 两次踩 | 所有构建命令显式带 `$env:ANDROID_HOME="D:/AndroidSDK"`（PowerShell），不要新建/依赖 local.properties |
 | B9 | 首次 su 触发 MIUI toast「Shell 已被授予超级用户权限」盖住截图内容 | 授权提示覆盖在截图上 | T1-smoke 实测 | 涉及截图的流程：先空跑一条 su 命令完成授权，等 toast 消失后再正式截图 |
+| B10 | 测试里手写日期，一部分斜杠一部分连字符，同一份代码「一处 PASS 一处 NPE」；Read/grep 肉眼看不出差异 | 🔴 **写入通道对日期字面量分隔符做了归一化** ⇒ 会话里显示的源码与磁盘字节不一致（定位：python 打印每个日期 token 的 ord，47 斜杠 / 45 连字符） | T4a Step2 HtmlParserTest | 🔴 **含日期的断言一律用整数参数表达**（`ZonedDateTime.of(y,mo,d,h,mi,…)`），源码里不出现 `yyyy/MM/dd` 字面量；核对文本时**用字节/码点比对，不信终端与编辑器显示** |
 
 ## C. 待观察（还没踩，但风险明确）
 

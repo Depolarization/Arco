@@ -1,0 +1,79 @@
+【任务 ID】T4b（Arco 工程 · M4 赛季管理二级页 + 首页窗口条赛季预设）
+
+【开工前必读（顺序不可跳）】
+1. d:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md
+2. d:\AndroidStudioProjects\Arco\.task\PITFALLS.md（🔴 B10：日期断言用整数参数，源码不写 yyyy/MM/dd 字面量）
+3. ARCO-产品设计规格.md §7.1、§7.2、§7.4、§8.5.1、§8.4（我的页分区③ 见 §8.4 表 1191 行）、D-07
+
+【工程根】d:\AndroidStudioProjects\Arco（master；包名 com.gimw.arco）。T4a 已完成：
+`data/season/SeasonCapture.kt`、`OkHttpAnnouncementHttp`、`SeasonCaptureResult{Captured,Failed}`；
+`LocalRepository.observeSeasons(): Flow<List<SeasonEntity>>`。赛季实体字段见 `data/local/entity/SeasonEntity.kt`
+（seasonKey,name,versionLabel,prepStart/End,playStart/End,showStart/End,wholeStart/End:Long?(epoch秒),annId,source,parsedBy,capturedAt）。
+
+【一、独占文件（只允许动这些）】
+1. 新建 `ui/screens/season/SeasonScreen.kt` + 同目录 `SeasonViewModel.kt`（或 Contract）
+2. 修改 `ui/navigation/ArcoNavHost.kt`（二级路由 + 顶栏返回 + 二级页隐藏底栏，见第三节）
+3. 修改 `ui/screens/my/MyScreen.kt`（加分区③赛季行，见第四节）
+4. 修改 `data/window/WindowPreferences.kt`（赛季预设 + 显式选择流，见第二节）
+5. 修改 `ui/screens/home/HomeScreen.kt` + `HomeViewModel.kt` + `HomeContract.kt`（窗口条赛季项，见第二节）
+6. `res/values/strings.xml`（只加新键）
+🔴 禁止改 domain/**、data/season/**、DAO、其它 screen。
+
+【二、窗口条赛季预设（§7.2）】
+A. `WindowPreset` 末尾加 `SEASON_WHOLE, SEASON_PLAY`；`WindowSelection` 加 `seasonKey: String? = null`。
+   🔴 **保留 `resolveWindow(selection,today,earliestEpochSecond)` 可编译**：新增带默认参数的赛季入参，
+   `fun resolveWindow(selection, today, earliest, season: SeasonShape? = null)`——旧调用（M3 的 25 测试）不传 season，
+   不得改其行为。赛季两分支（§7.1 天粒度，端点 epoch→LocalDate 取整）：
+   - SEASON_WHOLE：TimeWindow(epoch→localDate(wholeStart), epoch→localDate(wholeEnd))
+   - SEASON_PLAY：TimeWindow(epoch→localDate(playStart), epoch→localDate(playEnd))
+   season==null 或缺端点 → 降级 LAST_30 口径。epoch→LocalDate 用 Instant.atZone(ArcoConstants.ZONE).toLocalDate()。
+   自己定义最小 SeasonShape（或直接吃 SeasonEntity）；勿为它引 Room 依赖进纯函数（定义在 window 包的接口/数据类）。
+
+B. 默认窗口（§7.2 三规则 / D-07）：需区分「用户从没手动选」与「选了 LAST_30」。
+   WindowPreferences 加 `val explicitSelection: Flow<WindowSelection?>`：DataStore 无 PRESET 键 → null；有 → 解析值。
+   HomeViewModel combine 进 `localRepo.observeSeasons()`：
+   - currentSeason = seasons.firstOrNull { today(localDate) 落在 wholeStart..wholeEnd（epoch 转 localDate 判定）}
+   - effective = explicitSelection?.let { 若它是赛季预设且其 seasonKey 已不在 seasons → 视作无效 } 
+                 ?: currentSeason?.let { WindowSelection(SEASON_WHOLE, seasonKey=it.seasonKey) }
+                 ?: WindowSelection(LAST_30)
+   resolveWindow 时按 effective.seasonKey 从 seasons 取该赛季传入。
+   其余（requestedCount/records/earliest）逻辑与状态机保持不变；HomeContract 的 UiState 若需带 currentSeason 名可加字段。
+
+C. HomeScreen 窗口选择 ModalBottomSheet：在固定预设（今天/近7/近30/全部）后，
+   **仅当 seasons 非空**显示「赛季」区：每个已捕获赛季给两项「<赛季名>·全程」「<赛季名>·游玩期」，
+   选中即 setSelection(WindowSelection(SEASON_WHOLE/PLAY, seasonKey))。无赛季数据时不渲染该区。
+   自定义日期区保留。选中态、闭合、与现有窗口条一致。
+
+【三、ArcoNavHost 二级路由】
+- 加 `private const val ROUTE_SEASONS = "seasons"`；NavHost 内加
+  `composable(ROUTE_SEASONS) { SeasonScreen(onBack = { navController.popBackStack() }) }`。
+- 顶栏：baseRoute==ROUTE_SEASONS 时标题用赛季管理文案，`navigationIcon` = 返回箭头（Icons.AutoMirinated.Filled.ArrowBack），
+  点击 popBackStack；一级页标题与无 navigationIcon 维持原样。
+- baseRoute 不在 destinations（即二级页）时：隐藏 bottomBar 的 NavigationBar 与宽屏 NavigationRail
+  （传空/条件渲染），避免二级页出现无选中底栏。
+- 🔴 startDestination 铁律：graphStartDestination 仍只来自 tabMemory（home/my），赛季路由绝不进 startDestination。
+- MyScreen 由 `composable(ROUTE_MY){ MyScreen(onManageSeasons = { navController.navigate(ROUTE_SEASONS) }) }` 接回调。
+
+【四、我的页分区③（§8.4 表 1191 行：已捕获赛季数、当前赛季名、[管理]）】
+- 在 SyncSection 后加分区标题 + 一行可点 Card/Row：显示「已捕获 N 个赛季」与当前赛季名（无则占位「—」），
+  右侧 [管理]/chevron，点击 onManageSeasons()。赛季数据用轻量收集（collectAsState observeSeasons；
+  可在本文件内 remember 一个 lifecycle 收集，或最小 ViewModel，勿大改 MyScreen 结构）。
+
+【五、SeasonScreen（§8.5.1）】
+- ViewModel：observeSeasons() 出列表；`retry()` = SeasonCapture(OkHttpAnnouncementHttp(), local::upsertSeason).capture(gameUid)，
+  暴露抓取中/成功/失败（reason 只 Log/简提示，不把英文异常当正文）。gameUid 取 LocalAccounts 当前账号 gameUid。
+- 顶部 [重新抓取赛季]（抓取中 disabled/loading）。
+- 列表项：赛季名 / 版本 versionLabel / 三段赛程日期（准备/游玩/展示，端点为 null 显示「—」）/ 徽标 `官方` + ann_id。
+  日期格式 yyyy/MM/dd HH:mm（Asia/Shanghai）。🔴 官方赛季不可删/不可编，不放编辑删除控件。
+- 空态：「尚未捕获到赛季」+ 上次成功抓取时间（用一个小 DataStore/pref 记 lastSeasonCaptureSuccessAt，无则省略该行）+ [重新抓取]。
+  🔴 全工程 grep 保证无「手动创建 / 敬请期待 / 即将支持 / 即将上线」。
+
+【六、铁律与自检】
+- 时区只 ArcoConstants.ZONE；日期断言用整数/ZonedDateTime，不写字面量（B10）。
+- 分步 commit 前缀 `M4:`；探针 `.task/progress/T4b.md`（doing→各步→done）。
+- 自检（PowerShell，无 local.properties）：
+  $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+  ./gradlew :app:assembleDebug；./gradlew :app:testDebugUnitTest  → 构建成功且**既有 37 测试仍全绿**（M3 25 + season 12）。
+
+【七、收工报告（≤200字）】新增/修改文件、commit、37+测试结果、赛季预设与默认窗口落点、
+导航返回/底栏隐藏、空态、有无未实现项。
