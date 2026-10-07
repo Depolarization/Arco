@@ -1,7 +1,7 @@
 # Arco · 项目长期记忆（curated）
 
 > 工程：`D:\AndroidStudioProjects\Arco` —— 千星奇域关卡「元素战争：猛弓」端外数据平台（Android）。
-> 权威文档：**`ARCO-产品设计规格.md`**（当前 v1.5，施工前唯一权威）。
+> 权威文档：**`ARCO-产品设计规格.md`**（当前 **v1.7**，施工前唯一权威）。
 > 本文件只放**跨会话长期有效**的约定与纪律；过程细节见 `2026-10-07.md` 等日流水。
 
 ## 一、权威层级（动设计前必查）
@@ -72,7 +72,15 @@ GIMW 的**产品设计**与本工程无关（另一个项目）。
 
 ## 六、工程卫生
 
-- `session.json`（含 stoken）已在 `.gitignore`，**不得提交、不得进云**。
+- **git 基线 = `1d0f480`**（2026-10-07 建仓；208 文件）。**每个任务区块完成即 commit 一次**（前缀 `M<里程碑>:`）——
+  `git log` 是进度看板的最终 ground truth（`.task/START-HERE.md` §3 看板若与它冲突，**以 git 为准**）。
+- 🔴 **每次 commit 前跑入库自检**：
+  `git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$"` ⇒ **必须输出空**。
+- `session.json`（含 stoken）与 `device_id.txt` 已在 `.gitignore`，**不得提交、不得进云**；
+  `arco_release.keystore`（含 `*.jks`/`*.keystore`）同样**永不入库**、必须另存备份。
+- `.gitignore` 对 `.agent_work/` 是**选择性**规则：**脚本 `*.py` 与结论文档 `*.md` 入库**（可复用资产），
+  产物 `out/`、日志 `*.log`、凭据不入库 —— 不要整目录忽略。
+- **测试真机**：`Redmi K30 5G`，adb 序列号 **`2162f16c`**（Android 10 / API 29 / arm64-v8a，2026-10-07 核实已连接）。
 - 规格每轮变更都在开头「版本变更」留痕；**被推翻的结论必须显式作废并留档**（含当时的错误推理）。
 
 ## 七、交付给下游 agent 的规矩（v1.7 起）
