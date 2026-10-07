@@ -95,7 +95,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| — | — | — | — | — | T3a/T3b 已收工（2026-10-08，25 单测全绿）；当前无在跑代理，准备派发 T3c |
+| T3c | CLI qoderclicn / Qwen3.8-Flash | job-0b4c52007d20425b83fce7805bc082dd | ui/screens/home/**·data/window/**·MatchDao/LocalRepository(加方法)·strings(加键) | `.task/progress/T3c.md` | 🔄 doing（2026-10-08） |
 
 > 派发前先看这张表 + `.task/任务清单-main.md` 的文件占用锁，**确认目标文件未被占用**；冲突则串行。
 

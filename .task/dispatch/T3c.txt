@@ -1,0 +1,84 @@
+【任务 ID】T3c（Arco 工程 · M3 首页「游玩」四分区 + 窗口条 + HomeViewModel）
+
+【开工前必读（顺序不可跳）】
+1. d:\AndroidStudioProjects\Arco\.task\SUBAGENT_HANDBOOK.md
+2. d:\AndroidStudioProjects\Arco\.task\PITFALLS.md
+3. d:\AndroidStudioProjects\Arco\ARCO-产品设计规格.md 的 §8.0（8.0.1–8.0.4）、§8.3、§8.3.1、§7.1、§7.2、§6.1、§6.2
+
+【工程根】d:\AndroidStudioProjects\Arco（分支 master；包名 com.gimw.arco）
+
+【已有资产（必须复用，禁止重写/改签名）】
+- 纯函数：com.gimw.arco.domain.stats.summarize(matches, window): MatchStatsSummary（字段见 MatchStats.kt；含 win/lose/finished/unfinished/winRate/netWins/totalKill.../kda/longestWinStreak/longestLoseStreak/currentStreak/hourCounts/gapSeconds 等）；domain Match(playAt,kill,death,assist,result)；MatchResults 常量。
+- 组件（ui/components，全部是哑组件，文案由你传参）：ResultTag(result,label)、KpiTile(label,value)、SegmentedBar(win,lose,finished,unfinished)、BarChart(List<Pair<String,Double>>,emptyContent=)、LineChart(List<Double?>,baseline=,emptyContent=)、ActivityHoursChart(IntArray,currentHour,emptyContent=)、ResultTimeline(List<String?>,contentDescription=)、ArcoSpacing/ArcoShapes、TextStyle.tabularNumbers()。
+- AppGate 已通过 CompositionLocal 提供：LocalSyncState: SyncUiState（Idle/Running/Success/Failed）、LocalSyncActions（syncNow()）、LocalAccounts（ArcoAccount 列表，取 isCurrent 的 gameUid）。
+- LocalRepository(context)；SyncOrchestrator 由 Gate 层调用，**你不要直接 new/调 orchestrator**——同步一律走 LocalSyncActions。
+
+【一、独占文件（只允许动这些）】
+1. 修改 data/local/dao/MatchDao.kt（只加查询，不改既有）：
+   @Query("SELECT * FROM matches WHERE gameUid=:gameUid AND levelId=:levelId AND playAt BETWEEN :fromSec AND :toSec ORDER BY playAt DESC")
+   fun observeWindow(gameUid: String, levelId: String, fromSec: Long, toSec: Long): Flow<List<MatchEntity>>
+   @Query("SELECT MIN(playAt) FROM matches WHERE gameUid=:gameUid AND levelId=:levelId")
+   fun observeEarliest(gameUid: String, levelId: String): Flow<Long?>
+2. 修改 data/local/LocalRepository.kt（只加方法）：observeMatchesWindow(...)、observeEarliest(...) 委托 DAO（Room Flow 自带主线程安全，无需 withContext）。
+3. 新建 data/window/WindowPreferences.kt：androidx.datastore.preferences（1.1.1，文件名 "arco_window.preferences_pb"）。
+   - `enum class WindowPreset { TODAY, LAST_7, LAST_30, ALL, CUSTOM }`；存 preset 名 + CUSTOM 时的 from/to（epoch 天或 LocalDate 的 ISO 字符串）。
+   - `val selection: Flow<WindowSelection>`（data class WindowSelection(preset, customFrom:LocalDate?, customTo:LocalDate?)）；`suspend fun set(selection)`。
+   - 默认 LAST_30（§7.2：M3 无赛季数据，赛季分支 M4 再接入；用户一旦手选即持久恢复）。
+   - "全部" 的下界需要本地最早记录：由 ViewModel combine DAO observeEarliest 后算 TimeWindow。
+4. 新建 ui/screens/home/HomeContract.kt
+5. 新建 ui/screens/home/HomeViewModel.kt
+6. 重写 ui/screens/home/HomeScreen.kt（替换现有占位）
+7. 修改 res/values/strings.xml（只加新键，禁改既有键值）
+
+【二、HomeViewModel（AndroidViewModel，factory(app, gameUid)）】
+- combine：WindowPreferences.selection、（selection → TimeWindow，"全部" 用 earliest 当天、上界 today）、localRepo.observeMatchesWindow(uid, LEVEL_ID, window.fromEpochSecond, window.toEpochSecond)。
+- 实体→领域：MatchEntity.playAt/kill/death/assist/result 直接映射成 domain.stats.Match（result 为 null 即未知）。
+- summary = summarize(domainMatches ASC, window)（在 viewModelScope + flow.map 里算，纯计算；注意 summarize 内部会再过滤一次窗口，保持）。
+- 趋势分桶（§8.0.4 自适应粒度）：窗口 ≤60 天按天、≤365 按周、>365 按月（M3 实际只会走到按天/按周）。每桶对该桶 matches 调 summarize，产出 Triple(场次 N, winRate, kda)；桶标签（天=MM-dd，周=MM-dd 起始）。
+- D 区分页：visibleCount（Int state，初 20，loadMore() +20，上限=窗口记录数）。
+- 暴露：isRefreshing 不需要（同步态读 LocalSyncState）；hasLocalData（窗口/全库是否有任意记录，用于区分两种空态——全库 0 条 = 从未同步空态；窗口 0 条但别处有 = 窗口空态，可用 observeEarliest 判）。
+- 当前小时（Asia/Shanghai 的 LocalDateTime.now(ZoneId)，注意可测性，内部一个小 fun）。
+- 🔴 禁止直接碰网络/Orchestrator/AuthManager（uid 由参数传入）。
+
+【三、HomeScreen（单条 LazyColumn，严格按规格 §8.3 布局）】
+顶部：
+- 窗口条（TopAppBar 已在 ArcoNavHost，标题"游玩"；窗口条作为列表首项）：⌖ + 预设名 + 日期区间 "yyyy/MM/dd - yyyy/MM/dd" + ▾；点击弹 ModalBottomSheet：
+  今天 / 近7天 / 近30天 / 全部 / 自定义（rememberDateRangePickerState + DatePickerDialog）；无赛季项；选中即 set 并关闭。
+- 同步条件条：LocalSyncState==Running 且当前有数据 → 顶部 2dp LinearProgressIndicator（卡片保持旧值）；Failed → 内联卡片（原因文案 + [重试]=syncNow，并标「离线数据」）；Relogin 由 Gate 处理无需此处。
+
+分区 A · 总览（Card 12dp，内 padding 16，卡片间距 12）：
+- KPI 2列网格（间距12），6 块，全用 KpiTile（或等价行内排版，数值 tnum）：
+  场次 N｜胜率（summary.winRate 百分号1位小数；null→—）｜胜/负 "win/lose"｜净胜（带 +/-）｜场均K/D/A "x.x/x.x/x.x"（null→—）｜KDA 2位小数。
+  （场均标签/脚注：分母为有战绩局 n=statsMatchCount；文案需可表达"场均按 n 局有战绩计"，用新 strings 键。）
+- 分隔线后 SegmentedBar(win,lose,finished,unfinished)；图例两行/一行：标签+计数+百分比（分母 N，0% 显示）；未知 summary.unknown 单列文字（M3 数据为0，但键要留）。
+分区 B · 趋势（Card）：Tab 三场：场次(BarChart)/胜率(LineChart baseline=0.5)/KDA(LineChart)；图高 160dp；空桶数据→emptyContent "这段时间没有记录"。
+分区 C · 节奏（Card）：
+- 活跃时段 ActivityHoursChart(summary.hourCounts IntArray, currentHour)；
+- 对局走势 ResultTimeline（窗口记录 ASC 的 result 列表；contentDescription 传"共N局"）；
+- 行：最长连胜 · 最长连败 · 当前连胜/连败（null 全显 —；当前正连胜/负连败带 +/-；§8.3.1）。
+分区 D · 逐局记录（Card）：
+- 按天 stickyHeader："MM-dd 周x · n局"（Asia/Shanghai）；
+- 每项：ResultTag（标签：胜利/失败/完成/未完成/未知 用 strings 键）+ HH:mm + K n / D n / A n；完成/未完成局 KDA 位显 — 并跟 bodySmall "本局无战绩"（禁止"加载失败"）；
+- 点项展开/收起：pretty-print 该局 MatchEntity.rawKv（原始 JSON，mono/bodySmall，滚动横向可选）；默认收起；
+- 显示 visibleCount 条；底部 [加载更多]（visibleCount<total 时）。
+底部脚注（bodySmall onSurfaceVariant）：数据说明 · 官方仅保留最近约30天。
+下拉刷新：pullToRefresh（或在失败/列表区域均可）→ LocalSyncActions.syncNow()。
+
+【四、六种状态（§8.3 状态表，逐一实现）】
+1 首次加载且全库0条且 syncState Running：全屏进度 + "正在同步…"；
+2 有数据+Running：顶部 2dp 细条，旧值保持；
+3 空态·从未同步（全库0、非Running）：图标+「还没有数据」+说明+[立即同步]；
+4 空态·窗口内无数据（全库有记录）：图标+「这段时间没有游玩记录」+当前窗口文案+[换个时间范围]（打开窗口 Sheet）；
+5 Failed：顶部内联卡 原因+[重试]+本地照常显「离线数据」；
+6 登录失效：Gate 层跳墙，本页无需处理（但代码路径不得崩）。
+
+【五、铁律】
+- 所有展示数字必须来自 summary/实体（每个数字可追溯 §6.1/§8.3）；禁止 §6.2 指标；禁止硬编码数字常量（除日期格式）。
+- 所有数字 Text 用 tabularNumbers()；页面左右边距 16dp；遵守 §8.0 令牌。
+- 中文一律走 strings.xml 新键（标签/状态/图例/窗口预设/脚注/星期可用数组或代码映射但键名走资源）；禁硬编码中文字面量。
+- 不改 ui/components、domain、sync、auth、ArcoNavHost、MyScreen；分步 commit 前缀 `M3:`；探针 .task/progress/T3c.md（doing→各步→done）。
+- 自检（PowerShell，工程无 local.properties）：
+  $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+  ./gradlew :app:assembleDebug；./gradlew :app:testDebugUnitTest   必须全绿。
+
+【六、收工报告（≤200字）】新增/修改文件、commit 哈希、构建与单测结果、四分区实际渲染所用真实数值（93条当前库下的关键数字）、strings 新增键数、有无未实现项。
