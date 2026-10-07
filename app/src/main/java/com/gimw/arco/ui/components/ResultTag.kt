@@ -14,7 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,8 +33,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.ui.theme.LocalSemanticColors
@@ -71,7 +69,7 @@ fun ResultTag(
         RESULT_LOSE -> ResultVisual(semantic.lose, semantic.lose, false, Icons.Outlined.Close)
         RESULT_FINISHED -> ResultVisual(neutral, hairline, false, Icons.Outlined.Circle)
         RESULT_UNFINISHED -> ResultVisual(neutral, hairline, true, Icons.Outlined.RadioButtonUnchecked)
-        else -> ResultVisual(neutral, hairline, false, Icons.Outlined.HelpOutline)
+        else -> ResultVisual(neutral, hairline, false, Icons.AutoMirrored.Outlined.HelpOutline)
     }
 
     // 全圆胶囊：短高度取半为圆角；虚线态用 drawBehind 复刻 1dp 描边（border 修饰符不吃 PathEffect）。
@@ -79,7 +77,7 @@ fun ResultTag(
 
     Row(
         modifier = modifier
-            .semantics { role = Role.Label }
+            .semantics(mergeDescendants = true) { }
             .then(
                 if (visual.dashed) {
                     Modifier.drawBehind {
