@@ -1,0 +1,40 @@
+你是 Arco 工程的只读冒烟子代理，任务 ID = T1-smoke。你不许修改任何文件（本派单与 .task/SUBAGENT_HANDBOOK.md 先读）。
+
+# 环境
+- adb：D:\AndroidSDK\platform-tools\adb.exe；真机序列号：2162f16c（已 root，命令可走 su）
+- 应用：com.gimw.arco，已安装。启动后扫码墙约 6.1 秒自动走完进入主页（M0 演示网关）。
+- 截图方法（只用这一种）：
+  adb -s 2162f16c shell screencap -p /sdcard/x.png
+  adb -s 2162f16c pull /sdcard/x.png .agent_work\smoke\<文件名>
+  ⚠️ 禁止用 PowerShell 重定向保存二进制。
+- 点击坐标前先用截图确认；可用 adb shell input tap x y；返回键 input keyevent 4。
+- 切换暗色：adb -s 2162f16c shell "su -c 'cmd uimode night yes'"；回亮色：'cmd uimode night no'。
+- 重置应用：adb shell pm clear com.gimw.arco（清数据，保证每次从扫码墙开始）。
+
+# 走查清单（每项截图落 .agent_work\smoke\，文件名如下）
+
+亮色（先 cmd uimode night no，pm clear，启动 am start -n com.gimw.arco/.MainActivity）：
+1. L1_login.png：启动后约 1.5 秒截图——应看到「扫码登录」页：标题、品牌名 Arco、二维码 Card（二维码可见）、
+   「刷新二维码」按钮、底部状态文案（含"仅限国服（官服）原神账号"）。
+2. 等 7 秒让其自动登录。
+3. L2_home.png：应看到顶部居中标题「游玩」、中部 QueryStats 图标 + Arco、底部两个 tab（游玩选中）。
+4. 点底部「我的」，截 L3_my.png：应看到「账号管理」分区、当前账号卡（占位头像/演示账号1/UID 990000001/「当前」徽标）、
+   「添加账号」按钮。
+5. 点「添加账号」，截 L4_add_overlay.png：应看到不透明覆盖层，顶栏标题「添加账号」、左侧返回箭头、二维码 Card。
+6. 点左上角返回箭头，截 L5_back_to_my.png：应回到「我的」页且覆盖层消失。
+7. 再点「添加账号」进覆盖层，等 7 秒自动登录完成，截 L6_two_accounts.png：「我的」页应出现两个账号，
+   当前为演示账号2，账号1 在下方列表。
+8. 点账号1 行右侧三点图标，出现「登出」菜单时截 L7_menu.png；点「登出」，出现确认框时截 L8_logout_dialog.png
+   （标题"登出账号"、正文保留战绩说明、"登出/取消"按钮）。
+9. 点「登出」，截 L9_after_logout.png：账号1 仍在列表但不再是当前（当前仍是账号2）。
+
+暗色（cmd uimode night yes，pm clear，重新启动）：
+10. D1_login.png：暗色扫码墙（启动后 1.5 秒）。
+11. 等 7 秒，截 D2_home.png：暗色游玩页。
+12. 点「我的」，截 D3_my.png：暗色我的页（当前账号卡+添加按钮）。
+
+# 收尾
+- 恢复亮色（cmd uimode night no）。
+- 不执行任何 git 操作，不修改任何源码。
+- 在探针 .task/progress/T1-smoke.md 记录：每张截图文件名 + 实际所见是否符合预期（逐项 ✅/❌ + 一句事实）。
+- 报告 ≤200 字：总项数/通过/不符清单（哪张图、什么事实不符）。任何崩溃/无响应/黑屏都算不符，如实写，禁止美化。

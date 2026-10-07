@@ -32,3 +32,4 @@ captures/
 .DS_Store
 *.log
 .task/events/
+.agent_work/smoke/
