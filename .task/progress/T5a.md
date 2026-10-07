@@ -1,6 +1,6 @@
 # T5a 探针 · 导出/导入备份（纯本地）
 
-- 状态：🔄 doing（2026-10-08 派发）
+- 状态：✅ done（2026-10-08，纯本地闭环；assembleDebug + testDebugUnitTest 全绿）
 - 派单：`.task/dispatch/T5a.txt`
 - 独占：`data/backup/**`(新)、4 实体(仅加 @Serializable)、`ui/screens/my/MyScreen.kt`、`res/values/strings.xml`、新 `ui/screens/my/backup/BackupViewModel.kt`
 - 🔴 禁改：build.gradle.kts / SyncOrchestrator / domain/** / data/cloud/** / DAO / LocalRepository（后两者非独占，只读复用）
@@ -32,10 +32,20 @@
       - 分区在赛季分区之后、仅 current!=null 渲染；CreateDocument("application/json") 默认名 `arco-backup-u<gameUid>-yyyyMMdd`（Asia/Shanghai）；OpenDocument(arrayOf("application/json"))。
       - busy 时两按钮置灰；message→固定中文文案（reason/异常不进 UI）；pendingImport→AlertDialog 显示各表条数，确认才 confirmImport。
       - strings.xml 只加新键（含 W-15 backup_hint）；B11 规避：未把禁词原样写入。
-- [ ] Step6 自检 assembleDebug + testDebugUnitTest（既有 37 绿 + 往返测）+ 探针 done
+- [x] Step6 自检 assembleDebug + testDebugUnitTest（既有 37 绿 + 往返测）+ 探针 done ✅
+      - `:app:assembleDebug` BUILD SUCCESSFUL；`:app:testDebugUnitTest` 0 失败。
+      - 我产物：BackupCodecTest 4（往返 / format 落地 / 两类异常）；既有 37 全绿。仓库并发另有 T5b 的 cloud 测试（亦绿，非我产物）。
+
+## 新坑（待主代理合并进 PITFALLS.md，当前该文件被 T5b 占用不并行写）
+| 现象 | 根因 | 出处 | 本可如何避免 |
+|---|---|---|---|
+| `import androidx.sqlite.db.Cursor/SimpleQuery` 报 Unresolved，同包 `SupportSQLiteDatabase` 却可解析 | Room 2.7.1 为 KMP，Cursor/SimpleQuery 源码级名不可直接 import（成员可用推断类型访问） | BackupViewModel.kt Step4 | 裸 SQL 读表时用 `db.openHelper.readableDatabase.query(sql, arrayOf<Any?>(uid))` + 推断游标 + try/finally `close()`，不要命名 `Cursor`/`SimpleQuery`；写侧 `insert(table, SQLiteDatabase.CONFLICT_REPLACE, ContentValues)` 不受影响 |
+| 派单假设 `upsertMatch REPLACE` 存在 | 现状 MatchDao/LevelStatDao 只有 IGNORE 且无按 uid 全表查询，DAO 禁改 | 派单 §三 vs 代码 | 派发前用 grep 核对「既有 upsert」是否真存在、策略对不对；REPLACE 语义缺失时走 SupportSQLiteDatabase 或改用已有 REPLACE 仓储 |
+| 全模块编译被 T5b 未提交的 cloud 语法错阻断 | master 并发共享工作树，两代理同分支 | Step4 首次 compileDebugKotlin | 只 `git add` 自己的文件；出错先按文件来源归属判定是否本任务所致，非本任务只登记不动手 |
 
 ## 保留项 / 未实现
-（待填）
+- 无未实现项（导出/导入/二次确认/错误态/进行中置灰均落地，纯本地）。
+- 未做（超派单范围，留给主代理/后续）：schemaVersion>1 的向前兼容迁移（当前仅认 v1）；导入前的跨账号（file.gameUid≠当前）提示；真机导出→改机→导入端到端验收（属主代理真机环节）。
 
 ## 收工摘要
-（待填）
+T5a done。新增 `data/backup/{BackupModels,BackupCodec,BackupRepository}.kt`、`ui/screens/my/backup/BackupViewModel.kt`、`test/.../BackupCodecTest.kt`；改 4 实体(仅 @Serializable)、MyScreen(加「备份与迁移」分区)、strings.xml(只加键)。导入以文件为准、逐条 INSERT OR REPLACE、不删本地不重置、二次确认显示各表条数；错误态固定中文文案、进行中置灰。`:app:assembleDebug` 绿、`testDebugUnitTest` 0 失败（37 既有 + 我 4）。备份 JSON 顶层 `{format, schemaVersion, exportedAt, gameUid, matches[], levelStats[], seasons[], profiles[]}`。DAO 无 upsertMatch 的偏差已按此实现并在探针登记。
