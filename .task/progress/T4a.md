@@ -1,6 +1,6 @@
 # T4a 探针 · M4 赛季捕获数据层
 
-- 状态：🔄 doing（2026-10-08 开工，按派单 §一–§八 实施）
+- 状态：✅ done（2026-10-08；assembleDebug + testDebugUnitTest 全绿，37 单测 0 失败）
 - 派单：`.task/dispatch/T4a.txt`
 - 前置：M3 已完成（真机亮/暗验收）
 - 独占：`data/season/**`(新建)、SeasonDao/LocalRepository(加1方法)、SyncOrchestrator(S6)、test(season)
@@ -10,8 +10,8 @@
 - [x] Step2 SeasonHtmlParser 纯函数
 - [x] Step3 SeasonCapture A1–A9
 - [x] Step4 DAO/Repository observeSeasons + S6 接线
-- [ ] Step5 复制测试资源 + 离线单测全绿
-- [ ] done
+- [x] Step5 复制测试资源 + 离线单测全绿
+- [x] done
 
 ## 过程记录
 
@@ -57,10 +57,29 @@
   自己组装依赖（`OkHttpAnnouncementHttp()` + `local::upsertSeason`），🔴 无新增重试、无阻塞，
   失败/异常只 `Log.w`，`SyncOutcome.Success` 不变（§7.3 降级 / §7.4）。§5.2 其余步骤一行未动。
 
+### Step5（收工自检）
+- 参数集**在线复核一次**（只读，本人 game_uid 261958214 / region cn_gf01）：
+  `getAnnList` retcode=0、total=36、type_id=26 命中「霄练赛季」赛季开启公告说明、
+  type_id=2 命中 ann 21894「往冥府的安魂歌」7.1版本更新说明（2026-09-23 07:00:00 ~ 2026-11-04 06:00:00）。
+  并断言该查询串 `urlencode` 后与逐字串**完全相等**（无需转义）⇒ OkHttp `addQueryParameter` 逐字节还原派单 §二的 query。
+  🔴 这次请求只做一次、不进单测（单测全用 resources/fake，避免 flaky）。
+- `./gradlew :app:assembleDebug --rerun-tasks` → BUILD SUCCESSFUL（app-debug.apk 23,842,417 B）。
+- `./gradlew :app:testDebugUnitTest --rerun-tasks` → BUILD SUCCESSFUL；**37 tests / 0 failures / 0 errors**
+  （新增 season 12：HtmlParserTest 6 + SeasonCaptureTest 6；M3 既有 25 未受影响）。
+- 铁律 grep：season 包内无 `TimeZone.getDefault` / `ZoneId.systemDefault`，时区只来自 `ArcoConstants.ZONE`；
+  `SeasonHtmlParser` 无 `android.*` 依赖（纯 JVM 可测）。
+- 独占核对（`git show --stat` 四个 commit）：只动了 13 个文件，全在派单 §一 清单内；未碰 `ui/**` / `strings.xml` / `domain/**` / 其它 DAO。
+
 ### 🔴 新坑（待主代理合并进 PITFALLS.md，本代理无该文件写权）
 | 现象 | 根因 | 出处 | 本可如何避免 |
 |---|---|---|---|
 | 测试里手写的日期字面量，一部分斜杠一部分连字符，首次跑测出现「同一处代码，一处 PASS 一处 NPE」的诡异结果；用 Read/grep 肉眼比对源码完全看不出来 | 写入通道对**日期字面量的分隔符**做了归一化 ⇒ 会话里显示的源码与磁盘字节不一致 | T4a Step2 首次 HtmlParserTest（7 tests 2 failed）；定位方式：python 打印每个日期 token 的 ord(47 斜杠 / 45 连字符) | 🔴 **含日期的断言一律用整数参数表达**（`ZonedDateTime.of(y,mo,d,h,mi,...)`），源码里不出现 `yyyy/MM/dd` 字符串；需要核对文本时**用字节/码点比对，不要信终端与编辑器的显示** |
 
 ## 收工摘要
-（待填）
+T4a done。新增 `data/season/`（AnnouncementModels / AnnouncementHttp / SeasonHtmlParser / SeasonCapture）
++ `data/season/` 两个测试类 + 3 份测试资源；修改 SeasonDao（+observeAll）、LocalRepository（+observeSeasons）、
+SyncOrchestrator（S6 best-effort）。commit：c44da03 / d7b505e / d0011f8 / f5e81d7。
+验证：assembleDebug 成功；testDebugUnitTest --rerun-tasks 37 tests 0 失败（season 新增 12）。
+实测三段赛程（Asia/Shanghai）：准备 1790118000~1790215140、游玩 1790215200~1793649540、展示 1793649600~1793743200。
+seasonKey=`7.1-霄练赛季`、annId=21900、source=OFFICIAL、parsedBy=1；跑两次 seasons 仍 1 行（幂等）。
+未实现项：无。延伸登记：多条赛季公告并存时按列表顺序取第一条（§7.3 未规定）；新坑见上表（日期分隔符被写入通道归一化）。
