@@ -10,7 +10,7 @@
   - `WindowPreset` 末尾加 SEASON_WHOLE/SEASON_PLAY；`WindowSelection.seasonKey`；`isSeasonPreset` 扩展。
   - `SeasonShape`（window 包内数据类，纯函数不吃 Room 实体）。
   - `explicitSelection: Flow<WindowSelection?>`：无 PRESET 键→null（区分「从没选过」与「选了 LAST_30」）；
-    `selection` 保留 = explicit ?: DEFAULT（旧调用口径不变）。
+    旧的 `selection`（带默认值口径）先保留、Step6 复核时确认全工程无人再用 ⇒ 删除，不留兼容壳。
   - `set()` 新增 `window_season_key`，非赛季预设清掉陈旧 key。
   - `resolveWindow(selection, today, earliest, season: SeasonShape? = null)`：赛季分支天粒度取整；
     season==null 或缺端点 → 降级 `last30`。旧 25 测试不传 season，行为逐字未动（只把 LAST_30/ALL 的换算抽成私有函数）。

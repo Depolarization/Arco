@@ -62,9 +62,6 @@ class WindowPreferences(context: Context) {
         )
     }
 
-    /** 兼容口径：未选过时退到 [DEFAULT_WINDOW_SELECTION]（§7.2 规则 2）。 */
-    val selection: Flow<WindowSelection> = explicitSelection.map { it ?: DEFAULT_WINDOW_SELECTION }
-
     suspend fun set(selection: WindowSelection) {
         store.edit { prefs ->
             prefs[Keys.PRESET] = selection.preset.name
