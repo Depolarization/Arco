@@ -1,0 +1,53 @@
+任务ID：T2b（M1 · 鉴权层移植）
+通道铁律：先读 .task/SUBAGENT_HANDBOOK.md 再开工。
+
+# 目标
+把 GIMW 已真机验证的 data/auth/ 7 个文件移植到 Arco，改包名与本地命名前缀，只保留官服分支。令牌链（stoken→ltoken→角色→authkey→ugc_token）顺序与实现一字不动。
+
+# 工作目录
+D:\AndroidStudioProjects\Arco
+
+# 你独占的文件
+app/src/main/java/com/gimw/arco/data/auth/**（全部新建）
+🔴 不得改任何其它文件。
+🔴🔴 本任务禁止运行 gradlew / 任何构建或测试命令（另一个子代理 T2a 在同时跑构建，构建锁互斥）。自检方式 = 逐文件复读 + 与 GIMW 原文逐段比对；编译由主代理在你收工后统一执行。
+
+# 参照物（只读）
+D:\AndroidStudioProjects\GIMW\app\src\main\java\com\gimw\app\data\auth\ 下：
+  AuthHttp.kt · AuthManager.kt（约 73KB，最大文件）· AuthModels.kt
+  CredentialStore.kt（约 21KB）· DeviceIdProvider.kt · DsSigner.kt · QrLoginSession.kt
+（该包无任何对 com.gimw 其它包的依赖，已确认可整体移植）
+
+# 必改清单（除这些外，代码逻辑一律不动）
+1. 包名：package/import 中 com.gimw.app.data.auth 全部改为 com.gimw.arco.data.auth。
+2. CredentialStore 本地命名前缀（已定位行号附近常量）：
+     KEY_ALIAS_PREFIX = "gimw_credential_"  → "arco_credential_"
+     PREFS_NAME        = "gimw_credentials"  → "arco_credentials"
+   全文件再 grep 一遍 "gimw"（不区分大小写），命中的标识/字符串全部改 arco，不留残留。
+3. 只保留官服：DEFAULT_REGION 保持 cn_gf01；GAME_BIZ 保持 hk4e_cn；
+   APP_ID 保持 bll8iq97cem8。若文件中存在渠道服/B 服/其它区服分支（如 bilibili、qc、渠道判断），
+   删除分支只留官服路径；拿不准是否该删的，保留并在探针里列一行请主代理裁决，禁止猜删。
+4. AuthManager 的 5 步令牌链（扫码→getLTokenBySToken→getUserGameRolesByCookie→genAuthKey→ugc_token）
+   顺序、URL、Cookie 组装、header、DS 签名调用一律不动。
+5. 若有日志 TAG 字符串含 "Gimw"/"GIMW"：改成 "Arco"，便于真机 logcat 过滤。
+6. 禁止把任何密钥/口令写进代码（原本就没有的别引入）；ARCO_CLOUD_SALT 与本任务无关，别加。
+
+# 落盘节奏（防全损）
+- 先建目录，从依赖最少的文件开始移植：AuthHttp.kt → AuthModels.kt → DeviceIdProvider.kt →
+  DsSigner.kt → CredentialStore.kt → QrLoginSession.kt → AuthManager.kt。
+- 每移植完 1–2 个文件：复读自检后 git add 该路径并提交，message 前缀 "M1: T2b"。
+- AuthManager 是大文件：可先写骨架（package/import/类声明/方法签名）提交一次，再分批填充方法体。
+- 只 git add app/src/main/java/com/gimw/arco/data/auth；若遇 .git/index.lock，等 5 秒重试，禁删 lock。
+
+# 自检（不开构建，全部用阅读完成）
+① 7 个文件齐备；每个文件 package 行为 com.gimw.arco.data.auth（或其内部一致包）。
+② grep -ri "gimw" data/auth 目录：0 命中（日志/字符串/标识全清）。
+③ grep 确认令牌链 URL 顺序：getLTokenBySToken、getUserGameRolesByCookie?game_biz=hk4e_cn、
+   genAuthKey（auth_appid=ugc_login）、ugc_login/v1/client/ugc_token 各一处，与原文一致。
+④ 核对 CredentialStore：Keystore AES/GCM、多账号 accountKey、active_account 逻辑与原文一致。
+⑤ QrLoginSession 四态 Succeeded/Failed/Expired/Cancelled 与 Succeeded 携带登录凭据不变。
+
+# 完成标准
+① 上述自检 5 项全部过；探针 .task/progress/T2b.md 写 done（含每个文件行数、改动点清单、提交哈希）。
+② 报告 ≤200 字：T2b done。改动：7 文件清单。验证：grep gimw 0 命中 + 令牌链逐项核对。commit <hash>。问题：<一行或"无">。
+编译错误风险由主代理统一构建暴露；若你预判某处可能编译不过（例如确有外部依赖），如实写进探针，禁止隐瞒或伪造。

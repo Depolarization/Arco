@@ -1,0 +1,97 @@
+任务ID：T2a（M1 · Room 本地层）
+通道铁律：只读 .task/SUBAGENT_HANDBOOK.md 后再开工；本派单先于你存在，可随时复核。
+
+# 目标
+为 Arco 工程建好 Room 本地数据层（6 张表），并接通 Room/kapt 构建链。字段定义以规格 §4.1 为唯一准绳，逐字照抄，不得增删字段或改可空性。
+
+# 工作目录
+D:\AndroidStudioProjects\Arco
+
+# 你独占的文件（只许改/建这些）
+- build.gradle.kts（根）
+- app/build.gradle.kts
+- app/src/main/java/com/gimw/arco/data/local/**（全部新建）
+- app/schemas/**（Room 自动导出，提交入库）
+🔴 不得改动任何其它文件（规格、.document、参考工程只读；ui/、data/auth、data/login 均不归你）。
+
+# 参照物（只读）
+- ARCO-产品设计规格.md §4.1（行 568–670，6 个 Entity 全文，逐字照抄）
+- D:\AndroidStudioProjects\GIMW\app\src\main\java\com\gimw\app\data\local\LocalRepository.kt
+  （只借 Room 写法；⚠️ 它的表与本工程完全不同，禁止照抄它的字段/表名）
+
+# 具体施工
+
+## 1) Gradle 接线（版本禁止改动）
+根 build.gradle.kts 的 plugins 块加一行：
+  id("org.jetbrains.kotlin.kapt") version "2.1.20" apply false
+app/build.gradle.kts：
+  - plugins 块加 id("org.jetbrains.kotlin.kapt")
+  - 依赖块加：
+      implementation("androidx.room:room-runtime:2.7.1")
+      implementation("androidx.room:room-ktx:2.7.1")
+      kapt("androidx.room:room-compiler:2.7.1")
+  - 文件顶层加 kapt 块导出 schema：
+      kapt {
+          arguments {
+              arg("room.schemaLocation", "$projectDir/schemas")
+          }
+      }
+  先改 Gradle 并立即提交一次（防止攒提交），commit message：M1: T2a Room/kapt 构建链接线
+
+## 2) 6 个 Entity（规格 §4.1 全文逐字落盘）
+建议布局 data/local/entity/ 下 6 个文件：
+  MatchEntity.kt（matches，复合主键 gameUid,levelId,playAt，含 Index("gameUid","levelId","playAt")）
+  LevelStatEntity.kt（level_stats，复合主键 gameUid,levelId,capturedAt）
+  SeasonEntity.kt（seasons，主键 seasonKey）
+  ProfileEntity.kt（profiles，主键 gameUid）
+  SyncStateEntity.kt（sync_state，复合主键 gameUid,levelId）
+  SyncLogEntity.kt（sync_log，主键 id）
+包名 com.gimw.arco.data.local（entity 子包可用 com.gimw.arco.data.local.entity）。
+每写完 2–3 个文件提交一次，前缀 M1: T2a。
+
+## 3) DAO（data/local/dao/，6 个文件）
+用 @Insert(onConflict = OnConflictStrategy.IGNORE) 实现只追加；@Query 方法至少覆盖同步编排所需：
+  MatchDao：insertAll(matches)；count(gameUid,levelId): Int；
+            getByLevel(gameUid,levelId): List<MatchEntity>（ORDER BY playAt ASC）
+  LevelStatDao：insert(stat)；latest(gameUid,levelId): LevelStatEntity?（ORDER BY capturedAt DESC LIMIT 1）
+  SeasonDao：upsertSeason（INSERT ... @OnConflict REPLACE 或 INSERT OR REPLACE 的 @Query）；getByKey(seasonKey)
+  ProfileDao：upsert(profile)；get(gameUid): ProfileEntity?
+  SyncStateDao：upsert(state)；get(gameUid,levelId): SyncStateEntity?
+  SyncLogDao：insert(log)；
+    trim(keep: Int = 500)：DELETE FROM sync_log WHERE id NOT IN
+      (SELECT id FROM sync_log ORDER BY startedAt DESC LIMIT :keep)（先写完日志再裁剪）
+DAO 方法名可自定，但必须覆盖上面全部能力。提交一次。
+
+## 4) ArcoDatabase（data/local/ArcoDatabase.kt）
+@Database(
+  entities = [MatchEntity::class, LevelStatEntity::class, SeasonEntity::class,
+              ProfileEntity::class, SyncStateEntity::class, SyncLogEntity::class],
+  version = 1, exportSchema = true
+)
+abstract class ArcoDatabase : RoomDatabase() { 六个 abstract DAO }
+🔴 禁止 fallbackToDestructiveMigration()（本工程永不许出现这个调用）。
+数据库名 = "arco.db"；提供单例（Room.databaseBuilder，按 GIMW 的双检锁/companion 写法）。
+
+## 5) LocalRepository（data/local/LocalRepository.kt）
+class LocalRepository(context: Context)，持有 ArcoDatabase 单例；
+薄封装 DAO：appendMatches（返回 LongArray/实际新增条数由调用方 count 比对）、
+latestLevelStat、upsertLevelStat、upsertSeason、upsertProfile/getProfile、
+upsertSyncState/getSyncState、appendSyncLog（insert 后 trim(500)）、countMatches。
+所有 DB 操作放 withContext(Dispatchers.IO)。
+
+## 6) 构建验证（只有你能跑构建；并行的 T2b 被禁止跑）
+PowerShell：
+  $env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"; ./gradlew :app:assembleDebug
+必须 BUILD SUCCESSFUL。确认 app/schemas/com.gimw.arco.data.local.ArcoDatabase/1.json 存在且含 6 张表。
+构建通过后提交剩余改动，探针写 done。
+
+# git 纪律
+- 只 git add 你自己的路径（build.gradle.kts、app/build.gradle.kts、app/src/main/java/com/gimw/arco/data/local、app/schemas）。
+- 若遇到 .git/index.lock 报错：等 5 秒重试，禁止删除 lock 文件。
+- 提交前缀一律 "M1: T2a"。
+
+# 完成标准（主代理据此独立复算）
+① assembleDebug 成功；1.json 存在含 6 表；无 fallbackToDestructiveMigration
+② 6 Entity 字段与规格 §4.1 逐字一致（可空性/类型/主键/索引）
+③ 探针 .task/progress/T2a.md 为 done，含构建耗时与提交哈希
+报告 ≤200 字。能力边界写 blocked，禁止伪造。
