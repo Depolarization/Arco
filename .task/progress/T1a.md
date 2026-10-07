@@ -10,6 +10,7 @@
 
 ## 进度记录
 - doing：派单已落盘，待后台派发。
+- doing（本轮开工）：已读 HANDBOOK/PITFALLS/派单 + GIGI 蓝本（settings/build/gradle.properties/wrapper、app build.gradle.kts、Manifest、MainActivity、theme 三件套、themes.xml、AppGate 参考）+ 规格 §12.6.4/§12.8。环境核对：JDK21 ✓、android-36 ✓、build-tools 36.0.0 ✓、三张头像证据 PNG ✓。
 
 ## 产出
 - commit：（收工填）
