@@ -26,7 +26,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -42,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -86,6 +90,7 @@ import com.gimw.arco.ui.components.ResultTimeline
 import com.gimw.arco.ui.components.SegmentedBar
 import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.sync.FailureKind
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
@@ -149,18 +154,35 @@ private fun HomeContent(vm: HomeViewModel) {
             }
 
             val summary = state.summary
+            val running = syncState is SyncUiState.Running
+            val failed = syncState as? SyncUiState.Failed
+
+            // 态 5：同步失败 → 顶部内联卡（原因 + [重试]），本地数据照常显示并标「离线数据」
+            if (failed != null) {
+                item(key = "sync_failed") { SyncFailedCard(kind = failed.kind, onRetry = { syncActions.syncNow() }) }
+            }
+            // 态 2：刷新中且已有数据 → 顶部 2dp 细条，卡片保持旧值（不清空、不转圈）
+            if (running && summary != null && summary.matchCount > 0) {
+                item(key = "sync_progress") { ThinSyncProgress() }
+            }
+
             when {
-                // 态 1：首次加载（数据未到 / 全库 0 条且正在同步）→ 全屏进度
-                !state.ready || (summary != null && summary.matchCount == 0 && !state.hasAnyLocalRecord &&
-                    syncState is SyncUiState.Running) -> {
-                    item(key = "first_load") { FullscreenLoading() }
+                // 态 1：首次加载（首帧未到，或全库 0 条且正在同步）→ 全屏进度 +「正在同步…」
+                !state.ready || (summary != null && !state.hasAnyLocalRecord && running) -> {
+                    item(key = "first_load") { FullscreenLoading(running = running) }
+                }
+
+                // 态 3：从未同步（全库 0 条、非 Running）
+                summary != null && !state.hasAnyLocalRecord -> {
+                    item(key = "empty_never") { NeverSyncedEmpty(onSync = { syncActions.syncNow() }) }
+                }
+
+                // 态 4：窗口内无数据，但别处有记录 → 只说「这段时间没有」，并给出现实窗口 + 换范围入口
+                summary != null && summary.matchCount == 0 -> {
+                    item(key = "empty_window") { WindowEmpty(state.window, onChangeRange = { sheetOpen = true }) }
                 }
 
                 summary != null -> {
-                    // 态 2：刷新中（有数据）→ 顶部 2dp 细条，卡片保持旧值
-                    if (syncState is SyncUiState.Running) {
-                        item(key = "sync_progress") { ThinSyncProgress() }
-                    }
                     item(key = "section_a") { OverviewSection(summary) }
                     item(key = "section_b") { TrendSection(state.buckets) }
                     item(key = "section_c") {
@@ -682,6 +704,86 @@ private fun List<DayGroup>.sliceVisible(limit: Int): List<DaySlice> {
     return out
 }
 
+// ── 空态 / 失败条（§8.3 状态表 3 / 4 / 5）─────────────────────────
+@Composable
+private fun SyncFailedCard(kind: FailureKind, onRetry: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(ArcoShapes.card)) {
+        Column(
+            Modifier.padding(ArcoSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+        ) {
+            Text(
+                stringResource(R.string.home_sync_offline_badge),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                stringResource(
+                    when (kind) {
+                        FailureKind.Retryable -> R.string.sync_failed_retry
+                        FailureKind.Format -> R.string.sync_failed_format
+                    }
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.home_action_retry))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeverSyncedEmpty(onSync: () -> Unit) {
+    EmptyStateBody(
+        icon = Icons.Outlined.Inbox,
+        title = stringResource(R.string.home_empty_never_title),
+        body = stringResource(R.string.home_empty_never_body),
+        actionLabel = stringResource(R.string.sync_button),
+        onAction = onSync,
+    )
+}
+
+@Composable
+private fun WindowEmpty(window: TimeWindow, onChangeRange: () -> Unit) {
+    EmptyStateBody(
+        icon = Icons.Outlined.CalendarMonth,
+        title = stringResource(R.string.home_empty_window_title),
+        body = stringResource(
+            R.string.home_window_range,
+            window.from.format(rangeDateFormatter),
+            window.to.format(rangeDateFormatter),
+        ),
+        actionLabel = stringResource(R.string.home_action_change_range),
+        onAction = onChangeRange,
+    )
+}
+
+@Composable
+private fun EmptyStateBody(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = ArcoSpacing.xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(
+            body,
+            style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        OutlinedButton(onClick = onAction) { Text(actionLabel) }
+    }
+}
+
 // ── 壳件 ─────────────────────────────────────────────────────────
 @Composable
 private fun SectionCard(@StringRes titleRes: Int, content: @Composable ColumnScope.() -> Unit) {
@@ -706,15 +808,15 @@ private fun ChartEmpty(): @Composable () -> Unit = {
 }
 
 @Composable
-private fun FullscreenLoading() {
+private fun FullscreenLoading(running: Boolean) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = ArcoSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
-        CircularProgressIndicator()
+        if (running) CircularProgressIndicator() else LinearProgressIndicator()
         Text(
-            stringResource(R.string.sync_running),
+            stringResource(if (running) R.string.sync_running else R.string.home_loading_local),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

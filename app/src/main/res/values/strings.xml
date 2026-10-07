@@ -93,6 +93,14 @@
     <string name="home_load_more">加载更多</string>
     <string name="home_footnote_completeness">数据说明 · 官方仅保留最近约 30 天的逐局记录，每次同步都会存档，超期无法找回</string>
 
+    <string name="home_loading_local">正在读取本地数据…</string>
+    <string name="home_sync_offline_badge">离线数据</string>
+    <string name="home_action_retry">重试</string>
+    <string name="home_empty_never_title">还没有数据</string>
+    <string name="home_empty_never_body">首次同步会拉取最近约 30 天的战绩</string>
+    <string name="home_empty_window_title">这段时间没有游玩记录</string>
+    <string name="home_action_change_range">换个时间范围</string>
+
     <!-- 周一..周日（下标 = DayOfWeek.value - 1）-->
     <string-array name="weekday_short">
         <item>周一</item>
