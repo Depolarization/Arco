@@ -9,7 +9,7 @@
 - [x] Step0 探针 doing
 - [x] Step1 CloudGateway 接口加 downloadCloudData；Noop 返回 DISABLED；assembleDebug
 - [x] Step2 CloudDataMapper 纯函数（matches/levelStats/seasons + Number 转换 + missingPlayats）+ 18 单测全绿
-- [ ] Step3 SyncOrchestrator：create 按盐选云；sync 加进度回调；提取 restoreFromCloud（IGNORE 只补 + R6 markCloudSynced + seasons REPLACE）；MatchDao/LocalRepository 加方法
+- [x] Step3 SyncOrchestrator：create 按盐选云；sync 加进度回调；提取 restoreFromCloud（IGNORE 只补 + R6 markCloudSynced + seasons REPLACE）；MatchDao/LocalRepository 加方法
 - [ ] Step4 restoreFromCloudManually + CloudRestoreOutcome；UI：SyncContract(CloudRestore/Running 升级/CloudStatus)、AppGate 接线、MyScreen SyncSection 云状态行+W16+[从云端恢复]；strings 只加键
 - [ ] Step5 自检 assembleDebug + testDebugUnitTest（74+新增，0 失败）；探针 done
 

@@ -2,9 +2,11 @@ package com.gimw.arco.ui.sync
 
 import androidx.compose.runtime.compositionLocalOf
 
+data class CloudRestore(val restored: Int, val total: Int)
+
 sealed interface SyncUiState {
     data class Idle(val lastSuccessAtMs: Long?) : SyncUiState
-    data object Running : SyncUiState
+    data class Running(val cloud: CloudRestore? = null) : SyncUiState
     data class Success(
         val finishedAtMs: Long,
         val rowsInserted: Int,
@@ -15,7 +17,12 @@ sealed interface SyncUiState {
 
 enum class FailureKind { Retryable, Format }
 
+data class CloudStatus(val enabled: Boolean, val account: String?)
+
 val LocalSyncState = compositionLocalOf<SyncUiState> { error("LocalSyncState not provided") }
 
 fun interface SyncActions { fun syncNow() }
 val LocalSyncActions = compositionLocalOf<SyncActions> { error("LocalSyncActions not provided") }
+
+val LocalCloudStatus = compositionLocalOf { CloudStatus(false, null) }
+val LocalCloudRestoreAction = compositionLocalOf<() -> Unit> { error("LocalCloudRestoreAction not provided") }

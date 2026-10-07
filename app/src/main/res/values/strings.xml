@@ -93,6 +93,11 @@
     <string name="backup_import_confirm_message">将以文件为准覆盖相同记录，不会删除文件中没有的本地数据，也不会清空数据库。将导入：%1$d 场对局 / %2$d 关卡统计 / %3$d 赛季 / %4$d 档案</string>
     <string name="backup_import_confirm_ok">导入</string>
 
+    <!-- ── T5c · 云接入同步主流程（规格 §4.2 / §5.6 / §8.5.2 / W-15 / W-16）── -->
+    <string name="cloud_on_format">云同步 · 已开启 · 账号 %1$s</string>
+    <string name="cloud_restoring">正在从云端恢复…（%1$d/%2$d）</string>
+    <string name="cloud_restore_button">从云端恢复</string>
+
     <string name="home_section_overview">总览</string>
     <string name="home_section_trend">趋势</string>
     <string name="home_section_rhythm">节奏</string>

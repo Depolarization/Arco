@@ -59,6 +59,8 @@ import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.screens.my.backup.BackupMessage
 import com.gimw.arco.ui.screens.my.backup.BackupViewModel
+import com.gimw.arco.ui.sync.LocalCloudRestoreAction
+import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
@@ -259,6 +261,8 @@ private fun OtherAccountRow(
 private fun SyncSection() {
     val state = LocalSyncState.current
     val actions = LocalSyncActions.current
+    val cloudStatus = LocalCloudStatus.current
+    val restoreAction = LocalCloudRestoreAction.current
     Card(shape = RoundedCornerShape(12.dp)) {
         Column(
             modifier = Modifier
@@ -266,6 +270,20 @@ private fun SyncSection() {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (cloudStatus.enabled) {
+                Text(
+                    stringResource(R.string.cloud_on_format, cloudStatus.account ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Text(
+                    stringResource(R.string.backup_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             when (state) {
                 is SyncUiState.Idle -> {
                     if (state.lastSuccessAtMs == null) {
@@ -284,10 +302,22 @@ private fun SyncSection() {
                     }
                 }
                 is SyncUiState.Running -> {
-                    Text(
-                        stringResource(R.string.sync_running),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    if (state.cloud != null) {
+                        Text(
+                            stringResource(
+                                R.string.cloud_restoring,
+                                state.cloud.restored,
+                                state.cloud.total,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        Text(
+                            stringResource(R.string.sync_running),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
                 is SyncUiState.Success -> {
                     Text(
@@ -333,6 +363,15 @@ private fun SyncSection() {
                 enabled = state !is SyncUiState.Running,
             ) {
                 Text(stringResource(R.string.sync_button))
+            }
+            if (cloudStatus.enabled) {
+                OutlinedButton(
+                    onClick = { restoreAction() },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state !is SyncUiState.Running,
+                ) {
+                    Text(stringResource(R.string.cloud_restore_button))
+                }
             }
         }
     }

@@ -21,11 +21,17 @@ import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
 import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.cloud.BuildConfigSaltProvider
+import com.gimw.arco.data.sync.CloudRestoreOutcome
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.data.sync.SyncOutcome
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.navigation.ArcoNavHost
+import com.gimw.arco.ui.sync.CloudRestore
+import com.gimw.arco.ui.sync.CloudStatus
 import com.gimw.arco.ui.sync.FailureKind
+import com.gimw.arco.ui.sync.LocalCloudRestoreAction
+import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncActions
@@ -174,9 +180,11 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
                 is SyncUiState.Failed -> s.lastSuccessAtMs
                 else -> null
             }
-            _syncState.value = SyncUiState.Running
+            _syncState.value = SyncUiState.Running()
             val outcome = try {
-                orchestrator.sync(force = force)
+                orchestrator.sync(force = force) { restored, total ->
+                    _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
+                }
             } catch (_: Exception) {
                 SyncOutcome.RetryableFailure("unknown", null)
             }
@@ -204,6 +212,29 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    fun restoreFromCloud() {
+        if (_syncState.value is SyncUiState.Running) return
+        viewModelScope.launch {
+            _syncState.value = SyncUiState.Running()
+            val outcome = orchestrator.restoreFromCloudManually { restored, total ->
+                _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
+            }
+            when (outcome) {
+                is CloudRestoreOutcome.Skipped -> reloadSyncIdle()
+                is CloudRestoreOutcome.Merged -> reloadSyncIdle()
+                is CloudRestoreOutcome.Failed -> {
+                    val prevLastMs = when (val s = _syncState.value) {
+                        is SyncUiState.Idle -> s.lastSuccessAtMs
+                        is SyncUiState.Failed -> s.lastSuccessAtMs
+                        else -> null
+                    }
+                    _syncState.value = SyncUiState.Failed(FailureKind.Retryable, prevLastMs)
+                }
+            }
+            refreshAccounts()
+        }
+    }
 }
 
 @Composable
@@ -214,6 +245,13 @@ fun AppGate() {
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val app = vm.getApplication<Application>()
 
+    val cloudEnabled = BuildConfigSaltProvider().available()
+    val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
+    val cloudStatus = CloudStatus(
+        enabled = cloudEnabled,
+        account = if (cloudEnabled) currentUid?.let { "u$it" } else null,
+    )
+
     CompositionLocalProvider(
         LocalAccounts provides accounts,
         LocalAccountActions provides AccountActions(
@@ -223,6 +261,8 @@ fun AppGate() {
         ),
         LocalSyncState provides syncState,
         LocalSyncActions provides SyncActions { vm.syncNow() },
+        LocalCloudStatus provides cloudStatus,
+        LocalCloudRestoreAction provides { vm.restoreFromCloud() },
     ) {
         when (val current = gateState) {
             GateViewModel.GateState.Login -> {
