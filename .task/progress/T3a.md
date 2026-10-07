@@ -1,6 +1,6 @@
 # T3a 探针 · M3 分析层纯函数 + JUnit 单测
 
-- 状态：🔄 doing（2026-10-08 派发）
+- 状态：✅ done（2026-10-08 派发 / 同日收工；25 例单测全绿，§8.3 基准表逐项命中）
 - 派单：`.task/dispatch/T3a.txt`
 - 独占：`domain/model/TimeWindow.kt`、`domain/stats/**`、`data/gateway/GameRecordsDecoder.kt`、`OwnRecordsClient.kt`(小改)、`app/src/test/**domain/stats**`、`test/resources/P1_game_records_menggong.bin`
 
@@ -9,8 +9,8 @@
 - [x] Step2 全部 §6.1 纯函数
 - [x] Step3 GameRecordsDecoder + OwnRecordsClient 委托
 - [x] Step4 真实 bin 端到端验收单测（§8.3 基准表）
-- [ ] Step5 边界单测 + assembleDebug
-- [ ] done
+- [x] Step5 边界单测 + assembleDebug
+- [x] done（2026-10-08）
 
 ## 前置取证复算（Step1 之前）
 用 `.agent_work/t3a_probe.py`（纯 python 复刻 ProtoCodec 跳层 + §4.3 映射）对
@@ -61,5 +61,30 @@ KDA 2.0026；连胜6/连败4/当前+2；活跃日 5（10-01/04/05/06/07）；max
 JUnit4 直接跑。**结果：`OK (15 tests)`**（第一次跑 1 条失败是我自己断言写错——拿 `entries.size`(76) 比 kv 消息总数(180)，已改为断言 180=60 局×3 键；未动实现凑数）。
 下一步：T3b 落地后回到派单指定的 `:app:testDebugUnitTest --tests "*domain.stats*"` + `:app:assembleDebug`。
 
+## Step5 落点（边界单测 + 官方命令）
+`MatchStatsEdgeCasesTest.kt` 10 例：①空集 ②全完成/未完成 ③死亡全0 ④缺值局 ⑤单局 ⑥未知枚举 ⑦窗口边界 ⑧连段中断（+乱序入参、并列取最早）。
+写这 10 例时我自己写错 2 条断言（把 5×86400−1 敲成 43199；把 LOSE,WIN,WIN 的当前连段写成 1），**实现没错 ⇒ 只改自己的算式，未动实现凑数**。
+
+### 官方命令（派单 §四，PowerShell 等价环境变量）
+- `./gradlew :app:testDebugUnitTest --tests "*domain.stats*"` ⇒ **BUILD SUCCESSFUL**
+  `TEST-com.gimw.arco.domain.stats.GameRecordsAcceptanceTest.xml` tests=15 failures=0 errors=0
+  `TEST-com.gimw.arco.domain.stats.MatchStatsEdgeCasesTest.xml` tests=10 failures=0 errors=0 ⇒ **25/25 绿**
+- `./gradlew :app:assembleDebug` ⇒ **BUILD SUCCESSFUL**（`app-debug.apk` 24,904,662 B）
+- 时间线：Step3/4 期间 `:app:compileDebugKotlin` 被并发代理 T3b 的 `ui/components/ArcoCharts.kt`、`ResultTag.kt` 挡死（`grep ^e:` 去重后只有那两个文件，非我独占区 ⇒ 不动），故先用隔离 harness 自证；T3b 收工（6d941dd）后官方命令一次转绿。
+
+### 铁律自检（grep 证据）
+- `^import (android\.|androidx\.)` 在 `domain/**` + `GameRecordsDecoder.kt` + `app/src/test/**` ⇒ **0 命中**。
+- `TimeZone.getDefault|ZoneId.systemDefault|ZoneId.of(` 在上面这些文件 ⇒ 仅 `ArcoConstants.kt:18` 既有定义命中，我的文件一律走 `ArcoConstants.ZONE`。
+- §6.2 禁止指标词（`duration|段位|排名|对手`）在 `domain/stats/` ⇒ **0 命中**；「时长」只出现在「只叫间隔、不是时长」这条注释里。
+
+## 待主代理合并的 PITFALLS 候选（🔴 我无该文件写权）
+| 现象 | 根因 | 出处 | 本可如何避免 |
+|---|---|---|---|
+| 隔离 harness 里 `java` 跑不了自己编出来的 class（`UnsupportedClassVersionError … 52.0`） | 本机 PATH 上的 `java` 是 **Java 8**（`C:\Program Files (x86)\...\java8path\java`），gradle 走 `JAVA_HOME` 所以工程内无感；绕过 gradle 自测时同一句 `java` 就降级了 | `.agent_work/t3a_harness.sh`（`JAVA_BIN="$JAVA_HOME/bin/java.exe"` 修好后立绿） | 🔴 **任何绕过 gradle 直接跑 JVM 的自测脚本，一律用 `$JAVA_HOME/bin/java.exe` 绝对路径，别信 PATH** |
+| 并发代理在改 ui/** 期间，全模块 `compileDebugKotlin` 恒红，纯函数单测无法验证 | 单模块工程 ⇒ 任何一处编译错误都挡死整条 test 链路（不是我改的东西也会让我「验不了」） | 本次 Step3/4；`grep ^e:` 定位到只有 `ui/components/*` | 🔴 先 `grep ^e:` 分辨「红的是不是我的文件」；确属他人 ⇒ 立刻切隔离 harness（kotlinc-embeddable + junit jar 都在 gradle 缓存里，2 分钟搭好），别把「构建红」当成停工理由，也别去动别人文件 |
+
 ## 收工摘要
-（待填）
+25 例全绿（15 验收 + 10 边界），§8.3 基准表 **逐项与期望一致，无差异项**；`assembleDebug` 绿。
+commit 序列：Step1 `a84528b` → Step2 `f5de426` → Step3 `5c2dd75` → Step4 `a729b3a` → Step5（本次）。
+派单外登记（未动手）：①`OwnRecordsClient.parseContainer()` 在 gameRecords 路径上已成孤儿调用点（其余端点仍用）；
+②真实数据里 kv 键恒为「击杀/阵亡/助攻」且胜负局三项齐全、完成/未完成局恒无 kv ⇒ §4.3 的三级匹配与「5/20」斜杠分支在本关卡无实测覆盖，只有单测覆盖。
