@@ -22,7 +22,7 @@
 ## 步骤（每步单独 commit，前缀 M5:）
 - [x] Step0 探针 doing + 偏差登记
 - [x] Step1 4 实体仅加 @Serializable（不改字段/表结构）+ assembleDebug ✅（BUILD SUCCESSFUL；首跑 Kotlin 守护进程抖动复跑即绿）
-- [ ] Step2 BackupModels(BackupFile) + BackupCodec(encode/decode 纯函数) + encode→decode 往返单测
+- [x] Step2 BackupModels(BackupFile) + BackupCodec(encode/decode 纯函数) + encode→decode 往返单测 ✅（41 测 = 37 既有 + 4 新，0 失败）
 - [ ] Step3 BackupRepository：SAF write(uri,text)/read(uri):String，openOutputStream/openInputStream + use{}
 - [ ] Step4 BackupViewModel：全量 4 表快照 + importIntoLocal(CONFLICT_REPLACE) + uiState 状态机
 - [ ] Step5 MyScreen「备份与迁移」分区 + 两个 SAF launcher + 二次确认 AlertDialog + strings.xml 新键
