@@ -1,0 +1,212 @@
+// 导航骨架（规格 §8.1，照抄 GIGI）：Scaffold + CenterAlignedTopAppBar（居中标题）+ NavigationBar，
+// 宽屏 ≥840dp 换 NavigationRail。本期 2 个 destination，加页只改 destinations 这一处（拓展位）。
+//
+// 🔴 V39-C 教训（GIGI 实证，原样保留）：`NavHost(startDestination=…)` 必须在**一张图的生命周期内恒定**，
+// 只有换账号（key 变）才允许换新起点。navigation-compose 2.9.8 的 NavHostKt 里图是
+// `remember(navController, startDestination, route) { NavGraphBuilder(...).build() }` —— 记忆键**不含 builder**。
+// 所以若把实时变量喂进 startDestination，每点一次底部导航都等于重建整张 NavGraph ⇒ setGraph ⇒
+// 全部 NavBackStackEntry 连同各自 ViewModelStore 销毁重建 ⇒ 每次切页数据重填、页面重转菊花。
+// 现在起点由 key() 作用域内的一次 remember 快照给出，TabMemory（普通类、非 State）只记账不进重组。
+// 后人若图省事把 startDestination 改回实时变量，等于把这个 bug 原样放回。
+package com.gimw.arco.ui.navigation
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.QueryStats
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.gimw.arco.R
+import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.screens.home.HomeScreen
+import com.gimw.arco.ui.screens.my.MyScreen
+
+private const val ROUTE_HOME = "home"
+private const val ROUTE_MY = "my"
+
+private data class ArcoDestination(
+    val route: String,
+    val icon: ImageVector,
+    @StringRes val labelRes: Int,
+)
+
+// 🔴 拓展位：destination 列表驱动，加页只改这一处（规格 §8.1）
+private val destinations = listOf(
+    ArcoDestination(ROUTE_HOME, Icons.Outlined.QueryStats, R.string.nav_home),
+    ArcoDestination(ROUTE_MY, Icons.Outlined.Person, R.string.nav_my),
+)
+
+private val RAIL_BREAKPOINT = 840.dp
+
+/**
+ * 「最近一次停留的一级 tab」的纯记录盒 —— 🔴 故意不用 mutableStateOf（V39-C）：
+ * 它唯一的用途是换账号触发 key() 重建时给新图当起点（重建后停在原页）。
+ * 用 State 的话每次换 tab 的写入都带着整棵壳重组，并把新值喂进 NavHost ⇒ 重建整张 NavGraph。
+ * 普通 class 的写入不进快照比较 ⇒ 换 tab 只记账、不重组、不动图。
+ */
+private class TabMemory(var route: String = ROUTE_HOME)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArcoNavHost() {
+    val accounts = LocalAccounts.current
+    val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
+    val tabMemory = remember { TabMemory() }
+
+    key(currentUid) {
+        // 🔴 本张图的起点：在 key() 作用域内只快照一次。key 不变期间换 tab 只写 tabMemory.route，
+        // 这里不重算 ⇒ startDestination 恒定 ⇒ NavGraph 不重建 ⇒ 各页 ViewModel 保住。
+        val graphStartDestination = remember { tabMemory.route }
+        val navController = rememberNavController()
+        val backStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = backStackEntry?.destination?.route
+        val baseRoute = currentRoute?.substringBefore('/')
+
+        LaunchedEffect(baseRoute) {
+            if (baseRoute != null && destinations.any { it.route == baseRoute }) {
+                tabMemory.route = baseRoute
+            }
+        }
+
+        BoxWithConstraints {
+            val useRail = maxWidth >= RAIL_BREAKPOINT
+
+            Scaffold(
+                topBar = {
+                    CenterAlignedTopAppBar(
+                        title = {
+                            val labelRes = destinations.firstOrNull { it.route == baseRoute }?.labelRes
+                            Text(
+                                stringResource(labelRes ?: R.string.app_name),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        NavigationBar {
+                            destinations.forEach { dest ->
+                                val selected = baseRoute == dest.route
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navController.navigateToTab(dest.route) },
+                                    icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
+                                    label = {
+                                        Text(
+                                            stringResource(dest.labelRes),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    alwaysShowLabel = true,
+                                    modifier = Modifier.semantics {
+                                        role = Role.Tab
+                                        this.selected = selected
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Row(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+                    if (useRail) {
+                        NavigationRail {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp, bottom = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QueryStats,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            destinations.forEach { dest ->
+                                val selected = baseRoute == dest.route
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navController.navigateToTab(dest.route) },
+                                    icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
+                                    label = {
+                                        Text(
+                                            stringResource(dest.labelRes),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    modifier = Modifier.semantics {
+                                        role = Role.Tab
+                                        this.selected = selected
+                                    },
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
+                    NavHost(
+                        navController = navController,
+                        startDestination = graphStartDestination,
+                        modifier = Modifier.fillMaxSize().weight(1f),
+                    ) {
+                        composable(ROUTE_HOME) { HomeScreen() }
+                        composable(ROUTE_MY) { MyScreen() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 切 tab 保存/恢复各自 back stack（§4.2 语义）：页面筛选与滚动状态不丢
+private fun NavHostController.navigateToTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
