@@ -94,16 +94,6 @@ object CloudCommands {
         put(key, if (value == null) JsonNull else buildJsonObject { put("\$numberLong", value.toString()) })
     }
 
-    /** 可空字符串字段（kotlinx 的 put 已正确处理引号与 JsonNull）。 */
-    fun JsonObjectBuilder.stringField(key: String, value: String?) {
-        put(key, value)
-    }
-
-    /** 可空 int 字段（普通 JSON 数字）。 */
-    fun JsonObjectBuilder.intField(key: String, value: Int?) {
-        put(key, value)
-    }
-
     /**
      * 读回文档里的 int64：容错三种形态——普通数字、数字字符串、EJSON `{"$numberLong":"…"}`。
      *
