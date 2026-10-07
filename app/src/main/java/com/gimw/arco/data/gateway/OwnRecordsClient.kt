@@ -66,7 +66,6 @@ class OwnRecordsClient(
         private const val GR_LANG_FIELD = 3
         private const val GR_PAGE_REF_FIELD = 5
         private const val GR_BODY_FIELD = 4
-        private const val GR_ITEM_FIELD = 1
     }
 
     private val gateway = GatewayClient(credentialProvider, deviceIdProvider)
@@ -148,7 +147,8 @@ class OwnRecordsClient(
      * 🔴 请求用 capture.py:475 的实证形状（GIMW 旧形状从未经真机扫码验证）：
      *   Writer().varint(1, levelId.toLong()).varint(2, 2L).string(3, "zh-cn").string(5, "1/$levelId")
      * 🔴 网关失败一律 throw GatewayException（不在本层吞成空页）。
-     * 成功响应：f4 容器 → f1 条目：f1=playAt, f2=resultRaw, f3 重复 msg=自定义 kv。
+     * 结构解析（f4 容器 → f1 条目 → f3 kv）委托给纯 JVM 的 [GameRecordsDecoder]；
+     * 本层只保留 Android Log 信号（container_absent / entry_malformed）与 rawKv 原样 JSON 序列化。
      * hasMore 恒 null；page 固定 1。
      */
     suspend fun gameRecords(levelId: String): GameRecordPage {
@@ -161,31 +161,28 @@ class OwnRecordsClient(
         val response = gateway.postProto(PATH_GAME_RECORDS, request)
         val fields = parseResponse(response)
         ensureNoErrorSignal(fields)
-        val bodyFields = parseContainer(bytesOf(fields, GR_BODY_FIELD), PATH_GAME_RECORDS, GR_BODY_FIELD)
-        val entries = bodyFields.filter {
-            it.number == GR_ITEM_FIELD && it.wireType == ProtoCodec.WIRE_LENGTH_DELIMITED
-        }
-        val records = ArrayList<GameRecord>()
-        for (entry in entries) {
-            val sub = safeParseEntry(entry.bytesValue)
-            val playAtUnixSec = varintOf(sub, 1)
-            val resultRaw = varintOf(sub, 2)?.toInt()
-            val kvEntries = ArrayList<RawKvEntry>()
-            val rawKvArray = JSONArray()
-            for (f3Field in sub.filter { it.number == 3 && it.wireType == ProtoCodec.WIRE_LENGTH_DELIMITED }) {
-                val f3Sub = safeParseEntry(f3Field.bytesValue)
-                val key = printableStrOf(f3Sub, 1)
-                val value = printableStrOf(f3Sub, 2)
-                kvEntries.add(RawKvEntry(key = key, value = value))
-                rawKvArray.put(fieldsToJson(f3Sub))
+        val decoded = try {
+            GameRecordsDecoder.decode(fields) { reason ->
+                Log.w(TAG, "entry_malformed ⇒ 跳过该条目（$reason）")
             }
-            records.add(
-                GameRecord(
-                    playAtUnixSec = playAtUnixSec,
-                    resultRaw = resultRaw,
-                    kv = kvEntries,
-                    rawKvJson = rawKvArray.toString(),
-                ),
+        } catch (e: ProtoCodec.MalformedProtoException) {
+            throw GatewayClient.GatewayException(
+                "响应容器解析失败 endpoint=$PATH_GAME_RECORDS field=$GR_BODY_FIELD（脱敏，不含响应内容）", e
+            )
+        }
+        if (decoded.containerAbsent) {
+            Log.w(TAG, "container_absent endpoint=$PATH_GAME_RECORDS field=$GR_BODY_FIELD ⇒ 按 0 条处理")
+        }
+        val records = decoded.entries.map { entry ->
+            val rawKvArray = JSONArray()
+            for (kvFields in entry.rawKvFields) {
+                rawKvArray.put(fieldsToJson(kvFields))
+            }
+            GameRecord(
+                playAtUnixSec = entry.record.playAt,
+                resultRaw = entry.record.resultRaw,
+                kv = entry.record.kv.map { (key, value) -> RawKvEntry(key = key, value = value) },
+                rawKvJson = rawKvArray.toString(),
             )
         }
         return GameRecordPage(
