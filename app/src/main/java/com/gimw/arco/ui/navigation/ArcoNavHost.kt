@@ -113,8 +113,9 @@ fun ArcoNavHost() {
 
         BoxWithConstraints {
             val useRail = maxWidth >= RAIL_BREAKPOINT
-            // 二级页（baseRoute 不在 destinations 里）⇒ 底栏/侧栏整体隐藏，避免出现「无选中项」的导航条
-            val isTopLevel = destinations.any { it.route == baseRoute }
+            // 二级页（baseRoute 不在 destinations 里）⇒ 底栏/侧栏整体隐藏，避免出现「无选中项」的导航条。
+            // baseRoute 还没解析出来的首帧按一级页处理，导航条不做「闪一下再出现」的抖动。
+            val isTopLevel = baseRoute == null || destinations.any { it.route == baseRoute }
 
             Scaffold(
                 topBar = {

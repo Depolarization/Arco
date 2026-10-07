@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,7 +119,7 @@ private fun RetrySection(phase: CapturePhase, onRetry: () -> Unit) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(end = ArcoSpacing.sm).widthIn(min = 16.dp, max = 16.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
             Text(stringResource(R.string.season_retry))
