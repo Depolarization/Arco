@@ -1,6 +1,6 @@
 # T4b 探针 · M4 赛季管理页 + 窗口条赛季预设
 
-- 状态：🔄 doing（2026-10-08 派发）
+- 状态：✅ done（2026-10-08 收工，5 个 commit，37 单测全绿）
 - 派单：`.task/dispatch/T4b.txt`
 - 前置：T4a 数据层已完成并独立复算（37 单测，epoch 逐字命中基准）
 - 独占：ui/screens/season/**(新)、ArcoNavHost、MyScreen、WindowPreferences、Home*、strings.xml
@@ -39,9 +39,34 @@
   - strings 新增 season_* 13 键 + my_section_season / season_captured_count / season_current_name / season_current_none / season_manage（分区③用）。
   - 🔴 派单 §五的 grep：注释里原文写了「手动创建 / 敬请期待…」会自撞 grep，已把注释改成不含这些字串；现全工程 grep 0 命中。
   - `:app:compileDebugKotlin` 通过（尚未接路由，故页面还进不去）。
-- [ ] Step4 ArcoNavHost 二级路由 + 顶栏返回 + 二级页隐藏底栏（与 MyScreen 分区③ 同一 commit，否则 MyScreen 新必填参数会断编译）
-- [ ] Step5 MyScreen 分区③赛季行
-- [ ] done（构建 + 37 测试仍全绿）
+- [x] Step4 ArcoNavHost 二级路由 + 顶栏返回 + 二级页隐藏底栏（与 MyScreen 分区③ 同一 commit，否则 MyScreen 新必填参数会断编译）
+  - `ROUTE_SEASONS = "seasons"`，🔴 不进 `destinations` ⇒ `LaunchedEffect` 不写 tabMemory ⇒ 不可能成为 startDestination（铁律保持）。
+  - 顶栏：baseRoute==seasons 时标题 `season_screen_title`、navigationIcon=`Icons.AutoMirrored.Filled.ArrowBack`（点击 popBackStack）；一级页维持无 navigationIcon。
+  - `isTopLevel = baseRoute == null || destinations.any{...}`：二级页同时关掉 NavigationBar 与宽屏 NavigationRail；
+    首帧 baseRoute 还没解析出来时按一级页处理，避免导航条「闪一下再出现」。
+  - `MyScreen(onManageSeasons = { navController.navigate(ROUTE_SEASONS) })`、`SeasonScreen(onBack = { popBackStack() })`。
+- [x] Step5 MyScreen 分区③赛季行（§8.4 表③）
+  - SyncSection 后加分区标题 + 可点 Card：「已捕获 N 个赛季」+ 当前赛季名（无则「当前赛季：—」）+ 右侧「管理」。
+  - 数据收集保持轻量：`remember(context){ LocalRepository(...).observeSeasons() }.collectAsStateWithLifecycle(emptyList())`，
+    没有为它建页级 VM，MyScreen 结构未大改；判据复用 `seasonCoversToday(wholeStart, wholeEnd, today)`（与默认窗口同一函数，不分叉）。
+- [x] done —— `:app:assembleDebug` + `:app:testDebugUnitTest`：**37 测试 0 失败 0 错误**（M3 25 + season 12，既有测试未动）。
+  - 附：抓取中指示器由 `widthIn(16)` 改 `size(16.dp)`（CircularProgressIndicator 默认 40dp 高，只夹宽会变形）。
+
+## 新坑（待主代理合并进 PITFALLS）
+| 现象 | 根因 | 出处 | 本可如何避免 |
+|---|---|---|---|
+| 为消 grep 把「手动创建 / 敬请期待」写进注释，结果注释自己成了 grep 命中 | 派单的 grep 是全工程文本匹配，不区分代码/注释/文案 | SeasonScreen.kt:3（commit 3c0e787→0532796） | 🔴 写「禁止出现的字串」时**不要用原词举例**，改用「§7.4 不提供自建/占位入口」这类指针式表述 |
+| 加枚举值会让 `WindowPreset.values()` 驱动的 UI 冒出无 seasonKey 的空行 | 枚举顺序扩展 = 现有 forEach 列表的隐性契约变更 | HomeScreen.WindowSheet（commit 1a8954b） | 预设列表 UI 用**显式白名单**（fixedPresets），不要直接吃 `values()` |
+
+## 保留项 / 边界（未动手，只登记）
+1. **未做真机 UI 验证**：派单 §六 的自检只要求 assembleDebug + 37 单测；首页赛季区、二级页返回、空态的像素表现未经真机截图取证。
+2. `last_season_capture_success_at` **只由本页 [重新抓取] 写入**；同步链路 S6 的赛季抓取成功不写它（`SyncOrchestrator` 属禁改区），
+   故「上次成功抓取时间」在纯同步路径下可能落后于实际。
+3. `SeasonShape` 与 `SeasonEntity` 的映射点在 HomeViewModel（`toShape()`）；将来第三处要用赛季窗口时，考虑把映射收口到一处。
 
 ## 收工摘要
-（待填）
+T4b done。改动：`data/window/WindowPreferences.kt`（赛季预设/SeasonShape/explicitSelection/effectiveSelection/seasonCoversToday）、
+`ui/screens/home/{HomeViewModel,HomeContract,HomeScreen}.kt`、`ui/navigation/ArcoNavHost.kt`、`ui/screens/my/MyScreen.kt`、
+新建 `ui/screens/season/{SeasonScreen,SeasonViewModel}.kt`、`res/values/strings.xml`（+17 键）。
+验证：`:app:assembleDebug` OK；`:app:testDebugUnitTest` 37/37 绿；禁词 grep app/src 0 命中；startDestination 仍只来自 tabMemory。
+commit：c460689 / 1a8954b / 3c0e787 / c3714dd / 0532796。问题：见「保留项」1–2，未扩大范围。
