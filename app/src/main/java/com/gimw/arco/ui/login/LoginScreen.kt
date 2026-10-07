@@ -1,6 +1,5 @@
-// 扫码登录页（规格 §8.2 的 M0 版）：全屏 Scaffold，非弹窗。
-// 与 GIGI LoginScreen 的刻意差异：无「保存二维码」、无服务器/角色选择器、无多角色文案——
-// M0 只做 UI 与状态机，二维码由 DemoLoginGateway 定时推进。
+// 扫码登录页（规格 §8.2）：全屏 Scaffold，非弹窗。
+// 与 GIGI LoginScreen 的刻意差异：无「保存二维码」、无服务器/角色选择器、无多角色文案。
 
 package com.gimw.arco.ui.login
 
