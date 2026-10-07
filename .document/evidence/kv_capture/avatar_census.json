@@ -1,0 +1,974 @@
+[
+ {
+  "uid": "200384593",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "牛一个超一个",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "243201422",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "绯村煎心",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "139569654",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "溯星这寰宇",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "222513305",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "ღSakura",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "313038186",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "墨玊魂",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "331307517",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "八百标兵奔北坡",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "303689185",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "蚀骨",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "153886461",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "你有何喵计",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "221159499",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "荧",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "173313011",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "苏醒",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "292621809",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "浮星",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "303356648",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "风尘",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "153985164",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "奶狗正太m0",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "337173379",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "嘎嘎嘎",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "285894035",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "暮霞隐",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "100346975",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "Akame",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "332128538",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "留念",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "185509493",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "梦醒时-落叶归",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "167685135",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "罗黛莱尔",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "301578514",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "鼹鼠",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "181925172",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "荧",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "183982324",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "霜雪碎星涯",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "165802735",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "PadZnn",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "229295656",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "没有莫拉",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "186524152",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "试作曚云",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "247354332",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "渡",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "310294815",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "燯",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "287728352",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "Zioe",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "203651702",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "安湄卿",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "100314522",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "空",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "342555562",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "无聊de猫真君",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "240711994",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "浅浅",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "216592548",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "问题罚款jpg",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "302236451",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "威莎尔尼伯龙根",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "111118622",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "古典咖啡猫",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "194039842",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "奉先",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "306912335",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "欣",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "115702571",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "夜曲",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "304818552",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "黑玉节能模式",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "153396611",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "小鸟游六花",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "108635559",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "桑格利亚",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "101607726",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "长门有曦",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "105152235",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": false,
+  "nick": "月影舒兰",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "293143991",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "魈伙子",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "102596537",
+  "claimed_f1": "900001",
+  "f1": 900001,
+  "has_img": true,
+  "nick": "叹灵",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "316109678",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "荧",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "166134745",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "夕",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "243187740",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "安晓星",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "109992332",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "魈君牙白卡酷一",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "256997700",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "空",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "110743909",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "Shirley",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "110025863",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "优莉_等渊上版",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "321689133",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "花颜",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "205559930",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "悲悯",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "343221531",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "荧",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "285452387",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "大概也是个人吧",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "341676878",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "局外人",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "291852860",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "桃Lv521",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "180008065",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "紧扣的星星",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "217879610",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "骁",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "288237482",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "秋风",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "183289228",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "V",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "132225080",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "ʚ水沐ɞ",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "282618424",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "水神3",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "102111700",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "凛夙GLINT",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "326873495",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "问渔",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "240247728",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "终极咸鱼126",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "267542807",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "星鸣游天",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "306942263",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "荧",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "113303562",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "123木头人",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "296745044",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "栗子",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "267170269",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "٩(๑^o^๑)۶",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "268640512",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "摆烂的芊芊",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "222706085",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "Gelzoniansuz",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "331500262",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "最后的冰块",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "333963362",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "派kai蒙nin",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "207957294",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "可爱涅",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "247096701",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "半见",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "293285625",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "风原万叶",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "299944349",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "沃雅妮莎",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "118333799",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "壹嫄柚子",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "303062123",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "hsjsues",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "100021179",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "时蝉",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "181679617",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "归乡的旅人",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "261958214",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "Oscuro",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "135111632",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": false,
+  "nick": "青空白鸢",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "339064109",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "凌艺瑟",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "109852294",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "九",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "156621434",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "惜九歌",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "204406543",
+  "claimed_f1": "900002",
+  "f1": 900002,
+  "has_img": true,
+  "nick": "御坂",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "100727719",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "伍壹壹",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "152659835",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "月与云",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "158422617",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "Furina",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "191034739",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "KID",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "209027957",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "小小轩᳐阳᳐੭",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "215210132",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "希星",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "218554436",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "wanderer",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "236387948",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "乄",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "257089503",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "近·叶成帷",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "275428637",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "Him的那把剑",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "291192800",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "桐叶",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "299748587",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "灼渊舞",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "306995393",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "超大号少女",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "307950257",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "悠听筱",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "313928399",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": false,
+  "nick": "火花花连线中~",
+  "f4": false,
+  "f5": false
+ },
+ {
+  "uid": "317097750",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "且丶",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "341589286",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": true,
+  "nick": "破书包",
+  "f4": true,
+  "f5": true
+ },
+ {
+  "uid": "344751954",
+  "claimed_f1": "900003",
+  "f1": 900003,
+  "has_img": false,
+  "nick": "杜蘅",
+  "f4": false,
+  "f5": false
+ }
+]

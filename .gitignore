@@ -1,0 +1,33 @@
+# 🔴 凭据现场：stoken / ugc_token / device_id 一律不得入库
+.agent_work/kv_capture/session.json
+.agent_work/kv_capture/qr.*
+.agent_work/kv_capture/device_id.txt
+**/session.json
+
+# 取证产物：原始输出体积大、可再生 ⇒ 不入库
+# 但**复用脚本（*.py）与结论文档（*.md）要入库**（MEMORY.md §五「可复用资产」）
+.agent_work/kv_capture/out/
+__pycache__/
+*.pyc
+
+# 🔴🔴 签名资产：绝不入库（规格 §12.6）
+arco_release.keystore
+arco_release.keystore.bak-*
+*.jks
+*.keystore
+
+# Android 构建产物与本机配置
+local.properties
+.gradle/
+build/
+captures/
+*.apk
+*.aab
+*.hprof
+.externalNativeBuild/
+.cxx/
+
+# 本机 / 工具链杂项
+.idea/
+.DS_Store
+*.log

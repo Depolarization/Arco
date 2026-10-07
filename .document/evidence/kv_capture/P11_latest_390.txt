@@ -1,0 +1,48 @@
+### P11_latest_390
+path=levels/collection/user_latest_play_trend_info
+http=200 bytes=592
+req_hex=0a057a682d636e1a14496e69742f313739313336313939363635395f36
+note=tag=Init/1791361996659_6
+
+f2 = 'success'
+f3 = 'Init/1791361996659_6'
+f6 {
+  f1 {
+    f1 = 1
+    f2 {
+      f1 = 32797865395
+      f2 {
+        f1630822027405870629091585167342887162397595740 = wt5
+      }
+      f3 {
+        f1 = 'c80d2252146f819a8d608c231495617c'
+        f2 = 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030801537820/20260814/8284d63d-c52e-4fe9-98ac-b05390ce766b.jpg?auth_key=1789374721-d827423dad6d6179-0-bf57d82ec22e4ec6040b587a37d69b0b'
+      }
+    }
+    f3 {
+      f1 = 3
+    }
+    f4 = 1785070396
+  }
+  f2 {
+    f1 = 1
+    f2 {
+      f1 = 24204893600
+      f2 = '枪神对决'
+      f3 {
+        f1 = 'cb0d5826a7e85090e5b973141a559218'
+        f2 = 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030798508801/20260421/4aaf8d95-ba4f-49f0-8c9b-339e6b188cbf.jpg?auth_key=1789374722-0fb5871702580b78-0-edaf853856ac8a1ca5d1d88c2e364655'
+      }
+    }
+    f3 {
+      f1 = 389
+      f2 = 2
+    }
+    f4 = 1784465606
+    f5 {
+      f1 = 2
+      f2 = 3
+      f3 = 102
+    }
+  }
+}

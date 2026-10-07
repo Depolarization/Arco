@@ -1,0 +1,20 @@
+# 统一换行：源码与文档一律 LF，避免 Windows/mac 协作出 diff 噪声
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制：禁止任何文本转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.jar binary
+*.aar binary
+*.keystore binary
+*.jks binary
+*.apk binary
+*.aab binary
+*.zip binary

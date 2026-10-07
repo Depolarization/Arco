@@ -1,0 +1,13 @@
+### P10_trend_712_0
+path=levels/collection/user_play_trend_info_page
+http=200 bytes=27
+req_hex=0a057a682d636e1a0e506c617941637469766974792f312000
+note=tag=PlayActivity/1 f4=0
+
+f2 = 'success'
+f3 {
+  f10 = 108
+  f12 = wt1
+  f15 = wt1
+}
+f6 = ''

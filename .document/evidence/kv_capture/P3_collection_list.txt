@@ -1,0 +1,2742 @@
+### P3_collection_list
+path=levels/collection/list
+http=200 bytes=15257
+req_hex=0a057a682d636e1a27526571756573744c6576656c4c696272617279506167652f313739313336313531363438395f31
+note=收藏夹；item.f2=累计局数
+
+f2 = str 'success'
+f2 = bytes(7) 73756363657373
+f3 = str 'RequestLevelLibraryPage/1791361516489_1'
+f3 = msg {
+  f10 = str 'questLevelLibraryPage/1791361516489_1'
+  f10 = bytes(37) 71756573744c6576656c4c696272617279506167652f313739313336313531363438395f31
+}
+f4 = msg {
+  f1 = msg {
+    f1 = msg {
+      f1 = varint 24356922817
+      f2 = str '琵琶曲'
+      f2 = bytes(9) e790b5e790b6e69bb2
+      f3 = msg {
+        f1 = str '3b750c765e7798118f7e51f77175eb2e'
+        f1 = bytes(32) 3362373530633736356537373938313138663765353166373731373565623265
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030950538082/20260926/12fc136a-5330-4093-89b6-69cb87f3e323.jpg?auth_key=1789374317-8485c81aafd2c852-0-4d2241a1c08270ebadcf05110ede3736'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303935303533383038322f32303236303932362f31326663313336612d353333302d343039332d383962362d3639636238376633653332332e6a70673f617574685f6b65793d313738393337343331372d383438356338316161666432633835322d302d3464323234316131633038323730656261646366303531313065646533373336
+      }
+      f4 = varint 1654
+      f5 = varint 9810
+      f6 = str '20001'
+      f6 = msg {
+        f6 = str '001'
+        f6 = msg {
+          f6 = varint 48
+          f6 = wt1 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790439850
+      f11 = str ''
+      f11 = bytes(0) 
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f24 = varint 82
+      f25 = varint 1790696773
+    }
+    f2 = varint 9
+    f8 = varint 1790418220
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 24256184985
+      f2 = str '月花亭'
+      f2 = bytes(9) e69c88e88ab1e4baad
+      f3 = msg {
+        f1 = str '38959ef37f5523a31c5a23e9fe76a573'
+        f1 = bytes(32) 3338393539656633376635353233613331633561323365396665373661353733
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030849816122/20261003/d1ddd2ba-9117-4953-9c90-61c3392dbdc0.png?auth_key=1789374317-3691954b761a5893-0-22897d7158a480ffdc9f5744fffdf6b0'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303834393831363132322f32303236313030332f64316464643262612d393131372d343935332d396339302d3631633333393264626463302e706e673f617574685f6b65793d313738393337343331372d333639313935346237363161353839332d302d3232383937643731353861343830666664633966353734346666666466366230
+      }
+      f4 = varint 30
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1791024860
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f24 = varint 638
+      f25 = varint 1791024867
+    }
+    f2 = varint 1
+    f8 = varint 1791167919
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 114631547734
+      f2 = str '错位摄影（自机角色）'
+      f2 = bytes(30) e99499e4bd8de69184e5bdb1efbc88e887aae69cbae8a792e889b2efbc89
+      f3 = msg {
+        f1 = str 'c8ff083fd491813814d839017fd9a860'
+        f1 = bytes(32) 6338666630383366643439313831333831346438333930313766643961383630
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031030857471/20261001/99e54493-10b4-46c7-a053-d5a5408ac25e.png?auth_key=1789374240-78233edab60d3d2f-0-4dacfbe2d095c2c9bf1fab7ed15a678b'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033303835373437312f32303236313030312f39396535343439332d313062342d343663372d613035332d6435613534303861633235652e706e673f617574685f6b65793d313738393337343234302d373832333365646162363064336432662d302d3464616366626532643039356332633962663166616237656431356136373862
+      }
+      f4 = varint 26936
+      f5 = varint 9517
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1791336647
+      f11 = str ''
+      f11 = bytes(0) 
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 1
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 280
+      f25 = varint 1791022634
+    }
+    f8 = varint 1791037352
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 71567349391
+      f2 = str '牛来'
+      f2 = bytes(6) e7899be69da5
+      f3 = msg {
+        f1 = str 'c65642b1dd31e14df87cc0a117d1a385'
+        f1 = bytes(32) 6336353634326231646433316531346466383763633061313137643161333835
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030916332080/20260819/c8828f0b-ca50-4e12-b175-ae535298a3e6.jpg?auth_key=1789374052-c8333491f05b711e-0-27d3b726887165857effdd235950a901'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303931363333323038302f32303236303831392f63383832386630622d636135302d346531322d623137352d6165353335323938613365362e6a70673f617574685f6b65793d313738393337343035322d633833333334393166303562373131652d302d3237643362373236383837313635383537656666646432333539353061393031
+      }
+      f4 = varint 4443
+      f5 = varint 9937
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790173453
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90002'
+      f23 = msg {
+        f7 = wt1 30303032
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 91
+      f25 = varint 1788598075
+    }
+    f2 = varint 1
+    f8 = varint 1790678823
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 93156888884
+      f2 = str '末世求生-高温降临'
+      f2 = bytes(25) e69cabe4b896e6b182e7949f2de9ab98e6b8a9e9998de4b8b4
+      f3 = msg {
+        f1 = str '7d635f1cce48e675dfd1c20435ee2558'
+        f1 = bytes(32) 3764363335663163636534386536373564666431633230343335656532353538
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031031035037/20260610/34fff86e-4fd9-4767-8c0c-a95b9c79b909.jpg?auth_key=1789374241-096a9b26ec8bee66-0-1ac9018fc8b746003b6a3bbaa69c5676'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033313033353033372f32303236303631302f33346666663836652d346664392d343736372d386330632d6139356239633739623930392e6a70673f617574685f6b65793d313738393337343234312d303936613962323665633862656536362d302d3161633930313866633862373436303033623661336262616136396335363736
+      }
+      f4 = varint 15013
+      f5 = varint 8358
+      f6 = str '20015'
+      f6 = msg {
+        f6 = str '015'
+        f6 = msg {
+          f6 = varint 49
+          f6 = wt5 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790305103
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90002'
+      f23 = msg {
+        f7 = wt1 30303032
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 918
+      f25 = varint 1790296825
+    }
+    f2 = varint 1
+    f3 = varint 1
+    f5 = varint 1
+    f6 = varint 1666
+    f8 = varint 1790677867
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 24325773267
+      f2 = str '规则怪谈-艾伦古堡'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de889bee4bca6e58fa4e5a0a1
+      f3 = msg {
+        f1 = str '0dd32e11914e11814c181ddc5012a4e9'
+        f1 = bytes(32) 3064643332653131393134653131383134633138316464633530313261346539
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030919396732/20260515/891b65f6-82bb-4e97-8744-6bbd6034af4c.png?auth_key=1789374185-225d1531c7b687f0-0-0292bbc8091155c63ed7554b4cf470e2'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303931393339363733322f32303236303531352f38393162363566362d383262622d346539372d383734342d3662626436303334616634632e706e673f617574685f6b65793d313738393337343138352d323235643135333163376236383766302d302d3032393262626338303931313535633633656437353534623463663437306532
+      }
+      f4 = varint 382
+      f5 = varint 8676
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1786708232
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 619
+      f25 = varint 1786708243
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28620740563
+      f2 = str '规则怪谈-山中古镇'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de5b1b1e4b8ade58fa4e99587
+      f3 = msg {
+        f1 = str 'c0b621309a0bc545d480091edce7e1ec'
+        f1 = bytes(32) 6330623632313330396130626335343564343830303931656463653765316563
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030919396732/20260814/98695f84-b289-4dee-99ed-5b4b4daf493b.png?auth_key=1789374100-7da34e5bbd9dbd48-0-6002f766bd6d91d5e9cdd2e76f6686b0'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303931393339363733322f32303236303831342f39383639356638342d623238392d346465652d393965642d3562346234646166343933622e706e673f617574685f6b65793d313738393337343130302d376461333465356262643964626434382d302d3630303266373636626436643931643565396364643265373666363638366230
+      }
+      f4 = varint 1231
+      f5 = varint 7500
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1786790827
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 685
+      f25 = varint 1786789988
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28733827902
+      f2 = str '规则怪谈-永夜小区'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de6b0b8e5a49ce5b08fe58cba
+      f3 = msg {
+        f1 = str 'd1b7d8e9849d63c49de7e747e7d34748'
+        f1 = bytes(32) 6431623764386539383439643633633439646537653734376537643334373438
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031032475367/20260822/1568e0af-37d1-4258-9d6f-e7a5d2cb130f.jpg?auth_key=1789374273-3e13e02f4f1676ba-0-60201c561f159d9934fb3c2104c8ff91'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033323437353336372f32303236303832322f31353638653061662d333764312d343235382d396436662d6537613564326362313330662e6a70673f617574685f6b65793d313738393337343237332d336531336530326634663136373662612d302d3630323031633536316631353964393933346662336332313034633866663931
+      }
+      f4 = varint 1988
+      f5 = varint 4906
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1790503294
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f24 = varint 915
+      f25 = varint 1790502894
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 33018247041
+      f2 = str '婚礼模拟器：中式怪谈'
+      f2 = bytes(30) e5a99ae7a4bce6a8a1e68b9fe599a8efbc9ae4b8ade5bc8fe680aae8b088
+      f3 = msg {
+        f1 = str 'bdcb2b634a96fde11f83f3218a247a33'
+        f1 = msg {
+          f12 = str 'cb2b634a96fde11f83f3218a247a33'
+          f12 = bytes(30) 636232623633346139366664653131663833663332313861323437613333
+        }
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031021919522/20260817/7b39dfa3-a31f-4dc1-8563-2b7af9825784.png?auth_key=1789374244-f364326e1932438a-0-e7745ad0f59f2bda9abd7a749e311535'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313032313931393532322f32303236303831372f37623339646661332d613331662d346463312d383536332d3262376166393832353738342e706e673f617574685f6b65793d313738393337343234342d663336343332366531393332343338612d302d6537373435616430663539663262646139616264376137343965333131353335
+      }
+      f4 = varint 10494
+      f5 = varint 8393
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1787035776
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90002'
+      f23 = msg {
+        f7 = wt1 30303032
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 1838
+      f25 = varint 1787035785
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 37323846043
+      f2 = str '规则怪谈-幽寂雪地'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de5b9bde5af82e99baae59cb0
+      f3 = msg {
+        f1 = str 'ab480554071c97d8c9b67ffefad0c1b8'
+        f1 = bytes(32) 6162343830353534303731633937643863396236376666656661643063316238
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031032551172/20260822/8ae648fa-658b-4321-9936-db4c65012120.jpg?auth_key=1789374185-94ee7042d1ee4424-0-2519a1fe37e988ac34fba5d114e3f3f7'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033323535313137322f32303236303832322f38616536343866612d363538622d343332312d393933362d6462346336353031323132302e6a70673f617574685f6b65793d313738393337343138352d393465653730343264316565343432342d302d3235313961316665333765393838616333346662613564313134653366336637
+      }
+      f4 = varint 4262
+      f5 = varint 6627
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1789056286
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 1890
+      f25 = varint 1789056296
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 41557970798
+      f2 = str '规则怪谈-永夜冰原'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de6b0b8e5a49ce586b0e58e9f
+      f3 = msg {
+        f1 = str 'fd765ccfcc02d2defb3cd8fee9451fcb'
+        f1 = bytes(32) 6664373635636366636330326432646566623363643866656539343531666362
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030971724503/20260723/e68836ea-5b89-452a-834c-72da5b0b1936.jpg?auth_key=1789374239-0ed34318405a6ee3-0-2fc97a3950ea5713ed465a95084a86db'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303937313732343530332f32303236303732332f65363838333665612d356238392d343532612d383334632d3732646135623062313933362e6a70673f617574685f6b65793d313738393337343233392d306564333433313834303561366565332d302d3266633937613339353065613537313365643436356139353038346138366462
+      }
+      f4 = varint 978
+      f5 = varint 9792
+      f6 = str '20002'
+      f6 = msg {
+        f6 = str '002'
+        f6 = bytes(3) 303032
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1786369347
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 647
+      f25 = varint 1786414931
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 45912368507
+      f2 = str '规则怪谈-多重梦境'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de5a49ae9878de6a2a6e5a283
+      f3 = msg {
+        f1 = str '4ffa31956eddf6e754e2908e122944ad'
+        f1 = bytes(32) 3466666133313935366564646636653735346532393038653132323934346164
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031031147300/20260812/74939a4c-7f61-4c89-bc31-09ae6817f3e1.jpg?auth_key=1789374240-2bdb785401f9a98e-0-3e70cc183765571e4b9f75f40f4b12d3'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033313134373330302f32303236303831322f37343933396134632d376636312d346338392d626333312d3039616536383137663365312e6a70673f617574685f6b65793d313738393337343234302d326264623738353430316639613938652d302d3365373063633138333736353537316534623966373566343066346231326433
+      }
+      f4 = varint 3153
+      f5 = varint 8252
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1787577688
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 664
+      f25 = varint 1787749451
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 45913690261
+      f2 = str '规则怪谈——母鸡幼儿园'
+      f2 = bytes(33) e8a784e58899e680aae8b088e28094e28094e6af8de9b8a1e5b9bce584bfe59bad
+      f3 = msg {
+        f1 = str 'dec557694dbfae773ab9870462d40d61'
+        f1 = bytes(32) 6465633535373639346462666165373733616239383730343632643430643631
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031032476734/20260814/3f689771-118a-4fc4-8805-ec71b4896e24.png?auth_key=1789374240-c3c62c262d48dffb-0-48809d9a838475a76a9d5cdc4e2d8da6'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033323437363733342f32303236303831342f33663638393737312d313138612d346663342d383830352d6563373162343839366532342e706e673f617574685f6b65793d313738393337343234302d633363363263323632643438646666622d302d3438383039643961383338343735613736613964356364633465326438646136
+      }
+      f4 = varint 10323
+      f5 = varint 6125
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1788452168
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 1354
+      f25 = varint 1788508266
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 71473401232
+      f2 = str '规则跑酷-逃离黑雾'
+      f2 = bytes(25) e8a784e58899e8b791e985b72de98083e7a6bbe9bb91e99bbe
+      f3 = msg {
+        f1 = str '9239f49cea5478b8d9c7cc39066f9f1a'
+        f1 = bytes(32) 3932333966343963656135343738623864396337636333393036366639663161
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030822384433/20260819/0430f561-2497-4324-bfc8-5076f6a56ddc.jpg?auth_key=1789374111-b1c63950edbbba09-0-3e0276e2767e70fee67591f275c4f153'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303832323338343433332f32303236303831392f30343330663536312d323439372d343332342d626663382d3530373666366135366464632e6a70673f617574685f6b65793d313738393337343131312d623163363339353065646262626130392d302d3365303237366532373637653730666565363735393166323735633466313533
+      }
+      f4 = varint 1578
+      f5 = varint 3152
+      f6 = str '20013'
+      f6 = msg {
+        f6 = str '013'
+        f6 = bytes(3) 303133
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1787409570
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 704
+      f25 = varint 1787550196
+    }
+    f8 = varint 1790677843
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 41615708198
+      f2 = str '全都可以消完2'
+      f2 = msg {
+        f532718487482456272717173570508968771676 = wt5 
+      }
+      f3 = msg {
+        f1 = str '96f3f7d2588f18f40eede17d91295a87'
+        f1 = bytes(32) 3936663366376432353838663138663430656564653137643931323935613837
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031029462415/20260511/e69c47b2-f9b0-4ded-8dbd-b8bb7ee124b8.jpg?auth_key=1789374242-4b2f7e6755d58398-0-a83b568fb0d1152d054b5a2bf720ca2f'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313032393436323431352f32303236303531312f65363963343762322d663962302d346465642d386462642d6238626237656531323462382e6a70673f617574685f6b65793d313738393337343234322d346232663765363735356435383339382d302d6138336235363866623064313135326430353462356132626637323063613266
+      }
+      f4 = varint 267001
+      f5 = varint 9436
+      f6 = str '20026'
+      f6 = msg {
+        f6 = str '026'
+        f6 = bytes(3) 303236
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1783671768
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90002'
+      f23 = msg {
+        f7 = wt1 30303032
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 243
+      f25 = varint 1783674969
+    }
+    f8 = varint 1790677614
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28651890113
+      f2 = str '「心之声」'
+      f2 = bytes(15) e3808ce5bf83e4b98be5a3b0e3808d
+      f3 = msg {
+        f1 = str '0429190e39e42ba3166438a1c19f5aae'
+        f1 = msg {
+          f6 = varint 52
+          f6 = str '190e39e42ba3166438a1c19f5aae'
+          f6 = msg {
+            f6 = wt1 3930653339653432
+            f12 = str '3166438a1c19f5aae'
+            f12 = bytes(17) 3331363634333861316331396635616165
+          }
+        }
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030950538082/20260927/22f0e29f-7914-4f84-a32d-a79825643e0c.jpg?auth_key=1789374317-774befdc75cd1005-0-321f748e54e8e7fc50e178dc5f3da3c0'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303935303533383038322f32303236303932372f32326630653239662d373931342d346638342d613332642d6137393832353634336530632e6a70673f617574685f6b65793d313738393337343331372d373734626566646337356364313030352d302d3332316637343865353465386537666335306531373864633566336461336330
+      }
+      f4 = varint 82
+      f5 = varint 10000
+      f6 = str '20001'
+      f6 = msg {
+        f6 = str '001'
+        f6 = msg {
+          f6 = varint 48
+          f6 = wt1 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790481376
+      f11 = str ''
+      f11 = bytes(0) 
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f24 = varint 132
+      f25 = varint 1790447222
+    }
+    f2 = varint 2
+    f8 = varint 1790447406
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28498621183
+      f2 = str '心跳通讯录'
+      f2 = bytes(15) e5bf83e8b7b3e9809ae8aeafe5bd95
+      f3 = msg {
+        f1 = str '65ac7400a34fa9aa306afc758b1f6364'
+        f1 = bytes(32) 3635616337343030613334666139616133303661666337353862316636333634
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030797260448/20260930/ed2964bb-6336-4f61-a380-7b4b1a7d14ed.png?auth_key=1789374240-0c7e278fee29664a-0-bc28b78d3f2cbe667ea1eaa052a0e133'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303739373236303434382f32303236303933302f65643239363462622d363333362d346636312d613338302d3762346231613764313465642e706e673f617574685f6b65793d313738393337343234302d306337653237386665653239363634612d302d6263323862373864336632636265363637656131656161303532613065313333
+      }
+      f4 = varint 129648
+      f5 = varint 9956
+      f6 = str '20016'
+      f6 = msg {
+        f6 = str '016'
+        f6 = bytes(3) 303136
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1791208508
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f19 = str 'ja'
+      f19 = msg {
+        f13 = str ''
+        f13 = bytes(0) 
+      }
+      f19 = str 'zh-tw'
+      f19 = msg {
+        f15 = str '-tw'
+        f15 = msg {
+          f5 = wt5 7477
+        }
+      }
+      f19 = str 'en'
+      f19 = msg {
+        f12 = wt5 6e
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 591
+      f25 = varint 1791354431
+    }
+    f2 = varint 18
+    f8 = varint 1788359670
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 32972684267
+      f2 = str '夏日度假木屋 观景图'
+      f2 = bytes(28) e5a48fe697a5e5baa6e58187e69ca8e5b18b20e8a782e699afe59bbe
+      f3 = msg {
+        f1 = str '42de86dab4eb1b8c192bd89d35e3fcc6'
+        f1 = bytes(32) 3432646538366461623465623162386331393262643839643335653366636336
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030976381268/20260704/e9f42856-be51-413f-8b89-fcbfb762005c.png?auth_key=1789374241-178df7ba462fc542-0-76c5ae859c0f40a20bb58a654994b96a'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303937363338313236382f32303236303730342f65396634323835362d626535312d343133662d386238392d6663626662373632303035632e706e673f617574685f6b65793d313738393337343234312d313738646637626134363266633534322d302d3736633561653835396330663430613230626235386136353439393462393661
+      }
+      f4 = varint 16677
+      f5 = varint 9437
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790591037
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f17 = varint 1
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 281
+      f25 = varint 1791247595
+    }
+    f2 = varint 16
+    f3 = varint 1
+    f5 = varint 3
+    f6 = varint 6000
+    f8 = varint 1787321495
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28674589196
+      f2 = str '烟雨茶乡（观景）'
+      f2 = bytes(24) e7839fe99ba8e88cb6e4b9a1efbc88e8a782e699afefbc89
+      f3 = msg {
+        f1 = str '92d357d49605d47f9c698ca5df9fa2d9'
+        f1 = bytes(32) 3932643335376434393630356434376639633639386361356466396661326439
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030973253557/20260508/80af5507-2d48-4df5-9f98-d72215d3dc89.png?auth_key=1789374242-f5f8b7e888b4d864-0-57da51af20b642eae94fce2f943dae05'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303937333235333535372f32303236303530382f38306166353530372d326434382d346466352d396639382d6437323231356433646338392e706e673f617574685f6b65793d313738393337343234322d663566386237653838386234643836342d302d3537646135316166323062363432656165393466636532663934336461653035
+      }
+      f4 = varint 20115
+      f5 = varint 8095
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1779207131
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f17 = varint 1
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 249
+      f25 = varint 1791281066
+    }
+    f2 = varint 3
+    f3 = varint 3
+    f8 = varint 1787241834
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 37264523788
+      f2 = str '尼可的后花园（观景）'
+      f2 = bytes(30) e5b0bce58fafe79a84e5908ee88ab1e59badefbc88e8a782e699afefbc89
+      f3 = msg {
+        f1 = str '5e9679ffa9eae0809134ec9fd44d841b'
+        f1 = bytes(32) 3565393637396666613965616530383039313334656339666434346438343162
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030973253557/20260517/d84eae35-ef6b-491c-bfdc-5ad815f089d4.png?auth_key=1789374241-1d81587c27d96fef-0-66d33da7bd9318ab5d3876bfa687898c'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303937333235333535372f32303236303531372f64383465616533352d656636622d343931632d626664632d3561643831356630383964342e706e673f617574685f6b65793d313738393337343234312d316438313538376332376439366665662d302d3636643333646137626439333138616235643338373662666136383738393863
+      }
+      f4 = varint 13349
+      f5 = varint 9049
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1779094566
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f17 = varint 1
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 271
+      f25 = varint 1791281119
+    }
+    f2 = varint 7
+    f3 = varint 7
+    f8 = varint 1784297676
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 62850320126
+      f2 = str '夏夜晶蝶'
+      f2 = bytes(12) e5a48fe5a49ce699b6e89db6
+      f3 = msg {
+        f1 = str '50f284e6c924132549794821c4d52d5c'
+        f1 = bytes(32) 3530663238346536633932343133323534393739343832316334643532643563
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030789245607/20260706/7c269aa8-e4b0-4ef1-9c6b-a4cac10ccdef.png?auth_key=1789374241-a30494b4f28e7171-0-ceff6ac90118d0bee98ef0ce8e396b90'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303738393234353630372f32303236303730362f37633236396161382d653462302d346566312d396336622d6134636163313063636465662e706e673f617574685f6b65793d313738393337343234312d613330343934623466323865373137312d302d6365666636616339303131386430626565393865663063653865333936623930
+      }
+      f4 = varint 42
+      f5 = varint 9505
+      f6 = str '20001'
+      f6 = msg {
+        f6 = str '001'
+        f6 = msg {
+          f6 = varint 48
+          f6 = wt1 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1783414981
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30003'
+      f13 = bytes(5) 3330303033
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90002'
+      f23 = msg {
+        f7 = wt1 30303032
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 649
+      f25 = varint 1783414454
+    }
+    f2 = varint 2
+    f3 = varint 2
+    f8 = varint 1784178740
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 62990441701
+      f2 = str '珐露珊的遗迹路径重构'
+      f2 = bytes(30) e78f90e99cb2e78f8ae79a84e98197e8bfb9e8b7afe5be84e9878de69e84
+      f3 = msg {
+        f1 = str '94e106705196c37f1d08205389abd8c9'
+        f1 = msg {
+          f7 = wt1 3465313036373035
+          f6 = wt1 3936633337663164
+          f6 = varint 56
+          f6 = str '5389abd8c9'
+          f6 = msg {
+            f6 = wt5 33383961
+            f12 = str '8c9'
+            f12 = msg {
+              f7 = varint 99
+              f7 = wt1 
+            }
+          }
+        }
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030929350734/20260617/ae4eb204-eae8-4594-9870-930faa7e7054.png?auth_key=1789374241-b777e564cfa9b89d-0-740b541943d255261fbb32418685e52c'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303932393335303733342f32303236303631372f61653465623230342d656165382d343539342d393837302d3933306661613765373035342e706e673f617574685f6b65793d313738393337343234312d623737376535363463666139623839642d302d3734306235343139343364323535323631666262333234313836383565353263
+      }
+      f4 = varint 3773
+      f5 = varint 9859
+      f6 = str '20026'
+      f6 = msg {
+        f6 = str '026'
+        f6 = bytes(3) 303236
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1789795064
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 370
+      f25 = varint 1790911326
+    }
+    f2 = varint 2
+    f3 = varint 2
+    f5 = varint 1
+    f6 = varint 666
+    f8 = varint 1783233876
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28571202345
+      f2 = str '当勇者拔出圣剑后'
+      f2 = bytes(24) e5bd93e58b87e88085e68b94e587bae59ca3e58991e5908e
+      f3 = msg {
+        f1 = str 'f592ed2cd6c459675c4980cbd1f186c3'
+        f1 = bytes(32) 6635393265643263643663343539363735633439383063626431663138366333
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030869841546/20260428/2b6d8515-418f-4475-b32f-4e1b4289d7bc.jpg?auth_key=1789374243-890988094b79878b-0-c62bcf03878bbfff822c4d31153725e3'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303836393834313534362f32303236303432382f32623664383531352d343138662d343437352d623332662d3465316234323839643762632e6a70673f617574685f6b65793d313738393337343234332d383930393838303934623739383738622d302d6336326263663033383738626266666638323263346433313135333732356533
+      }
+      f4 = varint 2406
+      f5 = varint 9171
+      f6 = str '20016'
+      f6 = msg {
+        f6 = str '016'
+        f6 = bytes(3) 303136
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1777965599
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90002'
+      f23 = msg {
+        f7 = wt1 30303032
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 1006
+      f25 = varint 1781078580
+    }
+    f2 = varint 2
+    f8 = varint 1782985244
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 114389957869
+      f2 = str '看脸猜角色'
+      f2 = bytes(15) e79c8be884b8e78c9ce8a792e889b2
+      f3 = msg {
+        f1 = str 'e3166f631ae1baed90034132c4d57a9b'
+        f1 = bytes(32) 6533313636663633316165316261656439303033343133326334643537613962
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030789275734/20260614/7f7f769d-e202-4d43-a278-42a78532045d.png?auth_key=1789374241-ac2df620c6ccdd2e-0-c395912f8fcf5297ab7402b97e2850b1'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303738393237353733342f32303236303631342f37663766373639642d653230322d346434332d613237382d3432613738353332303435642e706e673f617574685f6b65793d313738393337343234312d616332646636323063366363646432652d302d6333393539313266386663663532393761623734303262393765323835306231
+      }
+      f4 = varint 17184
+      f5 = varint 8503
+      f6 = str '20011'
+      f6 = msg {
+        f6 = str '011'
+        f6 = msg {
+          f6 = varint 49
+          f6 = wt1 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790145277
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 426
+      f25 = varint 1790145279
+    }
+    f2 = varint 1
+    f4 = varint 1
+    f5 = varint 5
+    f6 = varint 10000
+    f8 = varint 1782835020
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 101505055981
+      f2 = str '看手猜角色'
+      f2 = bytes(15) e79c8be6898be78c9ce8a792e889b2
+      f3 = msg {
+        f1 = str '03072ef5affffa3d3469607cc7e7fc31'
+        f1 = msg {
+          f6 = varint 51
+          f6 = varint 55
+          f6 = str 'f5affffa3d3469607cc7e7fc31'
+          f6 = bytes(26) 6635616666666661336433343639363037636337653766633331
+        }
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030789275734/20260701/8fcb2329-9d6c-490e-bebf-4bc7c50841ce.png?auth_key=1789374242-7ba349abde782b26-0-6961f84ded8b9173901a8c69071041d1'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303738393237353733342f32303236303730312f38666362323332392d396436632d343930652d626562662d3462633763353038343163652e706e673f617574685f6b65793d313738393337343234322d376261333439616264653738326232362d302d3639363166383464656438623931373339303161386336393037313034316431
+      }
+      f4 = varint 16804
+      f5 = varint 8296
+      f6 = str '20011'
+      f6 = msg {
+        f6 = str '011'
+        f6 = msg {
+          f6 = varint 49
+          f6 = wt1 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790145273
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 398
+      f25 = varint 1790145279
+    }
+    f2 = varint 1
+    f4 = varint 1
+    f5 = varint 5
+    f6 = varint 10000
+    f8 = varint 1782229532
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 37194776626
+      f2 = str '俄罗斯方块双人合作版'
+      f2 = bytes(30) e4bf84e7bd97e696afe696b9e59d97e58f8ce4babae59088e4bd9ce78988
+      f3 = msg {
+        f1 = str 'b1734e7b7a8fa7fe20596de1503ea6d8'
+        f1 = msg {
+          f12 = str '734e7b7a8fa7fe20596de1503ea6d8'
+          f12 = bytes(30) 373334653762376138666137666532303539366465313530336561366438
+        }
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030903506323/20260616/32ca17dd-b9f0-41fd-b3ba-1924a3c4dfa6.png?auth_key=1789374241-b8d31d305fee0da3-0-940a7703a7fb65c6fec994171d046e23'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303930333530363332332f32303236303631362f33326361313764642d623966302d343166642d623362612d3139323461336334646661362e706e673f617574685f6b65793d313738393337343234312d623864333164333035666565306461332d302d3934306137373033613766623635633666656339393431373164303436653233
+      }
+      f4 = varint 347
+      f5 = varint 6447
+      f6 = str '20011'
+      f6 = msg {
+        f6 = str '011'
+        f6 = msg {
+          f6 = varint 49
+          f6 = wt1 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1787196396
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 361
+      f25 = varint 1784620035
+    }
+    f2 = varint 2
+    f3 = varint 1
+    f5 = varint 2
+    f6 = varint 4000
+    f8 = varint 1782229114
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 41456104233
+      f2 = str '时停摄影（观景）'
+      f2 = bytes(24) e697b6e5819ce69184e5bdb1efbc88e8a782e699afefbc89
+      f3 = msg {
+        f1 = str 'abf069371d51bbe0ef879c7a16d2a7fd'
+        f1 = bytes(32) 6162663036393337316435316262653065663837396337613136643261376664
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030869841546/20260923/4310d4fa-cf89-467e-aecb-569a4c303e4d.png?auth_key=1789374242-91a9e7cddab8e03b-0-b57a43039bee4f4e583064c820e15034'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303836393834313534362f32303236303932332f34333130643466612d636638392d343637652d616563622d3536396134633330336534642e706e673f617574685f6b65793d313738393337343234322d393161396537636464616238653033622d302d6235376134333033396265653466346535383330363463383230653135303334
+      }
+      f4 = varint 43914
+      f5 = varint 8718
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1790680497
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 1
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 302
+      f25 = varint 1790680503
+    }
+    f2 = varint 2
+    f3 = varint 1
+    f5 = varint 5
+    f6 = varint 4545
+    f8 = varint 1781140194
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 32958442680
+      f2 = str '魔女会名片工坊'
+      f2 = bytes(21) e9ad94e5a5b3e4bc9ae5908de78987e5b7a5e59d8a
+      f3 = msg {
+        f1 = str '659b42c4139cb5a8ede60590f634edd1'
+        f1 = bytes(32) 3635396234326334313339636235613865646536303539306636333465646431
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030962114585/20260618/5812c0ba-64e9-43ff-9e0a-733031665b0a.jpg?auth_key=1789374242-67712542bde004f2-0-4bf1a852b82e10c57127a796e2b6fde1'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303936323131343538352f32303236303631382f35383132633062612d363465392d343366662d396530612d3733333033313636356230612e6a70673f617574685f6b65793d313738393337343234322d363737313235343262646530303466322d302d3462663161383532623832653130633537313237613739366532623666646531
+      }
+      f4 = varint 2779
+      f5 = varint 9875
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1781747764
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 211
+      f25 = varint 1781742149
+    }
+    f2 = varint 1
+    f4 = varint 1
+    f5 = varint 5
+    f6 = varint 10000
+    f8 = varint 1780217091
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28604842034
+      f2 = str '俄罗斯方块多人竞技版'
+      f2 = bytes(30) e4bf84e7bd97e696afe696b9e59d97e5a49ae4babae7ab9ee68a80e78988
+      f3 = msg {
+        f1 = str '7bc9203e668120d2cd798d6f5c143d6c'
+        f1 = bytes(32) 3762633932303365363638313230643263643739386436663563313433643663
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030903506323/20260614/e073f8d7-d47d-46e1-bed9-12cd05cb5e69.png?auth_key=1789374244-6e6ba3a7d64e37d2-0-09692ddb422f0d53b3d9dedbe0d1fe13'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303930333530363332332f32303236303631342f65303733663864372d643437642d343665312d626564392d3132636430356362356536392e706e673f617574685f6b65793d313738393337343234342d366536626133613764363465333764322d302d3039363932646462343232663064353362336439646564626530643166653133
+      }
+      f4 = varint 4330
+      f5 = varint 5120
+      f6 = str '20005'
+      f6 = msg {
+        f6 = str '005'
+        f6 = msg {
+          f6 = varint 48
+          f6 = wt5 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1787193023
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 300
+      f25 = varint 1784352756
+    }
+    f2 = varint 17
+    f3 = varint 6
+    f4 = varint 1
+    f5 = varint 5
+    f6 = varint 10000
+    f8 = varint 1779718345
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 24309874738
+      f2 = str '俄罗斯方块单人挑战版'
+      f2 = bytes(30) e4bf84e7bd97e696afe696b9e59d97e58d95e4babae68c91e68898e78988
+      f3 = msg {
+        f1 = str '5c47d91032a3234a067b8498b11802f5'
+        f1 = bytes(32) 3563343764393130333261333233346130363762383439386231313830326635
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030903506323/20260819/f7214bd8-fb1d-4b29-8429-7a170c94899a.png?auth_key=1789374242-75d61e5422ba6680-0-7fbfcff82eba7ba74f2d4db8eda87ccd'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303930333530363332332f32303236303831392f66373231346264382d666231642d346232392d383432392d3761313730633934383939612e706e673f617574685f6b65793d313738393337343234322d373564363165353432326261363638302d302d3766626663666638326562613762613734663264346462386564613837636364
+      }
+      f4 = varint 9074
+      f5 = varint 6962
+      f6 = str '20026'
+      f6 = msg {
+        f6 = str '026'
+        f6 = bytes(3) 303236
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1787194389
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30004'
+      f13 = bytes(5) 3330303034
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 377
+      f25 = varint 1786956185
+    }
+    f2 = varint 14
+    f3 = varint 14
+    f5 = varint 2
+    f6 = varint 4000
+    f8 = varint 1779597949
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 28604372648
+      f2 = str '风行迷踪-绀田村'
+      f2 = bytes(22) e9a38ee8a18ce8bfb7e8b8aa2de7bb80e794b0e69d91
+      f3 = msg {
+        f1 = str '38f73fd38d4a1f902dcbe374e803cee4'
+        f1 = bytes(32) 3338663733666433386434613166393032646362653337346538303363656534
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030903028233/20260612/510c3210-3971-4d77-bd2c-fb7f9f13b06f.jpg?auth_key=1789374243-7fd35bb3ec4e0757-0-106f3c3dfc35a81ef26265e27dccc912'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303930333032383233332f32303236303631322f35313063333231302d333937312d346437372d626432632d6662376639663133623036662e6a70673f617574685f6b65793d313738393337343234332d376664333562623365633465303735372d302d3130366633633364666333356138316566323632363565323764636363393132
+      }
+      f4 = varint 4131
+      f5 = varint 8360
+      f6 = str '20008'
+      f6 = msg {
+        f6 = str '008'
+        f6 = bytes(3) 303038
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1786768834
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 244
+      f25 = varint 1786716242
+    }
+    f2 = varint 2
+    f8 = varint 1777475326
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 7257388309
+      f2 = str '提瓦特世界杯'
+      f2 = bytes(18) e68f90e793a6e789b9e4b896e7958ce69daf
+      f3 = msg {
+        f1 = str '6856ee3a2f442e0a19b7f96e648b425c'
+        f1 = bytes(32) 3638353665653361326634343265306131396237663936653634386234323563
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031030864062/20260609/4d3568c4-da55-4980-84b2-000501b15851.jpg?auth_key=1789374244-b2fd978df5f6e3d5-0-6e1ba0fc0ad4f4d36093de7f465cb84a'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033303836343036322f32303236303630392f34643335363863342d646135352d343938302d383462322d3030303530316231353835312e6a70673f617574685f6b65793d313738393337343234342d623266643937386466356636653364352d302d3665316261306663306164346634643336303933646537663436356362383461
+      }
+      f4 = varint 14297
+      f5 = varint 7340
+      f6 = str '20005'
+      f6 = msg {
+        f6 = str '005'
+        f6 = msg {
+          f6 = varint 48
+          f6 = wt5 
+        }
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1781527699
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30003'
+      f13 = bytes(5) 3330303033
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f15 = varint 1
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90003'
+      f23 = msg {
+        f7 = wt1 30303033
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 365
+      f25 = varint 1781527711
+    }
+    f2 = varint 11
+    f3 = varint 2
+    f5 = varint 7
+    f6 = varint 4666
+    f8 = varint 1771821239
+  }
+  f3 = msg {
+    f1 = msg {
+      f1 = varint 45694132064
+      f2 = str '轰鸣木桩:DPS伤害测试'
+      f2 = bytes(28) e8bdb0e9b8a3e69ca8e6a1a93a445053e4bca4e5aeb3e6b58be8af95
+      f3 = msg {
+        f1 = str '6c653651d234b73b53c629c7cc35ac85'
+        f1 = bytes(32) 3663363533363531643233346237336235336336323963376363333561633835
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030812910273/20260701/8c9bcf9a-d34b-41c5-a3fc-e3c86287fc63.jpg?auth_key=1789374016-3e18313a99fa2da3-0-c26202d51581f2ff0a9e9248941c753c'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303831323931303237332f32303236303730312f38633962636639612d643334622d343163352d613366632d6533633836323837666336332e6a70673f617574685f6b65793d313738393337343031362d336531383331336139396661326461332d302d6332363230326435313538316632666630613965393234383934316337353363
+      }
+      f4 = varint 1702840
+      f5 = varint 9637
+      f6 = str '20001'
+      f6 = msg {
+        f6 = str '001'
+        f6 = msg {
+          f6 = varint 48
+          f6 = wt1 
+        }
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1791173361
+      f11 = str ''
+      f11 = bytes(0) 
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 1
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 252
+      f25 = varint 1791133828
+    }
+    f2 = varint 2
+    f8 = varint 1770737985
+  }
+  f4 = msg {
+    f1 = msg {
+      f1 = varint 114631547734
+      f2 = str '错位摄影（自机角色）'
+      f2 = bytes(30) e99499e4bd8de69184e5bdb1efbc88e887aae69cbae8a792e889b2efbc89
+      f3 = msg {
+        f1 = str 'c8ff083fd491813814d839017fd9a860'
+        f1 = bytes(32) 6338666630383366643439313831333831346438333930313766643961383630
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031030857471/20261001/99e54493-10b4-46c7-a053-d5a5408ac25e.png?auth_key=1789374240-78233edab60d3d2f-0-4dacfbe2d095c2c9bf1fab7ed15a678b'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033303835373437312f32303236313030312f39396535343439332d313062342d343663372d613035332d6435613534303861633235652e706e673f617574685f6b65793d313738393337343234302d373832333365646162363064336432662d302d3464616366626532643039356332633962663166616237656431356136373862
+      }
+      f4 = varint 26936
+      f5 = varint 9517
+      f6 = str '20017'
+      f6 = msg {
+        f6 = str '017'
+        f6 = bytes(3) 303137
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1791336647
+      f11 = str ''
+      f11 = bytes(0) 
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f17 = varint 1
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 280
+      f25 = varint 1791022634
+    }
+    f8 = varint 1791037352
+  }
+  f4 = msg {
+    f1 = msg {
+      f1 = varint 24325773267
+      f2 = str '规则怪谈-艾伦古堡'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de889bee4bca6e58fa4e5a0a1
+      f3 = msg {
+        f1 = str '0dd32e11914e11814c181ddc5012a4e9'
+        f1 = bytes(32) 3064643332653131393134653131383134633138316464633530313261346539
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030919396732/20260515/891b65f6-82bb-4e97-8744-6bbd6034af4c.png?auth_key=1789374185-225d1531c7b687f0-0-0292bbc8091155c63ed7554b4cf470e2'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303931393339363733322f32303236303531352f38393162363566362d383262622d346539372d383734342d3662626436303334616634632e706e673f617574685f6b65793d313738393337343138352d323235643135333163376236383766302d302d3032393262626338303931313535633633656437353534623463663437306532
+      }
+      f4 = varint 382
+      f5 = varint 8676
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1786708232
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 619
+      f25 = varint 1786708243
+    }
+    f8 = varint 1790677843
+  }
+  f4 = msg {
+    f1 = msg {
+      f1 = varint 28620740563
+      f2 = str '规则怪谈-山中古镇'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de5b1b1e4b8ade58fa4e99587
+      f3 = msg {
+        f1 = str 'c0b621309a0bc545d480091edce7e1ec'
+        f1 = bytes(32) 6330623632313330396130626335343564343830303931656463653765316563
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030919396732/20260814/98695f84-b289-4dee-99ed-5b4b4daf493b.png?auth_key=1789374100-7da34e5bbd9dbd48-0-6002f766bd6d91d5e9cdd2e76f6686b0'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033303931393339363733322f32303236303831342f39383639356638342d623238392d346465652d393965642d3562346234646166343933622e706e673f617574685f6b65793d313738393337343130302d376461333465356262643964626434382d302d3630303266373636626436643931643565396364643265373666363638366230
+      }
+      f4 = varint 1231
+      f5 = varint 7500
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 2
+      f8 = varint 1
+      f9 = varint 1786790827
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30006'
+      f13 = bytes(5) 3330303036
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 685
+      f25 = varint 1786789988
+    }
+    f8 = varint 1790677843
+  }
+  f4 = msg {
+    f1 = msg {
+      f1 = varint 28733827902
+      f2 = str '规则怪谈-永夜小区'
+      f2 = bytes(25) e8a784e58899e680aae8b0882de6b0b8e5a49ce5b08fe58cba
+      f3 = msg {
+        f1 = str 'd1b7d8e9849d63c49de7e747e7d34748'
+        f1 = bytes(32) 6431623764386539383439643633633439646537653734376537643334373438
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031032475367/20260822/1568e0af-37d1-4258-9d6f-e7a5d2cb130f.jpg?auth_key=1789374273-3e13e02f4f1676ba-0-60201c561f159d9934fb3c2104c8ff91'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313033323437353336372f32303236303832322f31353638653061662d333764312d343235382d396436662d6537613564326362313330662e6a70673f617574685f6b65793d313738393337343237332d336531336530326634663136373662612d302d3630323031633536316631353964393933346662336332313034633866663931
+      }
+      f4 = varint 1988
+      f5 = varint 4906
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1790503294
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f16 = str '5'
+      f16 = bytes(1) 35
+      f16 = str '6'
+      f16 = bytes(1) 36
+      f16 = str '7'
+      f16 = bytes(1) 37
+      f16 = str '8'
+      f16 = bytes(1) 38
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f24 = varint 915
+      f25 = varint 1790502894
+    }
+    f8 = varint 1790677843
+  }
+  f4 = msg {
+    f1 = msg {
+      f1 = varint 33018247041
+      f2 = str '婚礼模拟器：中式怪谈'
+      f2 = bytes(30) e5a99ae7a4bce6a8a1e68b9fe599a8efbc9ae4b8ade5bc8fe680aae8b088
+      f3 = msg {
+        f1 = str 'bdcb2b634a96fde11f83f3218a247a33'
+        f1 = msg {
+          f12 = str 'cb2b634a96fde11f83f3218a247a33'
+          f12 = bytes(30) 636232623633346139366664653131663833663332313861323437613333
+        }
+        f2 = str 'https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54031021919522/20260817/7b39dfa3-a31f-4dc1-8563-2b7af9825784.png?auth_key=1789374244-f364326e1932438a-0-e7745ad0f59f2bda9abd7a749e311535'
+        f2 = bytes(190) 68747470733a2f2f7567632d75706c6f61642e6d69686f796f2e636f6d2f75676370726f6467662f696d6167652f636e5f676630312f35343033313032313931393532322f32303236303831372f37623339646661332d613331662d346463312d383536332d3262376166393832353738342e706e673f617574685f6b65793d313738393337343234342d663336343332366531393332343338612d302d6537373435616430663539663262646139616264376137343965333131353335
+      }
+      f4 = varint 10494
+      f5 = varint 8393
+      f6 = str '20024'
+      f6 = msg {
+        f6 = str '024'
+        f6 = bytes(3) 303234
+      }
+      f7 = varint 1
+      f8 = varint 1
+      f9 = varint 1787035776
+      f11 = str ''
+      f11 = bytes(0) 
+      f13 = str '30001'
+      f13 = bytes(5) 3330303031
+      f13 = str '30002'
+      f13 = bytes(5) 3330303032
+      f13 = str '30007'
+      f13 = bytes(5) 3330303037
+      f13 = str '30008'
+      f13 = bytes(5) 3330303038
+      f13 = str '30009'
+      f13 = bytes(5) 3330303039
+      f13 = str '30010'
+      f13 = bytes(5) 3330303130
+      f15 = varint 1
+      f16 = str '1'
+      f16 = bytes(1) 31
+      f16 = str '2'
+      f16 = bytes(1) 32
+      f16 = str '3'
+      f16 = bytes(1) 33
+      f16 = str '4'
+      f16 = bytes(1) 34
+      f17 = varint 2
+      f19 = str 'zh-cn'
+      f19 = msg {
+        f15 = str '-cn'
+        f15 = msg {
+          f5 = wt5 636e
+        }
+      }
+      f20 = str ''
+      f20 = bytes(0) 
+      f22 = str '80001'
+      f22 = msg {
+        f7 = varint 48
+        f6 = varint 48
+        f6 = wt1 
+      }
+      f22 = str '80002'
+      f22 = bytes(5) 3830303032
+      f22 = str '80003'
+      f22 = bytes(5) 3830303033
+      f23 = str '90002'
+      f23 = msg {
+        f7 = wt1 30303032
+      }
+      f23 = str '90004'
+      f23 = msg {
+        f7 = wt1 30303034
+      }
+      f24 = varint 1838
+      f25 = varint 1787035785
+    }
+    f8 = varint 1790677843
+  }
+}

@@ -1,0 +1,80 @@
+[
+ {
+  "label": "本人·通行证 aid",
+  "queried_uid": "361655932",
+  "http": 200,
+  "user_info": {
+   "uid": "361655932",
+   "nickname": "Repolarization",
+   "introduce": "万壑千岩沉玉间",
+   "avatar": "",
+   "avatar_url": "https://upload-bbs.miyoushe.com/upload/2025/01/26/361655932/7a9a7023c4738ca343b022681e0def55_897880992139967739.png",
+   "gender": 2,
+   "pendant": "https://upload-bbs.mihoyo.com/upload/2020/08/19/3435a14ebb7af0a70cfe07c53a921b30_1956186495542818369.png",
+   "achieve": {
+    "like_num": "2395",
+    "post_num": "38",
+    "replypost_num": "584",
+    "follow_cnt": "68",
+    "followed_cnt": "17",
+    "topic_cnt": "0",
+    "new_follower_num": "0",
+    "good_post_num": "0",
+    "follow_collection_cnt": "1",
+    "silent_num": "0"
+   }
+  }
+ },
+ {
+  "label": "本人·game_uid（原神/千星）",
+  "queried_uid": "261958214",
+  "http": 200,
+  "user_info": {
+   "uid": "261958214",
+   "nickname": "用户 261958214",
+   "introduce": "暂无签名",
+   "avatar": "1",
+   "avatar_url": "https://upload-bbs.mihoyo.com/forbid_avatar.png",
+   "gender": 0,
+   "pendant": "",
+   "achieve": {
+    "like_num": "0",
+    "post_num": "0",
+    "replypost_num": "0",
+    "follow_cnt": "0",
+    "followed_cnt": "0",
+    "topic_cnt": "0",
+    "new_follower_num": "0",
+    "good_post_num": "0",
+    "follow_collection_cnt": "0",
+    "silent_num": "0"
+   }
+  }
+ },
+ {
+  "label": "对照·千星玩家「欧」的 game_uid",
+  "queried_uid": "221445043",
+  "http": 200,
+  "user_info": {
+   "uid": "221445043",
+   "nickname": "听露丫",
+   "introduce": "系统原装签名，送给每一位小可爱～",
+   "avatar": "101270",
+   "avatar_url": "https://bbs-static.miyoushe.com/static/2023/11/03/060c8ba17ff372078dcf62d4d8b46d28_7229548510559384850.png",
+   "gender": 0,
+   "pendant": "",
+   "achieve": {
+    "like_num": "0",
+    "post_num": "0",
+    "replypost_num": "0",
+    "follow_cnt": "0",
+    "followed_cnt": "0",
+    "topic_cnt": "0",
+    "new_follower_num": "0",
+    "good_post_num": "0",
+    "follow_collection_cnt": "0",
+    "silent_num": "0"
+   }
+  }
+ }
+]

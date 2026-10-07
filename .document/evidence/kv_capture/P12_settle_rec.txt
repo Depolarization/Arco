@@ -1,0 +1,12 @@
+### P12_settle_rec
+path=levels/settle/rec
+http=200 bytes=71
+req_hex=0a057a682d636e1a16536574746c655f313739313336313939363635395f31
+note=结算推荐位
+
+f1 = -2000431
+f2 = '提交异常，请稍后重试'
+f6 {
+  f10 = wt5
+  f10 = 'OR_LEVEL_ID_INVALID'
+}

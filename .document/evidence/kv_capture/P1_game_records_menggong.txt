@@ -1,0 +1,1793 @@
+### P1_game_records_menggong
+path=levels/game_records
+http=200 bytes=3660
+req_hex=08fdacfd961a10021a057a682d636e2a0c312f37303237353132393537
+note=f2=2 全量逐局流水；看 f3 的关卡自定义 kv
+
+f2 = str 'success'
+f2 = bytes(7) 73756363657373
+f3 = str '1/7027512957'
+f3 = msg {
+  f6 = wt1 2f37303237353132
+  f7 = wt1 3537
+}
+f4 = msg {
+  f1 = msg {
+    f1 = varint 1791312417
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '13'
+      f2 = msg {
+        f6 = wt1 33
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '0'
+      f2 = bytes(1) 30
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791311372
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '11'
+      f2 = msg {
+        f6 = wt1 31
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791310708
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791309925
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791309284
+  }
+  f1 = msg {
+    f1 = varint 1791309229
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '11'
+      f2 = msg {
+        f6 = wt1 31
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791308735
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791308214
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791307637
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791306943
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791306239
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791305677
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791305246
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791304552
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791303878
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791303283
+  }
+  f1 = msg {
+    f1 = varint 1791282831
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791282307
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791281821
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791281358
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791280909
+  }
+  f1 = msg {
+    f1 = varint 1791280860
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791280062
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791279593
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791279153
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791278593
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '26'
+      f2 = msg {
+        f6 = str ''
+        f6 = bytes(0) 
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791277548
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791276901
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791276456
+  }
+  f1 = msg {
+    f1 = varint 1791224902
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '18'
+      f2 = msg {
+        f6 = wt1 38
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791224421
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791223943
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '0'
+      f2 = bytes(1) 30
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791223546
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791223098
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791222630
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791222113
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '14'
+      f2 = msg {
+        f6 = wt1 34
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791221695
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '10'
+      f2 = msg {
+        f6 = wt1 30
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791221280
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '14'
+      f2 = msg {
+        f6 = wt1 34
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791220724
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '12'
+      f2 = msg {
+        f6 = wt1 32
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791220259
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791219817
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791219270
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791218694
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791218275
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791217689
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791217251
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '18'
+      f2 = msg {
+        f6 = wt1 38
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791216700
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '14'
+      f2 = msg {
+        f6 = wt1 34
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791215962
+  }
+  f1 = msg {
+    f1 = varint 1791215862
+  }
+  f1 = msg {
+    f1 = varint 1791215468
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791214611
+    f2 = varint 3
+  }
+  f1 = msg {
+    f1 = varint 1791214488
+  }
+  f1 = msg {
+    f1 = varint 1791214402
+  }
+  f1 = msg {
+    f1 = varint 1791214153
+  }
+  f1 = msg {
+    f1 = varint 1791214022
+  }
+  f1 = msg {
+    f1 = varint 1791213617
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '11'
+      f2 = msg {
+        f6 = wt1 31
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791213013
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791212367
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791211730
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791211086
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '11'
+      f2 = msg {
+        f6 = wt1 31
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791210405
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '14'
+      f2 = msg {
+        f6 = wt1 34
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '11'
+      f2 = msg {
+        f6 = wt1 31
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791209821
+  }
+  f1 = msg {
+    f1 = varint 1791209658
+  }
+  f1 = msg {
+    f1 = varint 1791209439
+  }
+  f1 = msg {
+    f1 = varint 1791209313
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791208596
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '8'
+      f2 = bytes(1) 38
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791208066
+    f2 = varint 2
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '4'
+      f2 = bytes(1) 34
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '11'
+      f2 = msg {
+        f6 = wt1 31
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791191865
+  }
+  f1 = msg {
+    f1 = varint 1791191809
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791191221
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791190519
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '6'
+      f2 = bytes(1) 36
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791189910
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '3'
+      f2 = bytes(1) 33
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791189255
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '1'
+      f2 = bytes(1) 31
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '0'
+      f2 = bytes(1) 30
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791188459
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '5'
+      f2 = bytes(1) 35
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '9'
+      f2 = bytes(1) 39
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+  f1 = msg {
+    f1 = varint 1791125464
+  }
+  f1 = msg {
+    f1 = varint 1790843248
+    f2 = varint 1
+    f3 = msg {
+      f1 = str '击杀'
+      f1 = bytes(6) e587bbe69d80
+      f2 = str '7'
+      f2 = bytes(1) 37
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '阵亡'
+      f1 = bytes(6) e998b5e4baa1
+      f2 = str '2'
+      f2 = bytes(1) 32
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+    f3 = msg {
+      f1 = str '助攻'
+      f1 = bytes(6) e58aa9e694bb
+      f2 = str '14'
+      f2 = msg {
+        f6 = wt1 34
+      }
+      f3 = str '3'
+      f3 = bytes(1) 33
+    }
+  }
+}

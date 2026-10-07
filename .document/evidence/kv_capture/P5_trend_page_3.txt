@@ -1,0 +1,16 @@
+### P5_trend_page_3
+path=levels/collection/user_play_trend_info_page
+http=200 bytes=27
+req_hex=0a057a682d636e1a0e506c617941637469766974792f312003
+note=翻页 f4=3
+
+f2 = str 'success'
+f2 = bytes(7) 73756363657373
+f3 = str 'PlayActivity/1'
+f3 = msg {
+  f10 = varint 108
+  f12 = wt1 7941637469766974
+  f15 = wt1 2f31
+}
+f6 = str ''
+f6 = bytes(0) 

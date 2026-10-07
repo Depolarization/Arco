@@ -1,0 +1,14 @@
+### creator/home_info f1=312162743 (愚龙众第四席)
+req_hex=08b7f3ec940112057a682d636e
+http=200 bytes=43
+
+f2 = str 'success'
+f2 = bytes(7) 73756363657373
+f4 = msg {
+  f1 = varint 312162743
+  f3 = str '愚龙众第四席'
+  f3 = bytes(18) e6849ae9be99e4bc97e7acace59b9be5b8ad
+  f4 = msg {
+    f1 = varint 900002
+  }
+}

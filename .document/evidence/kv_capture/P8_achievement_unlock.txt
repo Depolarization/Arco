@@ -1,0 +1,58 @@
+### P8_achievement_unlock
+path=levels/achievement/level_achievement_unlock_info
+http=200 bytes=113
+req_hex=08fdacfd961a12057a682d636e22164c6576656c44657461696c5f37303237353132393537
+note=成就解锁分布
+
+f2 = 'success'
+f3 = 'LevelDetail_7027512957'
+f4 {
+  f1 {
+    f2 = 1
+    f3 = 11
+  }
+  f1 {
+    f2 = 2
+    f3 = 1280
+  }
+  f1 {
+    f2 = 3
+    f3 = 124
+  }
+  f1 {
+    f2 = 4
+    f3 = 138
+  }
+  f1 {
+    f2 = 5
+    f3 = 1482
+  }
+  f1 {
+    f2 = 6
+    f3 = 839
+  }
+  f1 {
+    f2 = 7
+    f3 = 111
+  }
+  f1 {
+    f2 = 8
+    f3 = 91
+  }
+  f1 {
+    f2 = 9
+    f3 = 640
+  }
+  f1 {
+    f2 = 10
+    f3 = 1033
+  }
+  f1 {
+    f2 = 11
+    f3 = 28
+  }
+  f1 {
+    f2 = 12
+    f3 = 8
+  }
+}

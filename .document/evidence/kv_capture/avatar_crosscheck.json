@@ -1,0 +1,114 @@
+[
+ {
+  "uid": 221445043,
+  "big": "GT-男",
+  "home": 900001,
+  "has_img": false,
+  "nick": "欧",
+  "big_has_img": null
+ },
+ {
+  "uid": 118234121,
+  "big": "GT-女",
+  "home": 900002,
+  "has_img": false,
+  "nick": "青柠檬",
+  "big_has_img": null
+ },
+ {
+  "uid": "200384593",
+  "big": "900001",
+  "home": 900001,
+  "has_img": true,
+  "nick": "牛一个超一个",
+  "big_has_img": true
+ },
+ {
+  "uid": "243201422",
+  "big": "900001",
+  "home": 900001,
+  "has_img": true,
+  "nick": "绯村煎心",
+  "big_has_img": true
+ },
+ {
+  "uid": "139569654",
+  "big": "900001",
+  "home": 900001,
+  "has_img": true,
+  "nick": "溯星这寰宇",
+  "big_has_img": true
+ },
+ {
+  "uid": "222513305",
+  "big": "900001",
+  "home": 900001,
+  "has_img": true,
+  "nick": "ღSakura",
+  "big_has_img": true
+ },
+ {
+  "uid": "146323002",
+  "big": "900002",
+  "home": 900002,
+  "has_img": true,
+  "nick": "蓝蔷薇",
+  "big_has_img": true
+ },
+ {
+  "uid": "240247728",
+  "big": "900002",
+  "home": 900002,
+  "has_img": true,
+  "nick": "终极咸鱼126",
+  "big_has_img": true
+ },
+ {
+  "uid": "179171343",
+  "big": "900002",
+  "home": 900002,
+  "has_img": true,
+  "nick": "齐格飞",
+  "big_has_img": true
+ },
+ {
+  "uid": "340520495",
+  "big": "900002",
+  "home": 900002,
+  "has_img": true,
+  "nick": "nori",
+  "big_has_img": true
+ },
+ {
+  "uid": "344751954",
+  "big": "900003",
+  "home": 900003,
+  "has_img": false,
+  "nick": "杜蘅",
+  "big_has_img": false
+ },
+ {
+  "uid": "191034739",
+  "big": "900003",
+  "home": 900003,
+  "has_img": true,
+  "nick": "KID",
+  "big_has_img": true
+ },
+ {
+  "uid": "341589286",
+  "big": "900003",
+  "home": 900003,
+  "has_img": true,
+  "nick": "破书包",
+  "big_has_img": true
+ },
+ {
+  "uid": "236387948",
+  "big": "900003",
+  "home": 900003,
+  "has_img": true,
+  "nick": "乄",
+  "big_has_img": true
+ }
+]

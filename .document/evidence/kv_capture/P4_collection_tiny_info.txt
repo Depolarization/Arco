@@ -1,0 +1,151 @@
+### P4_collection_tiny_info
+path=levels/collection/tiny_info
+http=200 bytes=536
+req_hex=0a057a682d636e1a14496e69742f313739313336313531363438395f36
+note=id + 收藏时刻
+
+f2 = str 'success'
+f2 = bytes(7) 73756363657373
+f3 = str 'Init/1791361516489_6'
+f3 = bytes(20) 496e69742f313739313336313531363438395f36
+f4 = msg {
+  f1 = msg {
+    f1 = varint 37264523788
+    f2 = varint 1784297676
+  }
+  f1 = msg {
+    f1 = varint 62850320126
+    f2 = varint 1784178740
+  }
+  f1 = msg {
+    f1 = varint 41615708198
+    f2 = varint 1790677614
+  }
+  f1 = msg {
+    f1 = varint 41557970798
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 37194776626
+    f2 = varint 1782229114
+  }
+  f1 = msg {
+    f1 = varint 45913690261
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 32972684267
+    f2 = varint 1787321495
+  }
+  f1 = msg {
+    f1 = varint 71473401232
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 28733827902
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 93156888884
+    f2 = varint 1790677867
+  }
+  f1 = msg {
+    f1 = varint 28571202345
+    f2 = varint 1782985244
+  }
+  f1 = msg {
+    f1 = varint 28620740563
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 7257388309
+    f2 = varint 1771821239
+  }
+  f1 = msg {
+    f1 = varint 24256184985
+    f2 = varint 1791167919
+  }
+  f1 = msg {
+    f1 = varint 101505055981
+    f2 = varint 1782229532
+  }
+  f1 = msg {
+    f1 = varint 28604842034
+    f2 = varint 1779718345
+  }
+  f1 = msg {
+    f1 = varint 41456104233
+    f2 = varint 1781140194
+  }
+  f1 = msg {
+    f1 = varint 71567349391
+    f2 = varint 1790678823
+  }
+  f1 = msg {
+    f1 = varint 62990441701
+    f2 = varint 1783233876
+  }
+  f1 = msg {
+    f1 = varint 28498621183
+    f2 = varint 1788359670
+  }
+  f1 = msg {
+    f1 = varint 32958442680
+    f2 = varint 1780217091
+  }
+  f1 = msg {
+    f1 = varint 33018247041
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 28651890113
+    f2 = varint 1790447406
+  }
+  f1 = msg {
+    f1 = varint 37323846043
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 114631547734
+    f2 = varint 1791037352
+  }
+  f1 = msg {
+    f1 = varint 24325773267
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 24356922817
+    f2 = varint 1790418220
+  }
+  f1 = msg {
+    f1 = varint 28604372648
+    f2 = varint 1777475326
+  }
+  f1 = msg {
+    f1 = varint 45912368507
+    f2 = varint 1790677843
+  }
+  f1 = msg {
+    f1 = varint 114389957869
+    f2 = varint 1782835020
+  }
+  f1 = msg {
+    f1 = varint 28674589196
+    f2 = varint 1787241834
+  }
+  f1 = msg {
+    f1 = varint 24309874738
+    f2 = varint 1779597949
+  }
+  f1 = msg {
+    f1 = varint 45694132064
+    f2 = varint 1770737985
+  }
+  f2 = varint 1
+  f3 = msg {
+    f1 = varint 24356922817
+    f2 = str '琵琶曲'
+    f2 = bytes(9) e790b5e790b6e69bb2
+    f3 = varint 2
+  }
+}
