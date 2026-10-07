@@ -26,11 +26,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -135,6 +137,20 @@ private fun HomeContent(vm: HomeViewModel) {
     var customPickerOpen by remember { mutableStateOf(false) }
     val expandedKey = rememberSaveable { mutableStateOf<String?>(null) }
 
+    // W-03：距上次成功同步 ≥21 天 ⇒ 顶部提醒（防止超过 30 天留存窗口漏采）
+    val lastSuccessAtMs: Long? = when (val s = syncState) {
+        is SyncUiState.Idle -> s.lastSuccessAtMs
+        is SyncUiState.Success -> s.finishedAtMs
+        is SyncUiState.Failed -> s.lastSuccessAtMs
+        is SyncUiState.Running -> null
+    }
+    var dismissedStamp by rememberSaveable { mutableStateOf<Long?>(null) }
+    val staleDays: Int? = lastSuccessAtMs?.let {
+        ((System.currentTimeMillis() - it) / MILLIS_PER_DAY).toInt()
+    }
+    val showStale = lastSuccessAtMs != null && (staleDays ?: 0) >= 21 &&
+        dismissedStamp != lastSuccessAtMs
+
     // 窗口记录数变化时按天切片（visibleCount 上限=窗口记录数，§8.3 分页）
     val slices = remember(state.dayGroups, state.visibleCount) {
         state.dayGroups.sliceVisible(state.visibleCount)
@@ -153,6 +169,16 @@ private fun HomeContent(vm: HomeViewModel) {
         ) {
             item(key = "window_bar") {
                 WindowBar(state.selection, state.window, state.seasons, onClick = { sheetOpen = true })
+            }
+
+            if (showStale) {
+                item(key = "stale_sync") {
+                    StaleSyncCard(
+                        days = staleDays ?: 0,
+                        onSyncNow = { syncActions.syncNow() },
+                        onDismiss = { dismissedStamp = lastSuccessAtMs },
+                    )
+                }
             }
 
             val summary = state.summary
@@ -475,6 +501,35 @@ private fun ThinSyncProgress() {
 
 // ── 分区 A · 总览 ────────────────────────────────────────────────
 @Composable
+private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Unit) {
+    Card(shape = RoundedCornerShape(12.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.home_stale_sync_body, days),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.action_cancel),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onSyncNow) {
+                    Text(stringResource(R.string.home_stale_sync_action))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun OverviewSection(summary: MatchStatsSummary) {
     SectionCard(R.string.home_section_overview) {
         Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
@@ -534,6 +589,11 @@ private fun OverviewSection(summary: MatchStatsSummary) {
         )
         Text(
             stringResource(R.string.home_footnote_four_states),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(R.string.home_footnote_kda_formula),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

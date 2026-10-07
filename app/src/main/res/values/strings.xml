@@ -125,6 +125,11 @@
     <string name="about_feedback_subtitle">前往 B 站主页（将在浏览器中打开）</string>
     <string name="about_no_browser">未找到可打开链接的浏览器</string>
 
+    <!-- ── M6 · 空/错态补全：W-03 久未同步提醒（≥21天）+ W-12 KDA 口径脚注 ── -->
+    <string name="home_stale_sync_body">已有 %1$d 天未同步。官方仅保留最近约 30 天的逐局战绩，超过后无法找回。</string>
+    <string name="home_stale_sync_action">现在同步</string>
+    <string name="home_footnote_kda_formula">KDA =（击杀 + 助攻）/ 死亡（死亡为 0 时按 1 计）</string>
+
     <string name="home_section_overview">总览</string>
     <string name="home_section_trend">趋势</string>
     <string name="home_section_rhythm">节奏</string>
