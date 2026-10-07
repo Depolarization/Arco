@@ -62,12 +62,6 @@ object SeasonHtmlParser {
         val play: Segment?,
         val show: Segment?,
     ) {
-        fun segment(kind: Kind): Segment? = when (kind) {
-            Kind.PREP -> prep
-            Kind.PLAY -> play
-            Kind.SHOW -> show
-        }
-
         /** 三段全缺 ⇒ 公告结构不认识，交给上层按失败处理。 */
         val isEmpty: Boolean get() = prep == null && play == null && show == null
     }
