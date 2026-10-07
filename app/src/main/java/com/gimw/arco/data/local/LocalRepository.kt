@@ -75,4 +75,9 @@ class LocalRepository(context: Context) {
         database.syncLogDao().insert(log)
         database.syncLogDao().trim(500)
     }
+
+    suspend fun markMatchesCloudSynced(gameUid: String, levelId: String, playAts: List<Long>) =
+        withContext(Dispatchers.IO) {
+            database.matchDao().markCloudSynced(gameUid, levelId, playAts)
+        }
 }

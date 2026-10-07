@@ -26,4 +26,7 @@ interface MatchDao {
     // 「全部」预设的下界 + 两种空态的判据（MIN 为 null ⇒ 该 uid+关卡本地 0 条）
     @Query("SELECT MIN(playAt) FROM matches WHERE gameUid=:gameUid AND levelId=:levelId")
     fun observeEarliest(gameUid: String, levelId: String): Flow<Long?>
+
+    @Query("UPDATE matches SET cloudSynced=1 WHERE gameUid=:g AND levelId=:l AND playAt IN (:playAts)")
+    suspend fun markCloudSynced(g: String, l: String, playAts: List<Long>)
 }

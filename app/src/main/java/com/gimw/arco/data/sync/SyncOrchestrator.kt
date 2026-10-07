@@ -6,7 +6,12 @@ import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
+import com.gimw.arco.data.cloud.BuildConfigSaltProvider
+import com.gimw.arco.data.cloud.CloudBaseGateway
+import com.gimw.arco.data.cloud.CloudBaseHttpImpl
+import com.gimw.arco.data.cloud.CloudDataMapper
 import com.gimw.arco.data.cloud.CloudGateway
+import com.gimw.arco.data.cloud.CloudSnapshot
 import com.gimw.arco.data.cloud.NoopCloudGateway
 import com.gimw.arco.data.gateway.GatewayClient
 import com.gimw.arco.data.gateway.OwnRecordsClient
@@ -50,22 +55,31 @@ class SyncOrchestrator private constructor(
                 credentialProvider = { auth.ugcCallCredential() },
                 deviceIdProvider = { deviceId.deviceId() },
             )
-            return SyncOrchestrator(auth, records, LocalRepository(app), NoopCloudGateway())
+            val salt = BuildConfigSaltProvider()
+            val cloud: CloudGateway =
+                if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
+            return SyncOrchestrator(auth, records, LocalRepository(app), cloud)
         }
     }
 
     private val runMutex = Mutex()
 
-    suspend fun sync(force: Boolean): SyncOutcome {
+    suspend fun sync(
+        force: Boolean,
+        onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
+    ): SyncOutcome {
         if (!runMutex.tryLock()) return SyncOutcome.Throttled
         try {
-            return syncInternal(force)
+            return syncInternal(force, onCloudRestore)
         } finally {
             runMutex.unlock()
         }
     }
 
-    private suspend fun syncInternal(force: Boolean): SyncOutcome {
+    private suspend fun syncInternal(
+        force: Boolean,
+        onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
+    ): SyncOutcome {
         val levelId = ArcoConstants.LEVEL_ID
         val mapping = LEVEL_FIELD_MAPPINGS[levelId]
             ?: return SyncOutcome.DataFormatFailure("No mapping for level $levelId")
@@ -89,7 +103,7 @@ class SyncOrchestrator private constructor(
         var l2RetryUsed = false
         while (l1Attempt <= 2) {
             try {
-                return runOnce(gameUid, levelId, mapping, startedMs, nowSec)
+                return runOnce(gameUid, levelId, mapping, startedMs, nowSec, onCloudRestore)
             } catch (e: GatewayClient.GatewayException) {
                 val msg = e.message ?: ""
                 // 🔴 必须匹配完整信号名：前缀匹配会误伤含 UGC_ERROR_ 的用户自撰关卡名（GIMW 实测坑）。
@@ -146,6 +160,7 @@ class SyncOrchestrator private constructor(
         mapping: LevelFieldMapping,
         startedMs: Long,
         nowSec: Long,
+        onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
     ): SyncOutcome {
         val token = auth.ensureFreshToken()
         if (token == null) {
@@ -246,6 +261,8 @@ class SyncOrchestrator private constructor(
             Log.w(TAG, "Season capture threw", e)
         }
 
+        restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
+
         val cloudResult = cloud.uploadNew(newEntities, levelStat, profile)
         if (!cloudResult.ok) {
             Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
@@ -283,6 +300,67 @@ class SyncOrchestrator private constructor(
         )
 
         return SyncOutcome.Success(fetched, inserted, oldestAgeDays, startedMs)
+    }
+
+    private suspend fun restoreFromCloud(
+        gameUid: String,
+        levelId: String,
+        nowMs: Long,
+        onProgress: ((restored: Int, total: Int) -> Unit)?,
+    ): CloudRestoreOutcome {
+        return try {
+            val snap = cloud.downloadCloudData(gameUid)
+            if (snap.message == CloudBaseGateway.MESSAGE_DISABLED) {
+                return CloudRestoreOutcome.Skipped()
+            }
+            if (!snap.ok) {
+                return CloudRestoreOutcome.Failed(snap.message ?: "download_failed")
+            }
+
+            val typedMatches = CloudDataMapper.matches(snap, gameUid, nowMs)
+            val typedLevelStats = CloudDataMapper.levelStats(snap, gameUid, nowMs)
+            val typedSeasons = CloudDataMapper.seasons(snap, nowMs)
+
+            var restoredMatches = 0
+            val totalMatches = snap.matches.size
+            for (batch in typedMatches.chunked(100)) {
+                val rowIds = local.appendMatches(batch)
+                restoredMatches += rowIds.count { it >= 0L }
+                onProgress?.invoke(restoredMatches, totalMatches)
+            }
+
+            val allPlayAts = typedMatches.map { it.playAt }
+            for (chunk in allPlayAts.chunked(500)) {
+                local.markMatchesCloudSynced(gameUid, levelId, chunk)
+            }
+
+            var restoredLevelStats = 0
+            for (stat in typedLevelStats) {
+                local.upsertLevelStat(stat)
+                restoredLevelStats++
+            }
+
+            for (season in typedSeasons) {
+                local.upsertSeason(season)
+            }
+
+            CloudRestoreOutcome.Merged(restoredMatches, restoredLevelStats, typedSeasons.size)
+        } catch (e: Exception) {
+            Log.w(TAG, "Cloud restore failed", e)
+            CloudRestoreOutcome.Failed(e.message ?: "unknown")
+        }
+    }
+
+    suspend fun restoreFromCloudManually(
+        onProgress: ((restored: Int, total: Int) -> Unit)? = null,
+    ): CloudRestoreOutcome {
+        val accountKey = auth.activeAccountKey()
+            ?: return CloudRestoreOutcome.Failed("relogin_required")
+        val cred = auth.loadCredential(accountKey)
+        val gameUid = cred?.gameUid
+            ?: return CloudRestoreOutcome.Failed("relogin_required")
+        val levelId = ArcoConstants.LEVEL_ID
+        return restoreFromCloud(gameUid, levelId, System.currentTimeMillis(), onProgress)
     }
 
     private suspend fun handleFailure(
