@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MyLocation
@@ -36,8 +36,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,7 +50,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,11 +75,11 @@ import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.window.WindowPreset
 import com.gimw.arco.data.window.WindowSelection
 import com.gimw.arco.data.window.isSeasonPreset
-import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.MatchStatsSummary
 import com.gimw.arco.domain.stats.MatchOutcome
 import com.gimw.arco.domain.stats.outcome
+import com.gimw.arco.domain.time.gameDay
 import com.gimw.arco.ui.components.ActivityHoursChart
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
@@ -105,11 +102,7 @@ import java.util.Locale
 private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
 private val dayLabelFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.US)
 
-// M3 DatePicker 的选中毫秒 = 所选日 **UTC** 00:00（官方 KDoc）⇒ 一律按 epochDay 换算，禁止按本机时区解释。
 private const val MILLIS_PER_DAY = 86_400_000L
-
-private fun LocalDate.toUtcDayMillis(): Long = toEpochDay() * MILLIS_PER_DAY
-private fun utcDayMillisToDate(millis: Long): LocalDate = LocalDate.ofEpochDay(millis / MILLIS_PER_DAY)
 
 @Composable
 fun HomeScreen() {
@@ -134,7 +127,6 @@ private fun HomeContent(vm: HomeViewModel) {
     val syncState = LocalSyncState.current
     val syncActions = LocalSyncActions.current
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
-    var customPickerOpen by remember { mutableStateOf(false) }
     val expandedKey = rememberSaveable { mutableStateOf<String?>(null) }
 
     // W-03：距上次成功同步 ≥21 天 ⇒ 顶部提醒（防止超过 30 天留存窗口漏采）
@@ -266,21 +258,10 @@ private fun HomeContent(vm: HomeViewModel) {
         WindowSheet(
             current = state.selection,
             seasons = state.seasons,
+            boundaryHour = state.window.boundaryHour,
             onDismiss = { sheetOpen = false },
             onPick = { selection ->
                 vm.setSelection(selection)
-                sheetOpen = false
-            },
-            onRequestCustom = { customPickerOpen = true },
-        )
-    }
-    if (customPickerOpen) {
-        CustomRangeDialog(
-            current = state.selection,
-            onDismiss = { customPickerOpen = false },
-            onConfirm = { from, to ->
-                vm.setSelection(WindowSelection(WindowPreset.CUSTOM, from, to))
-                customPickerOpen = false
                 sheetOpen = false
             },
         )
@@ -339,22 +320,13 @@ private fun WindowBar(
 @StringRes
 private fun presetLabelRes(preset: WindowPreset): Int = when (preset) {
     WindowPreset.TODAY -> R.string.home_preset_today
+    WindowPreset.YESTERDAY -> R.string.home_preset_yesterday
     WindowPreset.LAST_7 -> R.string.home_preset_last7
     WindowPreset.LAST_30 -> R.string.home_preset_last30
     WindowPreset.ALL -> R.string.home_preset_all
-    WindowPreset.CUSTOM -> R.string.home_preset_custom
-    // 赛季预设的正式文案带赛季名（seasonOptionLabel）；这里只是赛季行已不在库里的兜底
-    WindowPreset.SEASON_WHOLE, WindowPreset.SEASON_PLAY -> R.string.home_preset_season
+    // 赛季行的正式文案就是赛季名本身（T9 §2.2）；这里只是所选赛季已不在库里的兜底
+    WindowPreset.SEASON -> R.string.home_preset_season
 }
-
-/** §7.2：赛季选项写作「<赛季名>·全程」/「<赛季名>·游玩期」。 */
-@StringRes
-private fun seasonOptionLabelRes(preset: WindowPreset): Int =
-    if (preset == WindowPreset.SEASON_PLAY) R.string.home_season_option_play else R.string.home_season_option_whole
-
-@Composable
-private fun seasonOptionLabel(preset: WindowPreset, seasonName: String): String =
-    stringResource(seasonOptionLabelRes(preset), seasonName)
 
 @Composable
 private fun selectionLabel(selection: WindowSelection, seasons: List<SeasonEntity>): String =
@@ -362,16 +334,16 @@ private fun selectionLabel(selection: WindowSelection, seasons: List<SeasonEntit
         stringResource(presetLabelRes(selection.preset))
     } else {
         val name = selection.seasonKey?.let { key -> seasons.firstOrNull { it.seasonKey == key }?.name }
-        if (name != null) seasonOptionLabel(selection.preset, name) else stringResource(presetLabelRes(selection.preset))
+        if (name != null) name else stringResource(presetLabelRes(selection.preset))
     }
 
-/** 固定预设（§7.2 除赛季外的部分），赛季区单独渲染。 */
+/** 固定预设（T9 §2.1 自上而下：今天 / 昨天 / 近 7 / 近 30 / 全部），赛季区单独渲染。 */
 private val fixedPresets = listOf(
     WindowPreset.TODAY,
+    WindowPreset.YESTERDAY,
     WindowPreset.LAST_7,
     WindowPreset.LAST_30,
     WindowPreset.ALL,
-    WindowPreset.CUSTOM,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -379,9 +351,9 @@ private val fixedPresets = listOf(
 private fun WindowSheet(
     current: WindowSelection,
     seasons: List<SeasonEntity>,
+    boundaryHour: Int,
     onDismiss: () -> Unit,
     onPick: (WindowSelection) -> Unit,
-    onRequestCustom: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(Modifier.padding(bottom = ArcoSpacing.xl)) {
@@ -394,12 +366,7 @@ private fun WindowSheet(
                 SheetRow(
                     label = stringResource(presetLabelRes(preset)),
                     selected = current.preset == preset,
-                    onClick = {
-                        when (preset) {
-                            WindowPreset.CUSTOM -> onRequestCustom()
-                            else -> onPick(WindowSelection(preset))
-                        }
-                    },
+                    onClick = { onPick(WindowSelection(preset)) },
                 )
             }
 
@@ -411,14 +378,25 @@ private fun WindowSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.sm),
                 )
+                // T9 §2.2：每赛季只一行（全程/游玩期两口径已合并），副文本 = 全程区间按游戏天取端点
                 seasons.forEach { season ->
-                    listOf(WindowPreset.SEASON_WHOLE, WindowPreset.SEASON_PLAY).forEach { preset ->
-                        SheetRow(
-                            label = seasonOptionLabel(preset, season.name),
-                            selected = current.preset == preset && current.seasonKey == season.seasonKey,
-                            onClick = { onPick(WindowSelection(preset, seasonKey = season.seasonKey)) },
+                    val start = season.wholeStart
+                    val end = season.wholeEnd
+                    val subtitle = if (start != null && end != null) {
+                        stringResource(
+                            R.string.home_window_range,
+                            gameDay(start, boundaryHour).format(rangeDateFormatter),
+                            gameDay(end, boundaryHour).format(rangeDateFormatter),
                         )
+                    } else {
+                        null
                     }
+                    SheetRow(
+                        label = season.name,
+                        subtitle = subtitle,
+                        selected = current.preset == WindowPreset.SEASON && current.seasonKey == season.seasonKey,
+                        onClick = { onPick(WindowSelection(WindowPreset.SEASON, seasonKey = season.seasonKey)) },
+                    )
                 }
             }
         }
@@ -426,7 +404,7 @@ private fun WindowSheet(
 }
 
 @Composable
-private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SheetRow(label: String, subtitle: String? = null, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -434,58 +412,23 @@ private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         if (selected) {
-            Text(
-                stringResource(R.string.account_current),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+            Icon(
+                Icons.Outlined.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CustomRangeDialog(
-    current: WindowSelection,
-    onDismiss: () -> Unit,
-    onConfirm: (LocalDate, LocalDate) -> Unit,
-) {
-    val from = current.customFrom
-    val pickerState = rememberDateRangePickerState(
-        initialSelectedStartDateMillis = from?.toUtcDayMillis(),
-        initialSelectedEndDateMillis = if (from != null) current.customTo?.toUtcDayMillis() else null,
-    )
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val start = utcDayMillisToDate(pickerState.selectedStartDateMillis ?: return@TextButton)
-                    val end = pickerState.selectedEndDateMillis
-                        ?.let { utcDayMillisToDate(it) } ?: LocalDate.now(ArcoConstants.ZONE)
-                    onConfirm(start, maxOf(start, end))
-                },
-                enabled = pickerState.selectedStartDateMillis != null,
-            ) {
-                Text(stringResource(R.string.home_window_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        },
-    ) {
-        DateRangePicker(
-            state = pickerState,
-            title = { Text(stringResource(R.string.home_preset_custom)) },
-            showModeToggle = false,
-            modifier = Modifier.widthIn(min = 280.dp).padding(bottom = ArcoSpacing.md),
-        )
     }
 }
 

@@ -38,10 +38,10 @@
 
     <!-- ── T3c · 首页「游玩」（规格 §8.3 / §7.2 / §8.0.4）── -->
     <string name="home_preset_today">今天</string>
+    <string name="home_preset_yesterday">昨天</string>
     <string name="home_preset_last7">近 7 天</string>
     <string name="home_preset_last30">近 30 天</string>
     <string name="home_preset_all">全部</string>
-    <string name="home_preset_custom">自定义</string>
     <string name="home_preset_season">赛季</string>
     <string name="home_window_sheet_title">选择时间范围</string>
     <string name="home_window_range">%1$s - %2$s</string>
@@ -49,8 +49,6 @@
 
     <!-- ── T4b · 窗口条赛季预设（规格 §7.2 / §7.4 / D-07）── -->
     <string name="home_window_season_section">赛季</string>
-    <string name="home_season_option_whole">%1$s·全程</string>
-    <string name="home_season_option_play">%1$s·游玩期</string>
 
     <!-- ── T4b · 赛季管理二级页 + 我的页分区③（规格 §8.5.1 / §8.4 表③ / §8.1）── -->
     <string name="season_screen_title">赛季管理</string>

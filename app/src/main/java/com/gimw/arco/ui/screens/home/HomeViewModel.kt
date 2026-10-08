@@ -12,6 +12,8 @@ import androidx.lifecycle.viewModelScope
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.data.settings.DEFAULT_BOUNDARY_HOUR
+import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.window.DEFAULT_WINDOW_SELECTION
 import com.gimw.arco.data.window.SeasonShape
 import com.gimw.arco.data.window.WindowPreferences
@@ -21,6 +23,7 @@ import com.gimw.arco.data.window.resolveWindow
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.summarize
+import com.gimw.arco.domain.time.gameDay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,13 +45,17 @@ class HomeViewModel(
 ) : AndroidViewModel(app) {
 
     private val windowPrefs = WindowPreferences(app)
+    private val settings = SettingsPreferences(app)
     private val localRepo = LocalRepository(app)
 
     /** 分区 D 已显示条数：上限=窗口记录数（在 buildState 里夹紧，这里只累加）。 */
     private val requestedCount = MutableStateFlow(HOME_PAGE_SIZE)
 
-    /** 「今天」与当前小时都取自 clock（Asia/Shanghai），便于替换成固定时钟做测试。 */
-    private fun today(): LocalDate = LocalDate.now(clock)
+    /**
+     * 「今天」= 游戏天口径（T9 §7）：取自 clock（Asia/Shanghai）的 epoch 秒按分界回拨，便于替换成固定时钟做测试。
+     * 当前小时仍是绝对钟点（活跃时段图不受天分界影响）。
+     */
+    private fun today(boundaryHour: Int): LocalDate = gameDay(clock.instant().epochSecond, boundaryHour)
 
     private fun currentHour(): Int = LocalDateTime.now(clock).hour
 
@@ -67,12 +74,14 @@ class HomeViewModel(
         windowPrefs.explicitSelection,
         seasonFlow,
         earliestFlow,
-    ) { explicit, seasons, earliest ->
+        settings.dayBoundaryHour,
+    ) { explicit, seasons, earliest, boundary ->
         val shapes = seasons.map { it.toShape() }
-        val selection = effectiveSelection(explicit, shapes, today())
+        val today = today(boundary)
+        val selection = effectiveSelection(explicit, shapes, today, boundary)
         // 只把「这次选择真正指向的那个赛季」交给纯函数，其它赛季一概不参与窗口计算
         val picked = shapes.firstOrNull { it.seasonKey == selection.seasonKey }
-        WindowPlan(selection, resolveWindow(selection, today(), earliest, picked), seasons)
+        WindowPlan(selection, resolveWindow(selection, today, earliest, picked, boundary), seasons)
     }
 
     private fun buildState(
@@ -88,7 +97,7 @@ class HomeViewModel(
             ready = true,
             summary = summarize(matches, plan.window),
             records = records,
-            buckets = buildTrendBuckets(matches, plan.window, today()),
+            buckets = buildTrendBuckets(matches, plan.window, today(plan.window.boundaryHour)),
             visibleCount = minOf(requested, records.size),
             hasAnyLocalRecord = earliest != null,
             currentHour = currentHour(),
@@ -114,7 +123,12 @@ class HomeViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = HomeUiState(
                 selection = DEFAULT_WINDOW_SELECTION,
-                window = resolveWindow(DEFAULT_WINDOW_SELECTION, today(), null),
+                window = resolveWindow(
+                    DEFAULT_WINDOW_SELECTION,
+                    gameDay(clock.instant().epochSecond, DEFAULT_BOUNDARY_HOUR),
+                    null,
+                    boundaryHour = DEFAULT_BOUNDARY_HOUR,
+                ),
                 ready = false,
                 summary = null,
                 records = emptyList(),
