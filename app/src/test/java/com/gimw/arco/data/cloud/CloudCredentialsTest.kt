@@ -1,6 +1,7 @@
 package com.gimw.arco.data.cloud
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -57,10 +58,21 @@ class CloudCredentialsTest {
     }
 
     @Test
-    fun cloudPassword_length32_andA2Z27Only() {
+    fun cloudPassword_length32_prefixA1_thenBase32() {
         val pw = cloudPassword(salt, "261958214")
         assertEquals(32, pw.length)
-        assertTrue(pw.all { it in 'A'..'Z' || it in '2'..'7' })
+        assertTrue(pw.startsWith("Aa1"))
+        assertTrue(pw.drop(3).all { it in 'A'..'Z' || it in '2'..'7' })
+    }
+
+    @Test
+    fun cloudPassword_meetsCloudBasePolicy_threeOfFourCategories() {
+        // 🔴 现场实证的控制台策略：小写/大写/数字/特殊符至少含三类、不得以特殊符开头
+        val pw = cloudPassword(salt, "261958214")
+        assertTrue(pw.any { it in 'a'..'z' })
+        assertTrue(pw.any { it in 'A'..'Z' })
+        assertTrue(pw.any { it in '0'..'9' })
+        assertFalse(pw.first() in "()!@#\$%^&*|?><_-")
     }
 
     @Test

@@ -18,7 +18,13 @@ import javax.crypto.spec.SecretKeySpec
 fun cloudUsername(gameUid: String): String = "u$gameUid"
 
 /**
- * 云密码 = `base32(HmacSHA256(salt, gameUid)).take(32)`（RFC 4648 字母表、无 padding、大写）。
+ * 云密码 = `"Aa1" + base32(HmacSHA256(salt, gameUid)).take(29)`（总长 32）。
+ *
+ * 🔴 现场实证（2026-10-08，§12.5.3）：CloudBase 控制台新建用户的密码策略要求
+ * 「小写 / 大写 / 数字 / 特殊符」四类至少含三类、8–32 位、不得以特殊符开头。
+ * 原规格公式 `base32(HMAC).take(32)` 只含大写+数字两类，无法创建用户
+ * （用户已裁决加固定前缀）。前缀 `Aa1` 补齐小写+数字两类，其余 29 位仍取自
+ * Base32 HMAC，确定性、跨设备可复现的性质完全不变。
  *
  * @param salt 来自 [SaltProvider]；空白时直接拒绝——空盐会让派生密码退化成「只由 gameUid 决定」，
  *   而且 JDK 的 [SecretKeySpec] 本身就拒绝空 key material。宁可在源头抛，也不产出一个看着正常的弱密码。
@@ -29,10 +35,12 @@ fun cloudPassword(salt: String, gameUid: String): String {
     val mac = Mac.getInstance("HmacSHA256")
     mac.init(SecretKeySpec(salt.toByteArray(Charsets.UTF_8), "HmacSHA256"))
     val raw = mac.doFinal(gameUid.toByteArray(Charsets.UTF_8))
-    return base32Encode(raw).take(PASSWORD_LENGTH)
+    return PASSWORD_PREFIX + base32Encode(raw).take(SECRET_LENGTH)
 }
 
-private const val PASSWORD_LENGTH = 32
+// 🔴 前缀不是装饰：CloudBase 密码策略要求四类字符至少含三类（见上）。
+private const val PASSWORD_PREFIX = "Aa1"
+private const val SECRET_LENGTH = 29
 
 // ------------------------------------------------------------------ Base32（RFC 4648，自带实现）
 
