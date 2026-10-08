@@ -356,56 +356,6 @@ class AuthManager(
         }
     }
 
-    /**
-     * 三层凭据（`ugc_token` / `ltoken` / `cookie_token`）的**一次性派生探测**（R16 N4）。
-     *
-     * 为什么需要它：[currentState] 只看 `record.ugcTokenUsable()`（**本地 TTL**），
-     * 而 `ltoken` / `cookie_token` 是各页面**用到时才现场派生**的（[deriveLToken] /
-     * [creatorCenterCookie]），失败原先只落一行日志 ⇒ 「拿到了账号凭据，但有一条换不出来」
-     * 在门控层面**完全不可见**，用户被静默放进主界面，看到的是各页各自的错误
-     * （设计稿★：「半残状态比明确失败更糟 —— 用户会以为『这应用就是没数据』」）。
-     * 本方法把三层各自跑一遍（全部是**只读换取**，与页面用到的调用完全同源，不新造协议路径），
-     * 把结论交给门控。
-     *
-     * 🔴 红线：**只有官方明确拒绝**（[DerivationVerdict.Rejected]）才算派生失败。
-     * 网络抖动、超时、响应形态与假设不符、落盘失败一律 [DerivationVerdict.Transient]，
-     * `blocked` 不置位（见 `ui/login/AppGate.kt` 的「单次网络失败不得踢下线」）。
-     */
-    suspend fun runCredentialDerivation(): DerivationReport {
-        val record = currentRecord()
-        if (record == null) {
-            // 没有凭据可派生 ⇒ 这不是「换取失败」，是「还没登录」，由门控按 Login 处理。
-            return DerivationReport(
-                DerivationVerdict.Absent,
-                DerivationVerdict.Absent,
-                DerivationVerdict.Absent,
-            )
-        }
-        val ugc = when (val fresh = ensureFreshTokenDetailed()) {
-            is FreshToken.Ok -> DerivationVerdict.Derived
-            is FreshToken.Failed -> when {
-                fresh.reason == UgcCredentialFailure.NoCredential -> DerivationVerdict.Absent
-                // 换取成功但没落盘：已有独立的第三档文案（credential_persist_failed），
-                // 且「重试」也修不了 Keystore ⇒ 不升级为强制态。
-                fresh.reason == UgcCredentialFailure.PersistFailed -> DerivationVerdict.Transient
-                fresh.explicitRejection -> DerivationVerdict.Rejected
-                else -> DerivationVerdict.Transient
-            }
-        }
-        val stokenCookie = record.stokenCookie?.takeIf { it.isNotBlank() }
-        val ltoken = if (stokenCookie == null) {
-            // 历史凭据没存 5 字段 stoken cookie：无入参可派生，不是官方拒绝。
-            DerivationVerdict.Absent
-        } else {
-            deriveLToken(stokenCookie).verdict
-        }
-        val cookie = creatorCenterCookie(record).verdict
-        val report = DerivationReport(ugc, ltoken, cookie)
-        // 只记三档结论，零凭据值。
-        Log.i(TAG, "三层派生探测：${report.summary()} blocked=${report.blocked}")
-        return report
-    }
-
     /** 退出登录：清除活跃账户密文与 Keystore 密钥，同时清内存缓存。 */
     suspend fun logout(accountKey: String? = null) {
         credentialStore.clear(accountKey)
@@ -536,7 +486,7 @@ class AuthManager(
             lastError = stateForFailure(e.code, e.message)
             // 已登录，只是这次向官方换取被拒 / 网络失败 ⇒ 不是「没登录」，不得引导扫码。
             // NETWORK_FAILED 之外的分类码都是官方**明确**给出的结论（含 -100 这类凭据拒绝），
-            // 打成 explicitRejection=true 供 [runCredentialDerivation] 区分「换不出来」与「网络抖动」。
+            // 打成 explicitRejection=true 以区分「换不出来」与「网络抖动」。
             return FreshToken.Failed(
                 UgcCredentialFailure.RefreshFailed,
                 explicitRejection = e.code != AuthErrorCode.NETWORK_FAILED,
@@ -1349,28 +1299,6 @@ enum class DerivationVerdict {
  * [DerivationVerdict.Derived]；[value] 为空时 [verdict] 必为其余三档之一。
  */
 data class DerivedLayerValue(val value: String?, val verdict: DerivationVerdict)
-
-/**
- * [AuthManager.runCredentialDerivation] 的结果：三层各一条结论。
- *
- * 可安全进日志与 UI：三个字段都是**枚举名**，不含任何凭据内容。
- */
-data class DerivationReport(
-    val ugcToken: DerivationVerdict,
-    val ltoken: DerivationVerdict,
-    val cookieToken: DerivationVerdict,
-) {
-    /**
-     * 🔴 门控唯一判据：**有任一层被官方明确拒绝**。
-     * 网络抖动（[DerivationVerdict.Transient]）与「没有入参」（[DerivationVerdict.Absent]）
-     * 都不置位 —— 宁可保守，不要误踢。
-     */
-    val blocked: Boolean
-        get() = DerivationVerdict.Rejected in listOf(ugcToken, ltoken, cookieToken)
-
-    /** 分层结论摘要（仅枚举名，零凭据），供日志定位用。 */
-    fun summary(): String = "ugc_token=$ugcToken ltoken=$ltoken cookie_token=$cookieToken"
-}
 
 /**
  * 由 [AuthManager.ugcCallCredential] 在取凭据失败时抛出，携带 [UgcCredentialFailure]（R12A10 / M4）。
