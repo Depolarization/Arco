@@ -4,6 +4,8 @@
     <style name="Theme.Arco" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- 禁用系统强制深色对已知色板的二次改写 -->
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
+        <!-- 冷启窗底：深墨平色（与启动屏同色），避免 API<31 冷启白闪 -->
+        <item name="android:windowBackground">@color/ic_launcher_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>

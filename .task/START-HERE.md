@@ -97,7 +97,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 |---|---|---|---|---|---|
 | — | — | — | — | — | ✅ **当前无在跑子代理**（M0–M6 全部收工；T5d 三 commit `e49dc10`/`988ec66`/`8a29f85`，96 单测主代理亲验） |
 
-> ✅ M0–M6 全部完成、真机可用：M5 云端经用户裁决改 PostgreSQL/PostgREST（环境无文档库），上云/云端恢复 E2E 已验收，云端成败独立显示。仅剩非阻塞项见 §6（正式图标等）。
+> ✅ M0–M6 全部完成、真机可用：M5 云端经用户裁决改 PostgreSQL/PostgREST（环境无文档库），上云/云端恢复 E2E 已验收，云端成败独立显示。正式图标第一版已上线（满弓，见 §6）。
 
 > T4a 已完成并独立复算（37 单测全绿、epoch 逐字命中规格基准、S6 接线正确）。T4b 完成，主代理另修复空态 ready 缺陷（53389c1）。
 
@@ -127,7 +127,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | ✅ **云现场端到端验证** | 已闭合：SALT 用户级已配置；云端经用户裁决走 PostgreSQL/PostgREST（环境 `postgres-4npzlen8`，无文档库）；用户 `u261958214` 已建（CloudBase UID 2108002008697171969）；4 表+RLS 已建；上传/恢复真机验收 |
 | ✅ **云账号静默注册** | 不支持自动注册（501），由用户控制台手动建号；密码公式因平台策略调整为 `"Aa1"+base32(HMAC).take(29)`（用户裁决） |
 | `f2 = 3 → 未完成` | 🟡 排除法推定（不阻塞）；游戏内看一眼 `2026-10-05 23:36` 那局即可坐实 |
-| 应用正式图标 | 🟡 待用户给设计稿；M0 先用纯几何占位矢量图 |
+| 应用图标 v1 | ✅ 已上线（2026-10-08）：「满弓」深墨底+金弓臂+浅弓弦/箭+金箭头火花；5 档密度 PNG + adaptive 矢量 + monochrome（Themed icon）；splash 深底满弓（API31+）。生成器 [tools/gen_launcher_icon.py](file:///d:/AndroidStudioProjects/Arco/tools/gen_launcher_icon.py)（单源，同 GIGI 管线）。后续微调改脚本重跑即可 |
 | 真机 root / 调优 | 🟡 若需按 `android-adb-testbed-tuning` 调优（ACC 充电上限等）再动手，**未确认前不要改真机设置** |
 
-**M0–M6 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。仅余非阻塞的正式图标项。
+**M0–M6 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；无遗留阻塞项。

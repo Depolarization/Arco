@@ -15,6 +15,8 @@
           系统夜间 ⇒ 渲染 #FBD2FF ✗。故与色板/Compose/Typography 无关，是系统层干预。
         -->
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
+        <!-- 冷启窗底：深墨平色（与启动屏同色），避免 API<31 冷启白闪；内容加载后由 Compose 接管 -->
+        <item name="android:windowBackground">@color/ic_launcher_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>

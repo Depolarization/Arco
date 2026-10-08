@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动图标调色板（由 tools/gen_launcher_icon.py 生成；改色请改脚本重跑）。
+         ic_launcher_bg 为 splash/冷启窗平色。 -->
+    <color name="ic_launcher_bg_top">#FF171C24</color>
+    <color name="ic_launcher_bg_bottom">#FF10141B</color>
+    <color name="ic_launcher_bg">#FF141820</color>
+    <color name="ic_launcher_gold">#FFD4A643</color>
+    <color name="ic_launcher_line">#FFC8C2D4</color>
+</resources>

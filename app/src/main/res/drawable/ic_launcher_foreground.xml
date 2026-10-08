@@ -1,33 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 启动图标前景：纯几何「弓（弧线 + 弦直线）+ 三个小圆点」，单色，居中于 108dp 安全区。禁止文字/游戏素材。 -->
+<!-- 由 tools/gen_launcher_icon.py 自动生成，请勿手改 —— 改形状请改脚本后重跑。
+     自适应前景：满弓（金弓臂 + 浅弓弦/箭 + 金箭头火花）。
+     108dp 图层；弓臂为近 256° 金弧（满弓成环），弓弦/箭杆低强调浅色，
+     箭头为唯一金色实心元素火花。主体外缘约 39dp，居中于可见 67dp 区。-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- 弓背：向右外凸的弧线（三次贝塞尔），描边 -->
-    <path
-        android:strokeColor="#FFE6E0E9"
-        android:strokeWidth="5"
+<path
+        android:pathData="M70,37.91L69.22,37.29L68.4,36.7L67.56,36.15L66.7,35.64L65.81,35.18L64.9,34.75L63.97,34.37L63.03,34.04L62.07,33.75L61.09,33.51L60.11,33.31L59.12,33.16L58.12,33.06L57.12,33.01L56.11,33L55.11,33.05L54.11,33.14L53.12,33.27L52.13,33.46L51.16,33.69L50.19,33.97L49.25,34.29L48.31,34.66L47.4,35.07L46.51,35.53L45.63,36.03L44.79,36.57L43.97,37.15L43.18,37.77L42.42,38.42L41.69,39.11L41,39.83L40.34,40.59L39.72,41.38L39.13,42.19L38.59,43.04L38.09,43.9L37.63,44.79L37.21,45.71L36.83,46.64L36.5,47.58L36.22,48.55L35.98,49.52L35.79,50.51L35.65,51.5L35.55,52.5L35.51,53.5L35.51,54.5L35.55,55.5L35.65,56.5L35.79,57.49L35.98,58.48L36.22,59.45L36.5,60.42L36.83,61.36L37.21,62.29L37.63,63.21L38.09,64.1L38.59,64.96L39.13,65.81L39.72,66.62L40.34,67.41L41,68.17L41.69,68.89L42.42,69.58L43.18,70.23L43.97,70.85L44.79,71.43L45.63,71.97L46.51,72.47L47.4,72.93L48.31,73.34L49.25,73.71L50.19,74.03L51.16,74.31L52.13,74.54L53.12,74.73L54.11,74.86L55.11,74.95L56.11,75L57.12,74.99L58.12,74.94L59.12,74.84L60.11,74.69L61.09,74.49L62.07,74.25L63.03,73.96L63.97,73.63L64.9,73.25L65.81,72.82L66.7,72.36L67.56,71.85L68.4,71.3L69.22,70.71L70,70.09"
+        android:strokeColor="@color/ic_launcher_gold"
+        android:strokeWidth="4.4"
         android:strokeLineCap="round"
-        android:pathData="M46,28 C70,42 70,66 46,80" />
-
-    <!-- 弓弦：竖直直线 -->
-    <path
-        android:strokeColor="#FFE6E0E9"
-        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
+<path
+        android:pathData="M70,37.91L56,54L70,70.09"
+        android:strokeColor="@color/ic_launcher_line"
+        android:strokeWidth="1.8"
         android:strokeLineCap="round"
-        android:pathData="M46,28 L46,80" />
-
-    <!-- 三个小圆点：弓腹内竖直排列 -->
-    <path
-        android:fillColor="#FFE6E0E9"
-        android:pathData="M53,42 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
-    <path
-        android:fillColor="#FFE6E0E9"
-        android:pathData="M53,54 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
-    <path
-        android:fillColor="#FFE6E0E9"
-        android:pathData="M53,66 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
+        android:strokeLineJoin="round" />
+<path
+        android:pathData="M56,54L67.5,54"
+        android:strokeColor="@color/ic_launcher_line"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+<path
+        android:pathData="M72.5,54L67.5,51.2L67.5,56.8Z"
+        android:fillColor="@color/ic_launcher_gold" />
 </vector>
