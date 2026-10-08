@@ -263,7 +263,13 @@ class SyncOrchestrator private constructor(
 
         restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
 
-        val cloudResult = cloud.uploadNew(newEntities, levelStat, profile)
+        val seasons = try {
+            local.listSeasons()
+        } catch (e: Exception) {
+            Log.w(TAG, "listSeasons failed", e)
+            emptyList()
+        }
+        val cloudResult = cloud.uploadNew(newEntities, levelStat, profile, seasons)
         if (!cloudResult.ok) {
             Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
         }

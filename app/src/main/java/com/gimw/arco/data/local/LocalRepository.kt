@@ -50,6 +50,10 @@ class LocalRepository(context: Context) {
     // Room Flow 自带后台查询 + 主线程投递，无需 withContext（M4 赛季预设 / 赛季管理页）
     fun observeSeasons(): Flow<List<SeasonEntity>> = database.seasonDao().observeAll()
 
+    suspend fun listSeasons(): List<SeasonEntity> = withContext(Dispatchers.IO) {
+        database.seasonDao().listAll()
+    }
+
     suspend fun upsertProfile(profile: ProfileEntity) = withContext(Dispatchers.IO) {
         database.profileDao().upsert(profile)
     }

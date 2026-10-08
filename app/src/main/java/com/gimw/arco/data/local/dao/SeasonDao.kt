@@ -18,4 +18,7 @@ interface SeasonDao {
 
     @Query("SELECT * FROM seasons ORDER BY capturedAt DESC")
     fun observeAll(): Flow<List<SeasonEntity>>
+
+    @Query("SELECT * FROM seasons")
+    suspend fun listAll(): List<SeasonEntity>
 }
