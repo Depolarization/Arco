@@ -221,7 +221,6 @@ fun ArcoNavHost() {
                         composable(ROUTE_HOME) { HomeScreen() }
                         composable(ROUTE_MY) {
                             MyScreen(
-                                onManageSeasons = { navController.navigate(ROUTE_SEASONS) },
                                 onAbout = { navController.navigate(ROUTE_ABOUT) },
                             )
                         }
