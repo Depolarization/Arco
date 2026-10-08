@@ -200,14 +200,6 @@ private fun HomeContent(vm: HomeViewModel) {
                     }
                 }
             }
-
-            item(key = "footnote") {
-                Text(
-                    stringResource(R.string.home_footnote_completeness),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 

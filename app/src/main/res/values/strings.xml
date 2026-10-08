@@ -128,7 +128,6 @@
     <string name="home_streak_current_lose">当前连败</string>
     <string name="home_streak_current_none">当前连胜 / 连败</string>
 
-    <string name="home_footnote_completeness">数据说明 · 官方仅保留最近约 30 天的逐局记录，每次同步都会存档，超期无法找回</string>
 
     <string name="home_loading_local">正在读取本地数据…</string>
     <string name="home_sync_offline_badge">离线数据</string>

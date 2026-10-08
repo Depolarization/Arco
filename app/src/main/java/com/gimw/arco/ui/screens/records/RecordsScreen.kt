@@ -34,7 +34,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetScaffoldState
@@ -335,6 +337,13 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
     var rawOpen by remember { mutableStateOf(false) }
     val at: ZonedDateTime = Instant.ofEpochSecond(group.playAt).atZone(ArcoConstants.ZONE)
     BasicAlertDialog(onDismissRequest = onDismiss) {
+        // BasicAlertDialog 不自带底板，必须显式包 Surface（否则内容悬浮在 scrim 上）
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,6 +395,7 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.records_close))
             }
+        }
         }
     }
 }
