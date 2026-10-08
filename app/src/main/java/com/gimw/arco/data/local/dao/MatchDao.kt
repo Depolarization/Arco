@@ -27,6 +27,10 @@ interface MatchDao {
     @Query("SELECT MIN(playAt) FROM matches WHERE gameUid=:gameUid AND levelId=:levelId")
     fun observeEarliest(gameUid: String, levelId: String): Flow<Long?>
 
+    // 逐局记录页：本关卡所有人的局（自己 + 同玩 peer），倒序
+    @Query("SELECT * FROM matches WHERE levelId=:levelId ORDER BY playAt DESC")
+    fun observeAllForLevel(levelId: String): Flow<List<MatchEntity>>
+
     @Query("UPDATE matches SET cloudSynced=1 WHERE gameUid=:g AND levelId=:l AND playAt IN (:playAts)")
     suspend fun markCloudSynced(g: String, l: String, playAts: List<Long>)
 

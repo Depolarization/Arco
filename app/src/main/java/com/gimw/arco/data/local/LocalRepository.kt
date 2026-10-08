@@ -34,6 +34,19 @@ class LocalRepository(context: Context) {
     fun observeEarliest(gameUid: String, levelId: String): Flow<Long?> =
         database.matchDao().observeEarliest(gameUid, levelId)
 
+    // 逐局记录页：本关卡所有人的局（自己 + peer），Room Flow 自带线程调度
+    fun observeAllForLevel(levelId: String): Flow<List<MatchEntity>> =
+        database.matchDao().observeAllForLevel(levelId)
+
+    // peer 数据一律 IGNORE：已有行（自己的完整战绩 / 自己的完整资料）绝不被动
+    suspend fun appendPeerMatches(matches: List<MatchEntity>): List<Long> = withContext(Dispatchers.IO) {
+        database.matchDao().insertAll(matches)
+    }
+
+    suspend fun insertPeerProfiles(profiles: List<ProfileEntity>) = withContext(Dispatchers.IO) {
+        database.profileDao().insertIgnore(profiles)
+    }
+
     suspend fun latestLevelStat(gameUid: String, levelId: String): LevelStatEntity? =
         withContext(Dispatchers.IO) {
             database.levelStatDao().latest(gameUid, levelId)
