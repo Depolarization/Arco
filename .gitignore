@@ -1,14 +1,30 @@
 # 🔴 凭据现场：stoken / ugc_token / device_id 一律不得入库
-.agent_work/kv_capture/session.json
-.agent_work/kv_capture/qr.*
-.agent_work/kv_capture/device_id.txt
 **/session.json
+.agent_work/**/qr.*
+.agent_work/**/device_id.txt
 
-# 取证产物：原始输出体积大、可再生 ⇒ 不入库
-# 但**复用脚本（*.py）与结论文档（*.md）要入库**（MEMORY.md §五「可复用资产」）
-.agent_work/kv_capture/out/
+# .agent_work = 取证现场：**只保留可复用脚本与结论文档**（.py / .sh / .sql / .md）
+# 其余一律不入库 —— 依据：MEMORY.md §五「可复用资产」。
+# 理由：截图 / DB 快照 / uiautomator XML / JSON 产物既可再生，又可能含用户 UID、昵称等 PII。
+.agent_work/**/*.png
+.agent_work/**/*.jpg
+.agent_work/**/*.jpeg
+.agent_work/**/*.gif
+.agent_work/**/*.webp
+.agent_work/**/*.xml
+.agent_work/**/*.db
+.agent_work/**/*.db-journal
+.agent_work/**/*.json
+.agent_work/**/*.txt
+.agent_work/**/*.csv
+.agent_work/**/*.log
+.agent_work/**/out/
+.agent_work/smoke/
 __pycache__/
 *.pyc
+
+# 其他工具目录
+.trae/
 
 # 🔴🔴 签名资产：绝不入库（规格 §12.6）
 arco_release.keystore
@@ -32,4 +48,3 @@ captures/
 .DS_Store
 *.log
 .task/events/
-.agent_work/smoke/
