@@ -11,6 +11,26 @@ data class CloudUploadResult(
     val message: String? = null,
 )
 
+/** 云端公开对局视图（arco_public_games）的一行：只有胜负与昵称/头像，无 K/D/A。 */
+data class PublicGameRow(
+    val playAt: Long,
+    val gameUid: String,
+    val result: String?,
+    val nickname: String?,
+    val avatarType: Int?,
+    val avatarThumbKey: String?,
+)
+
+data class PublicGamesResult(
+    val ok: Boolean,
+    val message: String? = null,
+    val rows: List<PublicGameRow> = emptyList(),
+) {
+    companion object {
+        val DISABLED = PublicGamesResult(false, CloudBaseGateway.MESSAGE_DISABLED)
+    }
+}
+
 interface CloudGateway {
     suspend fun uploadNew(
         matches: List<MatchEntity>,
@@ -20,4 +40,7 @@ interface CloudGateway {
     ): CloudUploadResult
 
     suspend fun downloadCloudData(gameUid: String): CloudSnapshot
+
+    /** 用「自己的」gameUid 登录，拉 [fromSec, toSec] 内所有人的对局（闭区间，秒）。 */
+    suspend fun fetchPublicGames(gameUid: String, fromSec: Long, toSec: Long): PublicGamesResult
 }

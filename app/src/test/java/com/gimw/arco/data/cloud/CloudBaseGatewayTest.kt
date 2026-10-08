@@ -11,6 +11,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -255,6 +257,113 @@ class CloudBaseGatewayTest {
         assertFalse(snapshot.ok)
     }
 
+    // ------------------------------------------------------------------ public games
+
+    @Test
+    fun publicGames_queryIsPlayAtRangeAscendingWithPageSize() = runTest {
+        val fake = FakeHttp()
+        fake.enqueueSelect(CloudBaseGateway.TABLE_PUBLIC_GAMES, listOf(pgPublicRow(1_730_000_000L, "888")))
+        val result = CloudBaseGateway(fake, FixedSalt(SALT))
+            .fetchPublicGames(GAME_UID, 1_730_000_000L, 1_730_086_399L)
+
+        assertTrue(result.message.orEmpty(), result.ok)
+        val query = fake.selectQueries.first { it.startsWith("arco_public_games?") }
+        assertTrue(query, query.contains("play_at=gte.1730000000"))
+        assertTrue(query, query.contains("play_at=lte.1730086399"))
+        assertTrue(query, query.contains("order=play_at.asc"))
+        assertTrue(query, query.contains("limit=200"))
+    }
+
+    @Test
+    fun publicGames_pagesUntilShortPage() = runTest {
+        val fake = FakeHttp()
+        val rows = (0 until 201).map { pgPublicRow(1_730_000_000L + it, "888") }
+        fake.enqueueSelect(CloudBaseGateway.TABLE_PUBLIC_GAMES, rows)
+
+        val result = CloudBaseGateway(fake, FixedSalt(SALT))
+            .fetchPublicGames(GAME_UID, 1_730_000_000L, 1_730_999_999L)
+
+        assertTrue(result.message.orEmpty(), result.ok)
+        assertEquals(201, result.rows.size)
+        assertEquals(1_730_000_000L, result.rows.first().playAt)
+        assertEquals(1_730_000_200L, result.rows.last().playAt)
+        assertEquals(2, fake.selectQueries.count { it.startsWith("arco_public_games?") })
+    }
+
+    @Test
+    fun emptySalt_publicGamesAreDisabled_andNoRequestAtAll() = runTest {
+        val fake = FakeHttp()
+        val result = CloudBaseGateway(fake, FixedSalt("")).fetchPublicGames(GAME_UID, 0L, 10L)
+        assertFalse(result.ok)
+        assertEquals(PublicGamesResult.DISABLED, result)
+        assertEquals(0, fake.signinCalls)
+        assertTrue(fake.selectQueries.isEmpty())
+    }
+
+    @Test
+    fun publicGames_signinFails_returnsNotOk_andNoSelect() = runTest {
+        val fake = FakeHttp(session = null)
+        val result = CloudBaseGateway(fake, FixedSalt(SALT)).fetchPublicGames(GAME_UID, 0L, 10L)
+        assertFalse(result.ok)
+        assertTrue(result.rows.isEmpty())
+        assertTrue(fake.selectQueries.isEmpty())
+    }
+
+    @Test
+    fun publicGames_pgSelectFails_doesNotThrow() = runTest {
+        val fake = object : CloudBaseHttp {
+            override suspend fun signin(username: String, password: String) = SigninSession("tok", "uid-1")
+            override suspend fun pgInsert(accessToken: String, table: String, rows: List<JsonObject>): Int = 0
+            override suspend fun pgSelect(accessToken: String, table: String, encodedQuery: String): List<JsonObject> =
+                throw CloudException.Transport(500)
+        }
+        val result = CloudBaseGateway(fake, FixedSalt(SALT)).fetchPublicGames(GAME_UID, 0L, 10L)
+        assertFalse(result.ok)
+        assertEquals("云请求失败（HTTP 500）", result.message)
+    }
+
+    @Test
+    fun mapPublicGameRow_readsNumbersStringsAndNulls() {
+        val row = mapOf<String, Any?>(
+            "play_at" to 1_730_000_000L,
+            "game_uid" to "888",
+            "result" to "WIN",
+            "nickname" to null,
+            "avatar_type" to 3L,
+            "avatar_thumb_key" to null,
+        )
+        val mapped = mapPublicGameRow(row)
+        assertNotNull(mapped)
+        val gameRow = mapped!!
+        assertEquals(1_730_000_000L, gameRow.playAt)
+        assertEquals("888", gameRow.gameUid)
+        assertEquals("WIN", gameRow.result)
+        assertNull(gameRow.nickname)
+        assertEquals(3, gameRow.avatarType)
+        assertNull(gameRow.avatarThumbKey)
+
+        // pgRowToMap 可能给 Double ⇒ 仍要收成 Long 秒
+        val decimal = mapPublicGameRow(mapOf("play_at" to 1_730_000_001.0, "game_uid" to 888L))
+        assertNotNull(decimal)
+        assertEquals(1_730_000_001L, decimal!!.playAt)
+        assertEquals("888", decimal.gameUid)
+    }
+
+    @Test
+    fun mapPublicGameRow_missingKeyOrNullOrEmpty_isSkipped() {
+        val noPlayAt = mapOf<String, Any?>("play_at" to null, "game_uid" to "888")
+        assertNull(mapPublicGameRow(noPlayAt))
+
+        val noUid = mapOf<String, Any?>("play_at" to 1_730_000_000L, "game_uid" to null)
+        assertNull(mapPublicGameRow(noUid))
+
+        val textPlayAt = mapOf<String, Any?>("play_at" to "1730000000", "game_uid" to "888")
+        assertNull("play_at 必须是数字才能进实体", mapPublicGameRow(textPlayAt))
+
+        val empty = emptyMap<String, Any?>()
+        assertNull(mapPublicGameRow(empty))
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun pgMatchRow(playAt: Long) = buildJsonObject {
@@ -268,6 +377,20 @@ class CloudBaseGatewayTest {
         put("result_raw", 1)
         put("raw_kv", "[]")
         put("schema_version", 2)
+    }
+
+    private fun pgPublicRow(
+        playAt: Long,
+        uid: String,
+        result: String? = "WIN",
+        nickname: String? = null,
+    ) = buildJsonObject {
+        put("play_at", playAt)
+        put("game_uid", uid)
+        put("result", result)
+        put("nickname", nickname)
+        put("avatar_type", 1)
+        put("avatar_thumb_key", if (nickname == null) null else "thumb-key")
     }
 
     private fun pgLevelStatRow() = buildJsonObject {

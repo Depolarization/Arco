@@ -14,4 +14,7 @@ class NoopCloudGateway : CloudGateway {
     ): CloudUploadResult = CloudUploadResult(ok = true, uploadedMatches = 0)
 
     override suspend fun downloadCloudData(gameUid: String): CloudSnapshot = CloudSnapshot.DISABLED
+
+    override suspend fun fetchPublicGames(gameUid: String, fromSec: Long, toSec: Long): PublicGamesResult =
+        PublicGamesResult.DISABLED
 }

@@ -64,7 +64,10 @@ class CloudBaseHttpImpl(
         const val SIGNIN_PATH = "/auth/v1/signin"
         const val PGREST_PATH = "/v1/rdb/rest"
 
-        val ALLOWED_TABLES = setOf("arco_matches", "arco_level_stats", "arco_accounts", "arco_seasons")
+        val ALLOWED_TABLES = setOf(
+            "arco_matches", "arco_level_stats", "arco_accounts", "arco_seasons",
+            "arco_public_games",
+        )
 
         val TOKEN_PATHS = listOf("data.access_token", "access_token", "data.user.access_token", "user.access_token")
 

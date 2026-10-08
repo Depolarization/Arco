@@ -32,6 +32,7 @@ class CloudBaseGateway(
         const val TABLE_LEVEL_STATS = "arco_level_stats"
         const val TABLE_ACCOUNTS = "arco_accounts"
         const val TABLE_SEASONS = "arco_seasons"
+        const val TABLE_PUBLIC_GAMES = "arco_public_games"
 
         const val MESSAGE_DISABLED = "cloud_disabled"
         const val MESSAGE_NO_CLOUD_UID = "cloud_uid_unresolved"
@@ -120,6 +121,25 @@ class CloudBaseGateway(
             CloudSnapshot(ok = true, matches = matches, levelStats = levelStats, seasons = seasons)
         } catch (e: CloudException) {
             CloudSnapshot(ok = false, message = e.message)
+        }
+    }
+
+    override suspend fun fetchPublicGames(gameUid: String, fromSec: Long, toSec: Long): PublicGamesResult {
+        val session = try {
+            ensureSession(gameUid)
+        } catch (e: CloudException.Disabled) {
+            return PublicGamesResult.DISABLED
+        } catch (e: CloudException) {
+            return PublicGamesResult(ok = false, message = e.message)
+        }
+        return try {
+            val rows = pagedSelect(session.accessToken, TABLE_PUBLIC_GAMES) { offset ->
+                "play_at=gte.${enc(fromSec.toString())}&play_at=lte.${enc(toSec.toString())}" +
+                    "&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset"
+            }
+            PublicGamesResult(ok = true, rows = rows.mapNotNull(::mapPublicGameRow))
+        } catch (e: CloudException) {
+            PublicGamesResult(ok = false, message = e.message)
         }
     }
 
@@ -234,4 +254,26 @@ data class CloudSnapshot(
     companion object {
         val DISABLED = CloudSnapshot(ok = false, message = CloudBaseGateway.MESSAGE_DISABLED)
     }
+}
+
+// ------------------------------------------------------------------ 公开视图行映射（供单测）
+
+/** PostgREST 视图行 → [PublicGameRow]；play_at / game_uid 缺一即整行丢弃（无主键的行落不了库）。 */
+internal fun mapPublicGameRow(m: Map<String, Any?>): PublicGameRow? {
+    val playAt = (m["play_at"] as? Number)?.toLong() ?: return null
+    val uid = m["game_uid"]?.toString() ?: return null
+    return PublicGameRow(
+        playAt = playAt,
+        gameUid = uid,
+        result = textOf(m["result"]),
+        nickname = textOf(m["nickname"]),
+        avatarType = (m["avatar_type"] as? Number)?.toInt(),
+        avatarThumbKey = textOf(m["avatar_thumb_key"]),
+    )
+}
+
+private fun textOf(value: Any?): String? = when (value) {
+    null -> null
+    is String -> value
+    else -> value.toString()
 }
