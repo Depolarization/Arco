@@ -11,6 +11,7 @@ import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudDataMapper
 import com.gimw.arco.data.cloud.CloudGateway
+import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.cloud.CloudSnapshot
 import com.gimw.arco.data.cloud.NoopCloudGateway
 import com.gimw.arco.data.gateway.GatewayClient
@@ -41,6 +42,7 @@ class SyncOrchestrator private constructor(
     private val records: OwnRecordsClient,
     private val local: LocalRepository,
     private val cloud: CloudGateway,
+    private val cloudResults: CloudResultStore,
 ) {
     companion object {
         private const val TAG = "ArcoSync"
@@ -58,7 +60,7 @@ class SyncOrchestrator private constructor(
             val salt = BuildConfigSaltProvider()
             val cloud: CloudGateway =
                 if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
-            return SyncOrchestrator(auth, records, LocalRepository(app), cloud)
+            return SyncOrchestrator(auth, records, LocalRepository(app), cloud, CloudResultStore(app))
         }
     }
 
@@ -222,11 +224,8 @@ class SyncOrchestrator private constructor(
                 cloudSynced = false,
             )
         }
-        // IGNORE 冲突行返回 rowId=-1 ⇒ 精确识别实际新增行（供 S5 只上行新增，避免重复推送）。
-        val insertRowIds = local.appendMatches(entities)
-        val newEntities = entities.filterIndexed { index, _ ->
-            insertRowIds.getOrNull(index)?.let { it >= 0L } ?: false
-        }
+        // IGNORE 冲突行返回 rowId=-1；增量用 count 前后差值（inserted），上行改由 cloudSynced 标记驱动。
+        local.appendMatches(entities)
         val after = local.countMatches(gameUid, levelId)
         val inserted = after - before
         val fetched = gameRecords.size
@@ -263,15 +262,34 @@ class SyncOrchestrator private constructor(
 
         restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
 
+        // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
+        val pendingMatches = try {
+            local.pendingCloudMatches(gameUid, levelId)
+        } catch (e: Exception) {
+            Log.w(TAG, "pendingCloud query failed", e)
+            emptyList()
+        }
         val seasons = try {
             local.listSeasons()
         } catch (e: Exception) {
             Log.w(TAG, "listSeasons failed", e)
             emptyList()
         }
-        val cloudResult = cloud.uploadNew(newEntities, levelStat, profile, seasons)
-        if (!cloudResult.ok) {
+        val cloudResult = cloud.uploadNew(pendingMatches, levelStat, profile, seasons)
+        if (cloudResult.ok) {
+            // R6 上行口径：确认落云后回写本地标记，避免下次同步重复推送。
+            for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
+                local.markMatchesCloudSynced(gameUid, levelId, chunk)
+            }
+            if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD) {
+                cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
+            }
+        } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
+            // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
             Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
+            cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message)
+        } else {
+            Log.w(TAG, "Cloud upload disabled")
         }
 
         val oldestPlayAt = gameRecords.mapNotNull { it.playAtUnixSec }.minOrNull()

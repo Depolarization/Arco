@@ -318,6 +318,30 @@ private fun SyncSection() {
                 )
             }
 
+            cloudStatus.lastUpload?.let { last ->
+                Text(
+                    text = if (last.ok) {
+                        stringResource(
+                            R.string.cloud_last_ok,
+                            formatSyncTime(last.atMs),
+                            last.uploadedMatches,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.cloud_last_failed,
+                            formatSyncTime(last.atMs),
+                            last.message ?: "unknown",
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (last.ok) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+            }
+
             when (state) {
                 is SyncUiState.Idle -> {
                     if (state.lastSuccessAtMs == null) {

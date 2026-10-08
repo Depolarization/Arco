@@ -84,4 +84,9 @@ class LocalRepository(context: Context) {
         withContext(Dispatchers.IO) {
             database.matchDao().markCloudSynced(gameUid, levelId, playAts)
         }
+
+    suspend fun pendingCloudMatches(gameUid: String, levelId: String): List<MatchEntity> =
+        withContext(Dispatchers.IO) {
+            database.matchDao().pendingCloud(gameUid, levelId)
+        }
 }

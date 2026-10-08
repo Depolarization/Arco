@@ -22,6 +22,7 @@ import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.cloud.BuildConfigSaltProvider
+import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.sync.CloudRestoreOutcome
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.data.sync.SyncOutcome
@@ -31,6 +32,7 @@ import com.gimw.arco.ui.sync.CloudRestore
 import com.gimw.arco.ui.sync.CloudStatus
 import com.gimw.arco.ui.sync.FailureKind
 import com.gimw.arco.ui.sync.LocalCloudRestoreAction
+import com.gimw.arco.ui.sync.CloudLastUpload
 import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
@@ -247,9 +249,16 @@ fun AppGate() {
 
     val cloudEnabled = BuildConfigSaltProvider().available()
     val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
+    val cloudResultStore = remember { CloudResultStore(app) }
+    val lastUpload = currentUid?.let { uid ->
+        cloudResultStore.snapshot(uid)?.let {
+            CloudLastUpload(it.ok, it.atMs, it.uploadedMatches, it.message)
+        }
+    }
     val cloudStatus = CloudStatus(
         enabled = cloudEnabled,
         account = if (cloudEnabled) currentUid?.let { "u$it" } else null,
+        lastUpload = lastUpload,
     )
 
     CompositionLocalProvider(

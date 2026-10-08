@@ -29,4 +29,8 @@ interface MatchDao {
 
     @Query("UPDATE matches SET cloudSynced=1 WHERE gameUid=:g AND levelId=:l AND playAt IN (:playAts)")
     suspend fun markCloudSynced(g: String, l: String, playAts: List<Long>)
+
+    // 云端补推：PG 通道上线前的存量局 cloudSynced=0，需要回填（不能只推本次新增）
+    @Query("SELECT * FROM matches WHERE gameUid=:g AND levelId=:l AND cloudSynced=0 ORDER BY playAt ASC")
+    suspend fun pendingCloud(g: String, l: String): List<MatchEntity>
 }

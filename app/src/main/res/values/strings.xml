@@ -95,6 +95,8 @@
 
     <!-- ── T5c · 云接入同步主流程（规格 §4.2 / §5.6 / §8.5.2 / W-15 / W-16）── -->
     <string name="cloud_on_format">云同步 · 已开启 · 账号 %1$s</string>
+    <string name="cloud_last_ok">云端上传成功 · %1$s（新增 %2$d 局）</string>
+    <string name="cloud_last_failed">云端上传失败 · %1$s（%2$s）；可点「从云端恢复」核对</string>
     <string name="cloud_restoring">正在从云端恢复…（%1$d/%2$d）</string>
     <string name="cloud_restore_button">从云端恢复</string>
 
