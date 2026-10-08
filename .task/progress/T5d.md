@@ -1,31 +1,27 @@
 # T5d 云端层 PG/PostgREST 适配
 
-状态：done
+状态：done（2026-10-08，真机云端 E2E 验收通过）
 
-- 派单：.task/dispatch/T5d.txt
-- 目标：文档命令 → PostgREST；uid 取 sub；4 表蛇形列；赛季上云
+## 规格偏离（用户裁决）
+该 CloudBase 环境无文档数据库实例（文档命令 404 DATABASE_COLLECTION_NOT_EXIST），
+只有 PostgreSQL（postgres-4npzlen8）。云端层改 PostgREST：
+`/v1/rdb/rest/{table}`；复用 signin token；uid 取响应顶层 `sub`；蛇形列。
 
-## 验收结果
+## 建表（主代理控制台 SQL 编辑器执行）
+arco_matches / arco_level_stats / arco_accounts / arco_seasons：
+4 表 + 8 RLS 策略 + authenticated GRANT；seasons 读全放开、写限 ann_id 非空。
 
-| 项 | 结果 |
-|---|---|
-| `:app:testDebugUnitTest` | **96 tests / 0 failed**（基线 95 - CloudCommands 8 + HttpImpl 9 = 96） |
-| `:app:assembleDebug` | BUILD SUCCESSFUL |
+## 独立复算（主代理亲为）
+- 单测 96/0 失败（test-results XML 计数，10 文件）
+- 云查询：matches 101 行、playAt 101 唯一且升序；四态 WIN40/LOSE43/FINISHED17/UNFINISHED1 与本地一致；accounts 1、seasons 1（ann_id 21900）
+- 灾难恢复：清空本地 matches/level_stats →「从云端恢复」→101 局全回、cloudSynced=1、level_stats 2
+- 亮/暗 UI 验收：云端成败行清晰
 
-## 3 commits
+## 主代理追加修复
+- pendingCloudMatches 存量回填（原只推本次新增，101 局无法上云）
+- 上传成功后回写 cloudSynced
+- CloudResultStore + 同步区云端成败行（修复 best-effort 吞错谎报）
 
-1. `e49dc10` — M5: 云端 HTTP 层改 PostgREST（pgInsert/pgSelect；uid 取 sub；Content-Range 计新增；mockwebserver 测试依赖）+ 单测
-2. `988ec66` — M5: 网关与 CloudDataMapper 改 PG 蛇形关系表，删 CloudCommands，R3-R7 分页语义保留 + 单测
-3. `8a29f85` — M5: 赛季经 arco_seasons 上云（D-04：annId 非空且 parsedBy>=1），SeasonDao.listAll + 单测
-
-## 测试明细
-
-| 测试类 | 数量 |
-|---|---|
-| CloudBaseGatewayTest | 11 |
-| CloudBaseHttpImplTest（新增） | 9 |
-| CloudDataMapperTest | 20 |
-| CloudCredentialsTest | 11 |
-| CloudWhiteListTest | 4 |
-| 其余（domain/season/backup） | 41 |
-| **合计** | **96** |
+## Commits
+e49dc10（HTTP 层）→ 988ec66（网关+Mapper）→ 8a29f85（赛季上云）→ d7d02fe（探针）
+→ eaba348（计数修正）→ 2254f8b（回填+独立结果呈现）

@@ -36,6 +36,10 @@
 | B14 | 派单假设「既有 `upsertMatch REPLACE`」存在，实际不存在 | `MatchDao`/`LevelStatDao` 只有 `OnConflictStrategy.IGNORE` 且无按 uid 全表查询，DAO 禁改 | T5a 派单 §三 vs 代码 | 派发前用 grep 核对「既有 upsert」是否真存在、冲突策略对不对；REPLACE 语义缺失时走 `SupportSQLiteDatabase.insert(CONFLICT_REPLACE)` 或复用已有的 REPLACE 仓储（seasons/profiles） |
 | B15 | 全模块编译被另一代理未提交的 cloud 语法错阻断 | master 并发共享同一工作树，两代理同分支 | T5a Step4 | 只 `git add` 自己的文件提交；编译出错先按文件来源归属判定是否本任务所致，非本任务只登记不动手 |
 | B16 | OpenDocument/SAF 进「下载内容」根恒显沙漏「暂时无法加载内容」，force-stop provider 重启仍不恢复；CreateDocument 同根却正常 | 该机 MIUI `DownloadsStorageProvider` 列子文档持续故障（环境/ROM，非 Arco）；ExternalStorageProvider（侧边栏「Redmi K30 5G」）列目录正常 | 2026-10-08 T5a 真机验收 | 真机自动/手动选文件遇「下载内容」沙漏时：开左上汉堡 → 选设备名（内部存储根）→ 导航到具体目录点文件；导出/导入代码本身标准无需改 |
+| B17 | 规格密码公式 `base32(HMAC).take(32)` 在 CloudBase 控制台无法建号 | 平台策略：小写/大写/数字/特殊符四类至少含三类、8–32位、不得特殊符开头；base32 只含大写+数字两类 | 2026-10-08 T5d 云建号 | 🔴 **涉及第三方平台的凭据公式，必须先用官方策略文档核对字符类别**，别把规格当已验证事实；已由用户裁决改 `"Aa1"+base32.take(29)` |
+| B18 | App 静默上云失败、本地却报「同步成功」 | 🔴 **该环境无文档数据库实例，只有 PostgreSQL**；文档命令端点一律 404（`DATABASE_COLLECTION_NOT_EXIST`），best-effort try/catch 把错误吞掉 | 2026-10-08 T5d 现场 | 新 CloudBase 环境先判类型（PG 模式 vs 传统模式，🔴 PG 仅新建环境支持且不可降级）；云失败必须独立留痕+UI 独立呈现（CloudResultStore），「吞错」不等于「无错」 |
+| B19 | 切 PG 通道后只有 level_stats/accounts/seasons 上云，arco_matches 0 行 | 上行只发「本次同步新插入」的局（newEntities），PG 上线前的 101 局存量无补推路径 | 2026-10-08 T5d E2E | 🔴 **任何"只推新增"的上链设计，都必须配套"存量回填"路径**（pendingCloudMatches：cloudSynced=0 全量补推），并在确认落云后回写标记 |
+| B20 | 用合成 ClipboardEvent 向 Monaco 灌 SQL，内容错位重入（长度≈2 倍、字符交错） | 合成 paste 经 Monaco 输入栈被重复处理；且 `monaco.editor.getEditors()` 返回 0，不能用编辑器实例写值 | 2026-10-08 控制台 DDL | 🔴 Monaco 自动化首选 `monaco.editor.getModels()[0].setValue(sql)`（模型可直接拿到）；不要用合成 paste；执行按钮在快照里按文本取 ref |
 
 ## C. 待观察（还没踩，但风险明确）
 
