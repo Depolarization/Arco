@@ -131,9 +131,9 @@ class MatchStatsEdgeCasesTest {
         assertTrue(stats.gapSeconds.isEmpty())
     }
 
-    /** ⑥含未知枚举（result=null）：不进胜率分母、不进场均分母、中断连段。 */
+    /** ⑥含未识别枚举（result=null）：D9 新口径归入 FINISHED —— 不进胜率与场均分母、中断连段。 */
     @Test
-    fun unknownResultEntersNoDenominatorAndBreaksStreak() {
+    fun unmappedResultTreatedAsFinished() {
         val stats = summarize(
             listOf(
                 m(2026, 3, 1, 10, 0, k = 4, d = 2, a = 1),
@@ -143,14 +143,14 @@ class MatchStatsEdgeCasesTest {
             window,
         )
         assertEquals(3, stats.matchCount)
-        assertEquals(1, stats.unknown)
+        assertEquals(1, stats.finished)
         assertEquals(2, stats.win)
         assertEquals(0, stats.lose)
-        assertEquals("未知不得当败局算", 1.0, stats.winRate!!, 1e-9)
+        assertEquals("未识别不得当败局算", 1.0, stats.winRate!!, 1e-9)
         assertEquals(2, stats.statsMatchCount)
-        assertEquals(7, stats.totalKill)                           // 未知局的 kv 不进 Σ
+        assertEquals(7, stats.totalKill)                           // FINISHED 局的 kv 不进 Σ
         assertEquals(3.5, stats.avgKill!!, 1e-9)
-        assertEquals(1, stats.longestWinStreak!!)                  // 被未知中断 ⇒ 1 而非 2
+        assertEquals(1, stats.longestWinStreak!!)                  // 被 FINISHED 中断 ⇒ 1 而非 2
         assertEquals(1, stats.currentStreak!!)
     }
 
@@ -185,7 +185,40 @@ class MatchStatsEdgeCasesTest {
         assertEquals(2, stats.activeDays)
     }
 
-    /** ⑧连段：完成 / 未完成 / 未知一律中断，且不单独成段。 */
+    /** ⑦b 游戏天分界 boundaryHour=4：入窗首秒为当日 04:00:00，边界前一日 03:59:59 属上一游戏天。 */
+    @Test
+    fun timeWindowBoundaryHour4() {
+        val w = TimeWindow(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 1), boundaryHour = 4)
+        val startSecond = LocalDateTime.of(2026, 3, 1, 4, 0, 0).atZone(ArcoConstants.ZONE).toEpochSecond()
+        val endSecond = LocalDateTime.of(2026, 3, 2, 3, 59, 59).atZone(ArcoConstants.ZONE).toEpochSecond()
+        val beforeBoundary = LocalDateTime.of(2026, 3, 1, 3, 59, 59).atZone(ArcoConstants.ZONE).toEpochSecond()
+        val nextBoundary = LocalDateTime.of(2026, 3, 2, 4, 0, 0).atZone(ArcoConstants.ZONE).toEpochSecond()
+        assertEquals(startSecond, w.fromEpochSecond)
+        assertEquals(endSecond, w.toEpochSecond)
+        assertEquals(1, w.days)
+        assertFalse("03:59:59 出窗：属于上一个游戏天", w.contains(beforeBoundary))
+        assertTrue("04:00:00 入窗：新游戏天首秒", w.contains(startSecond))
+        assertTrue("终点秒闭区间内", w.contains(endSecond))
+        assertFalse("次日 04:00:00 出窗：已换入下一游戏天", w.contains(nextBoundary))
+    }
+
+    /** ⑦c activeDays 走游戏天：跨分界的两局同属一个游戏天 ⇒ 1 天（自然日口径会误算 2 天）。 */
+    @Test
+    fun activeDaysUsesGameDayBoundary() {
+        val w = TimeWindow(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 1), boundaryHour = 4)
+        val stats = summarize(
+            listOf(
+                m(2026, 3, 1, 10, 0, k = 1, d = 1, a = 1),
+                m(2026, 3, 2, 3, 0, k = 1, d = 1, a = 1),   // 次日凌晨 3 点，仍属 3-01 这个游戏天
+            ),
+            w,
+        )
+        assertEquals(2, stats.matchCount)
+        assertEquals("4 点分界下两局同一天", 1, stats.activeDays)
+        assertEquals(2.0, stats.matchesPerDay, 1e-9)              // 2 局 / 窗口 1 天
+    }
+
+    /** ⑧连段：完成 / 未完成（含 D9 归入完成的未识别值）一律中断，且不单独成段。 */
     @Test
     fun neutralMatchesInterruptStreaks() {
         val interrupted = summarize(

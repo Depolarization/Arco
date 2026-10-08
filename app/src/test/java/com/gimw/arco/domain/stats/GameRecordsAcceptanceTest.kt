@@ -73,7 +73,6 @@ class GameRecordsAcceptanceTest {
         assertEquals(27, stats.lose)
         assertEquals(15, stats.finished)
         assertEquals(1, stats.unfinished)
-        assertEquals("映射未命中的未知局必须为 0", 0, stats.unknown)
     }
 
     @Test
@@ -83,7 +82,7 @@ class GameRecordsAcceptanceTest {
         assertEquals(0.36, round(stats.share(27)!!, 2), 1e-9)   // 27/76 = 0.3553 → 36%
         assertEquals(0.20, round(stats.share(15)!!, 2), 1e-9)   // 15/76 = 0.1974 → 20%
         assertEquals(0.01, round(stats.share(1)!!, 2), 1e-9)    //  1/76 = 0.0132 →  1%
-        assertEquals(stats.matchCount, stats.win + stats.lose + stats.finished + stats.unfinished + stats.unknown)
+        assertEquals(stats.matchCount, stats.win + stats.lose + stats.finished + stats.unfinished)
     }
 
     @Test
