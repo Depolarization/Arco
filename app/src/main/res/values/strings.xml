@@ -69,8 +69,12 @@
     <!-- ── M6 · 关于页（精简：作者 + 检查更新）── -->
     <string name="about_screen_title">关于</string>
     <string name="my_section_about">关于</string>
-    <string name="my_about_title">关于 Arco</string>
-    <string name="my_about_subtitle">版本、数据与隐私说明</string>
+    <string name="my_about_title">关于</string>
+    <string name="my_boundary_title">天的分界</string>
+    <string name="my_boundary_subtitle">每日 0 点或 4 点切换</string>
+    <string name="my_boundary_0">0 时</string>
+    <string name="my_boundary_4">4 时</string>
+    <string name="about_dexphase">@Dexphase</string>
     <string name="about_no_browser">未找到可打开链接的浏览器</string>
     <string name="about_author">作者</string>
     <string name="about_check_update">检查更新</string>

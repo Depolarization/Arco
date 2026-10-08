@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,12 +43,11 @@ fun AboutScreen(modifier: Modifier = Modifier) {
     val updateActions = LocalUpdateActions.current
 
     Box(modifier = modifier.fillMaxSize()) {
+        // 无外层 padding / 行间距：行波纹与屏幕同宽，内容自 padding（全宽 clickable）
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
             Row(
                 modifier = Modifier
@@ -59,19 +57,27 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                             scope.launch { snackbarHostState.showSnackbar(noBrowser) }
                         }
                     }
-                    .padding(vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text(
-                    stringResource(R.string.about_author),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Column {
+                    Text(
+                        stringResource(R.string.about_author),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.about_dexphase),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { updateActions.checkUpdate() }
-                    .padding(vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Column {
                     Text(

@@ -19,6 +19,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,10 +29,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gimw.arco.data.settings.SettingsPreferences
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.R
@@ -75,6 +83,10 @@ fun MyScreen(
         }
         item(key = "general") {
             val autostartActions = LocalAutostartActions.current
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            val prefs = remember(context) { SettingsPreferences(context) }
+            val boundaryHour by prefs.dayBoundaryHour.collectAsStateWithLifecycle(initialValue = 4)
             SectionCard(title = stringResource(R.string.my_section_general)) {
                 Row(
                     Modifier.fillMaxWidth()
@@ -91,6 +103,30 @@ fun MyScreen(
                         )
                     }
                     Switch(checked = LocalAutostartEnabled.current, onCheckedChange = null)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Column(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                ) {
+                    Text(stringResource(R.string.my_boundary_title), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(R.string.my_boundary_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.padding(top = 8.dp)) {
+                        val options = listOf(0 to R.string.my_boundary_0, 4 to R.string.my_boundary_4)
+                        options.forEachIndexed { index, (hour, labelRes) ->
+                            SegmentedButton(
+                                selected = boundaryHour == hour,
+                                onClick = { scope.launch { prefs.setDayBoundaryHour(hour) } },
+                                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                            ) {
+                                Text(stringResource(labelRes))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -233,11 +269,6 @@ private fun AboutEntryRow(onAbout: () -> Unit) {
             Text(
                 stringResource(R.string.my_about_title),
                 style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                stringResource(R.string.my_about_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
