@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +37,8 @@ import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.login.LocalAutostartActions
+import com.gimw.arco.ui.login.LocalAutostartEnabled
 
 private val MyRowHorizontalPadding = 16.dp
 private val MyAccountAvatarSize = 48.dp
@@ -67,6 +70,27 @@ fun MyScreen(
                 AddAccountRow(onClick = { actions.addAccount() })
                 if (current != null) {
                     LogoutRow(onClick = { logoutConfirmOpen = true })
+                }
+            }
+        }
+        item(key = "general") {
+            val autostartActions = LocalAutostartActions.current
+            SectionCard(title = stringResource(R.string.my_section_general)) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { autostartActions.toggle() }
+                        .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.autostart_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.autostart_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = LocalAutostartEnabled.current, onCheckedChange = null)
                 }
             }
         }
