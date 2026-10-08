@@ -20,6 +20,7 @@ import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
+import com.gimw.arco.data.keepalive.KeepAliveSchedule
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.cloud.BuildConfigSaltProvider
 import com.gimw.arco.data.cloud.CloudResultStore
@@ -75,6 +76,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             refreshAccounts()
             if (authManager.activeAccountKey() != null) {
                 _gateState.value = GateState.Main(false)
+                KeepAliveSchedule.schedule(getApplication())
                 reloadSyncIdle()
             } else {
                 _gateState.value = GateState.Login
@@ -142,6 +144,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             }
             refreshAccounts()
             if (authManager.activeAccountKey() == null) {
+                KeepAliveSchedule.cancel(getApplication())
                 _gateState.value = GateState.Login
             } else {
                 reloadSyncIdle()
@@ -159,6 +162,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             reactivateUid = null
             refreshAccounts()
             _gateState.value = GateState.Main(false)
+            KeepAliveSchedule.schedule(getApplication())
         }
     }
 
