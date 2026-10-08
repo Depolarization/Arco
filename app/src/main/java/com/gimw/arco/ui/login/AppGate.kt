@@ -1,6 +1,7 @@
 package com.gimw.arco.ui.login
 
 import android.app.Application
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,10 +17,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gimw.arco.BuildConfig
 import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
+import com.gimw.arco.data.keepalive.AutostartPreference
 import com.gimw.arco.data.keepalive.KeepAliveSchedule
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.cloud.BuildConfigSaltProvider
@@ -27,7 +30,11 @@ import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.sync.CloudRestoreOutcome
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.data.sync.SyncOutcome
+import com.gimw.arco.data.update.AppVersionRepository
+import com.gimw.arco.data.update.UpdateChecker
+import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.R
 import com.gimw.arco.ui.navigation.ArcoNavHost
 import com.gimw.arco.ui.sync.CloudRestore
 import com.gimw.arco.ui.sync.CloudStatus
@@ -39,10 +46,17 @@ import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncActions
 import com.gimw.arco.ui.sync.SyncUiState
+import com.gimw.arco.ui.update.LocalUpdateActions
+import com.gimw.arco.ui.update.LocalUpdateState
+import com.gimw.arco.ui.update.UpdateDialogHost
+import com.gimw.arco.ui.update.UpdateUiActions
+import com.gimw.arco.ui.update.UpdateUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 
 class GateViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -69,6 +83,20 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
     private val _syncState = MutableStateFlow<SyncUiState>(SyncUiState.Idle(null))
     val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
+    private val autostartPref = AutostartPreference(app)
+    private val _autostart = MutableStateFlow(false)
+    val autostart: StateFlow<Boolean> = _autostart.asStateFlow()
+
+    private val versionRepository = AppVersionRepository(app)
+    private val updateChecker = UpdateChecker(
+        OkHttpClient(),
+        Json { ignoreUnknownKeys = true },
+        BuildConfig.VERSION_NAME,
+        BuildConfig.VERSION_CODE,
+    )
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
     private var reactivateUid: String? = null
 
     init {
@@ -81,6 +109,13 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 _gateState.value = GateState.Login
             }
+        }
+        viewModelScope.launch {
+            versionRepository.recordCurrent(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            runUpdateCheck(manual = false)
+        }
+        viewModelScope.launch {
+            autostartPref.enabled.collect { _autostart.value = it }
         }
     }
 
@@ -241,6 +276,46 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             refreshAccounts()
         }
     }
+
+    fun toggleAutostart() {
+        val target = !_autostart.value
+        viewModelScope.launch {
+            autostartPref.setEnabled(target)
+            if (target) {
+                KeepAliveSchedule.schedule(getApplication())
+                if (!openAutostartSettings(getApplication())) {
+                    Toast.makeText(getApplication(), R.string.autostart_on_toast, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun requestUpdateCheck() {
+        viewModelScope.launch { runUpdateCheck(manual = true) }
+    }
+
+    private suspend fun runUpdateCheck(manual: Boolean) {
+        if (_updateState.value is UpdateUiState.Checking) return
+        _updateState.value = UpdateUiState.Checking
+        when (val result = updateChecker.check()) {
+            is UpdateResult.UpToDate -> {
+                versionRepository.markUpToDate(System.currentTimeMillis())
+                _updateState.value = UpdateUiState.UpToDate(result.versionName)
+                Toast.makeText(getApplication(), R.string.update_up_to_date, Toast.LENGTH_SHORT).show()
+            }
+            is UpdateResult.Available -> {
+                versionRepository.recordLatest(result.info, System.currentTimeMillis())
+                _updateState.value = UpdateUiState.Available(
+                    result.info.versionName, result.info.body, result.info.links,
+                )
+            }
+            UpdateResult.NoSource -> _updateState.value = UpdateUiState.Idle
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_updateState.value is UpdateUiState.Available) _updateState.value = UpdateUiState.Idle
+    }
 }
 
 @Composable
@@ -249,6 +324,8 @@ fun AppGate() {
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val gateState by vm.gateState.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
+    val autostart by vm.autostart.collectAsStateWithLifecycle()
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
     val app = vm.getApplication<Application>()
 
     val cloudEnabled = BuildConfigSaltProvider().available()
@@ -276,26 +353,30 @@ fun AppGate() {
         LocalSyncActions provides SyncActions { vm.syncNow() },
         LocalCloudStatus provides cloudStatus,
         LocalCloudRestoreAction provides { vm.restoreFromCloud() },
+        LocalAutostartEnabled provides autostart,
+        LocalAutostartActions provides AutostartActions(toggle = vm::toggleAutostart),
+        LocalUpdateState provides updateState,
+        LocalUpdateActions provides UpdateUiActions(checkUpdate = vm::requestUpdateCheck),
     ) {
-        when (val current = gateState) {
-            GateViewModel.GateState.Login -> {
-                val loginViewModel: LoginViewModel = viewModel(
-                    key = "first_login",
-                    factory = LoginViewModel.factory(app, vm.authManager),
-                )
-                val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
-                LoginScreen(viewModel = loginViewModel, addAccount = false)
-                LaunchedEffect(loginViewModel) { loginViewModel.begin() }
-                DisposableEffect(loginViewModel) {
-                    onDispose { loginViewModel.cancel() }
+        Box(Modifier.fillMaxSize()) {
+            when (val current = gateState) {
+                GateViewModel.GateState.Login -> {
+                    val loginViewModel: LoginViewModel = viewModel(
+                        key = "first_login",
+                        factory = LoginViewModel.factory(app, vm.authManager),
+                    )
+                    val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
+                    LoginScreen(viewModel = loginViewModel, addAccount = false)
+                    LaunchedEffect(loginViewModel) { loginViewModel.begin() }
+                    DisposableEffect(loginViewModel) {
+                        onDispose { loginViewModel.cancel() }
+                    }
+                    LaunchedEffect(loginState) {
+                        (loginState as? LoginUiState.LoggedIn)?.let { vm.onLoggedIn(it.accountKey) }
+                    }
                 }
-                LaunchedEffect(loginState) {
-                    (loginState as? LoginUiState.LoggedIn)?.let { vm.onLoggedIn(it.accountKey) }
-                }
-            }
 
-            is GateViewModel.GateState.Main -> {
-                Box(Modifier.fillMaxSize()) {
+                is GateViewModel.GateState.Main -> {
                     ArcoNavHost()
                     LaunchedEffect(Unit) { vm.autoSync() }
                     if (current.showLoginOverlay) {
@@ -333,6 +414,7 @@ fun AppGate() {
                     }
                 }
             }
+            UpdateDialogHost(updateState, onClose = vm::dismissUpdateDialog)
         }
     }
 }

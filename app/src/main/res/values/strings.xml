@@ -67,32 +67,26 @@
     <string name="season_field_show">展示期</string>
     <string name="season_ann_id">ann_id %1$d</string>
 
-    <!-- ── M6 · 关于页（规格 §8.5.3 六段式 + §9 W-25~W-29 + D-15 安全等级）── -->
+    <!-- ── M6 · 关于页（精简：作者 + 检查更新）── -->
     <string name="about_screen_title">关于</string>
     <string name="my_section_about">关于</string>
     <string name="my_about_title">关于 Arco</string>
     <string name="my_about_subtitle">版本、数据与隐私说明</string>
-    <string name="about_section_software">软件</string>
-    <string name="about_software_desc">Arco 是《原神》千星奇域「元素战争：猛弓」关卡的个人战绩助手，用于记录与分析你的逐局战绩。</string>
-    <string name="about_section_version">版本</string>
-    <string name="about_version_line">版本 %1$s（%2$d）</string>
-    <string name="about_build_type">构建类型：%1$s</string>
-    <string name="about_section_tips">提示</string>
-    <string name="about_tip_30d">官方仅保留最近约 30 天的逐局记录，Arco 每次同步都会存档。</string>
-    <string name="about_tip_regular">建议定期打开 Arco 同步，以免超过 30 天的战绩无法找回。</string>
-    <string name="about_section_data">数据与隐私</string>
-    <string name="about_data_source">数据来源：千星奇域官方接口。</string>
-    <string name="about_data_storage">存储方式：数据保存在本机数据库；开启云同步后，战绩类数据会同步到腾讯云 CloudBase。</string>
-    <string name="about_data_credential">登录凭据只保存在本机，绝不会上传。</string>
-    <string name="about_data_avatar">昵称与头像来自千星奇域的公开资料，与你在游戏内看到的一致。</string>
-    <string name="about_data_avatar_placeholder">未设置自定义头像的玩家，其头像取自官方资源，与游戏内一致。</string>
-    <string name="about_data_security">云账号采用按 UID 派生的密码，用于小圈子内的账号隔离，并非强安全边界：知道你的 gameUid 的人理论上能推导出密码。因此云端只存放战绩类低敏感数据。</string>
-    <string name="about_section_thanks">致谢</string>
-    <string name="about_thanks">感谢《原神》团队带来的游戏，也感谢每一位使用与反馈的玩家。</string>
-    <string name="about_section_feedback">反馈</string>
-    <string name="about_feedback_title">反馈与交流</string>
-    <string name="about_feedback_subtitle">前往 B 站主页（将在浏览器中打开）</string>
     <string name="about_no_browser">未找到可打开链接的浏览器</string>
+    <string name="about_author">作者</string>
+    <string name="about_check_update">检查更新</string>
+    <string name="about_version_only">版本 %1$s</string>
+
+    <!-- ── T8c · 我的页通用卡 + 更新弹窗 ── -->
+    <string name="my_section_general">通用</string>
+    <string name="autostart_title">开机自启</string>
+    <string name="autostart_subtitle">开机后自动运行并同步战绩</string>
+    <string name="autostart_on_toast">已开启开机自启</string>
+    <string name="update_dialog_title">发现新版本</string>
+    <string name="update_up_to_date">当前已是最新版本</string>
+    <string name="update_close">关闭</string>
+    <string name="update_download_page">下载页面</string>
+    <string name="update_default_link">下载</string>
 
     <!-- ── M6 · 空/错态补全：W-03 久未同步提醒（≥21天）+ W-12 KDA 口径脚注 ── -->
     <string name="home_stale_sync_body">已有 %1$d 天未同步。官方仅保留最近约 30 天的逐局战绩，超过后无法找回。</string>
