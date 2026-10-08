@@ -97,7 +97,7 @@ class HomeViewModel(
             ready = true,
             summary = summarize(matches, plan.window),
             records = records,
-            buckets = buildTrendBuckets(matches, plan.window, today(plan.window.boundaryHour)),
+            buckets = buildTrendBuckets(matches, plan.window, today(plan.window.boundaryHour), plan.window.boundaryHour),
             visibleCount = minOf(requested, records.size),
             hasAnyLocalRecord = earliest != null,
             currentHour = currentHour(),

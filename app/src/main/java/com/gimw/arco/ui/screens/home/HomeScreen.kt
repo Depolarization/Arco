@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -79,22 +81,27 @@ import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.MatchStatsSummary
 import com.gimw.arco.domain.stats.MatchOutcome
 import com.gimw.arco.domain.stats.outcome
+import com.gimw.arco.domain.stats.summarize
 import com.gimw.arco.domain.time.gameDay
+import com.gimw.arco.domain.util.niceTicks
+import com.gimw.arco.domain.util.wilsonBounds
 import com.gimw.arco.ui.components.ActivityHoursChart
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.BarChart
 import com.gimw.arco.ui.components.KpiTile
 import com.gimw.arco.ui.components.LineChart
+import com.gimw.arco.ui.components.ResultFlow
 import com.gimw.arco.ui.components.ResultTag
-import com.gimw.arco.ui.components.ResultTimeline
 import com.gimw.arco.ui.components.SegmentedBar
+import com.gimw.arco.ui.components.resultColor
 import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.FailureKind
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
+import com.gimw.arco.ui.theme.LocalSemanticColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -580,16 +587,38 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                 emptyContent = empty,
             )
 
+            // 胜率：固定 0–100% 域 + 95% Wilson 置信带（D6），50% 基准虚线
             TrendMetric.WIN_RATE -> LineChart(
                 data = buckets.map { it.winRate },
+                xLabels = buckets.map { it.label },
+                fixedMin = 0.0,
+                fixedMax = 1.0,
+                yTicks = listOf(0.0, 0.25, 0.5, 0.75, 1.0),
+                yLabel = { String.format(Locale.US, "%.0f%%", it * 100) },
+                confidence = buckets.map { b ->
+                    if (b.winCount + b.loseCount > 0) wilsonBounds(b.winCount, b.loseCount) else null
+                },
                 baseline = 0.5,
                 emptyContent = empty,
             )
 
-            TrendMetric.KDA -> LineChart(
-                data = buckets.map { it.kda },
-                emptyContent = empty,
-            )
+            // KDA：0 基 + niceTicks 定域，步长 <1 时标签走 1 位小数
+            TrendMetric.KDA -> {
+                val kmax = buckets.mapNotNull { it.kda }.maxOrNull()
+                val kt = if (kmax != null) niceTicks(0.0, kmax) else listOf(0.0)
+                LineChart(
+                    data = buckets.map { it.kda },
+                    xLabels = buckets.map { it.label },
+                    fixedMin = 0.0,
+                    fixedMax = kt.last(),
+                    yTicks = kt,
+                    yLabel = {
+                        if (kt.size >= 2 && kt[1] - kt[0] < 1.0) String.format(Locale.US, "%.1f", it)
+                        else String.format(Locale.US, "%.0f", it)
+                    },
+                    emptyContent = empty,
+                )
+            }
         }
     }
 }
@@ -601,21 +630,35 @@ private fun metricLabelRes(metric: TrendMetric): Int = when (metric) {
     TrendMetric.KDA -> R.string.home_metric_kda
 }
 
-// ── 分区 C · 节奏 ────────────────────────────────────────────────
+// ── 分区 C · 节奏（T9 §5：拆两张卡）────────────────────────────
 @Composable
 private fun RhythmSection(summary: MatchStatsSummary, currentHour: Int, timelineResults: List<String?>) {
-    SectionCard(R.string.home_section_rhythm) {
-        Text(stringResource(R.string.home_active_hours), style = MaterialTheme.typography.labelMedium)
+    val hourAnchors = intArrayOf(0, 4, 8, 12, 16, 20, 24)
+    SectionCard(R.string.home_active_hours) {
         ActivityHoursChart(
             counts = summary.hourCounts.toIntArray(),
             currentHour = currentHour,
+            hourLabels = hourAnchors.map { stringResource(R.string.home_hour_label, it) },
             emptyContent = ChartEmpty(),
         )
-        Spacer(Modifier.height(ArcoSpacing.md))
-        Text(stringResource(R.string.home_result_flow), style = MaterialTheme.typography.labelMedium)
-        ResultTimeline(
+    }
+    SectionCard(R.string.home_result_flow) {
+        ResultFlow(
             results = timelineResults,
             contentDescription = stringResource(R.string.home_timeline_desc, summary.matchCount),
+        )
+        Spacer(Modifier.height(ArcoSpacing.md))
+        Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+            FlowLegend(R.string.result_win, "WIN")
+            FlowLegend(R.string.result_lose, "LOSE")
+            FlowLegend(R.string.result_finished, "FINISHED")
+            FlowLegend(R.string.result_unfinished, "UNFINISHED")
+        }
+        Spacer(Modifier.height(ArcoSpacing.sm))
+        Text(
+            stringResource(R.string.home_timeline_desc, summary.matchCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(ArcoSpacing.md))
         Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
@@ -640,6 +683,30 @@ private fun RhythmSection(summary: MatchStatsSummary, currentHour: Int, timeline
                 value = formatSigned(summary.currentStreak),
             )
         }
+    }
+}
+
+// 走势图例：10dp 色块 + 文案，色与 ResultFlow 同源（resultColor）。
+@Composable
+private fun FlowLegend(@StringRes labelRes: Int, result: String) {
+    val semantic = LocalSemanticColors.current
+    val scheme = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(10.dp)
+                .background(
+                    resultColor(result, semantic.win, semantic.lose, scheme.onSurfaceVariant, scheme.outlineVariant),
+                    RoundedCornerShape(2.dp),
+                )
+        )
+        Spacer(Modifier.width(ArcoSpacing.xs))
+        Text(
+            stringResource(labelRes),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 

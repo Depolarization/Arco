@@ -29,12 +29,14 @@ const val HOME_PAGE_SIZE = 20
 /** 实体 → 分析层入参（§4.3 语义已在上游落库时定稿，这里只是换壳）。 */
 fun MatchEntity.toDomainMatch(): Match = Match(playAt, kill, death, assist, result)
 
-/** 分区 B 的一桶：桶标签 + 该桶的（场次 N, 胜率, KDA）。 */
+/** 分区 B 的一桶：桶标签 + 该桶的（场次 N, 胜率, KDA, 胜数, 负数）。胜/负数供 Wilson 区间（T9 §4.2）。 */
 data class TrendBucket(
     val label: String,
     val matchCount: Int,
     val winRate: Double?,
     val kda: Double?,
+    val winCount: Int,
+    val loseCount: Int,
 )
 
 enum class TrendMetric { COUNTS, WIN_RATE, KDA }
@@ -74,8 +76,14 @@ fun formatClock(epochSecond: Long): String =
 /**
  * 分区 B 分桶（§8.0.4）：逐桶调 summarize，桶窗口左边界不外溢（周/月桶首日早于窗口首日时按窗口首日裁剪）。
  * 桶区间上界取 min(窗口末, 今天)：未来日期不铺空桶。
+ * 桶端点按 boundaryHour 游戏天取 epoch（§7）；周/月锚点仍是日历周（周一）/日历月（1 日），换日分界不改锚点定义。
  */
-fun buildTrendBuckets(matches: List<Match>, window: TimeWindow, today: LocalDate): List<TrendBucket> {
+fun buildTrendBuckets(
+    matches: List<Match>,
+    window: TimeWindow,
+    today: LocalDate,
+    boundaryHour: Int,
+): List<TrendBucket> {
     val spanEnd = minOf(window.to, today)
     if (window.from > spanEnd) return emptyList()
     val out = ArrayList<TrendBucket>()
@@ -83,7 +91,7 @@ fun buildTrendBuckets(matches: List<Match>, window: TimeWindow, today: LocalDate
         TrendGranularity.DAY -> {
             var cursor = window.from
             while (cursor <= spanEnd) {
-                addBucket(out, matches, window, cursor, cursor, cursor.format(labelDay))
+                addBucket(out, matches, window, cursor, cursor, cursor.format(labelDay), boundaryHour)
                 cursor = cursor.plusDays(1)
             }
         }
@@ -91,7 +99,7 @@ fun buildTrendBuckets(matches: List<Match>, window: TimeWindow, today: LocalDate
         TrendGranularity.WEEK -> {
             var cursor = window.from.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             while (cursor <= spanEnd) {
-                addBucket(out, matches, window, cursor, cursor.plusDays(6), cursor.format(labelDay))
+                addBucket(out, matches, window, cursor, cursor.plusDays(6), cursor.format(labelDay), boundaryHour)
                 cursor = cursor.plusDays(7)
             }
         }
@@ -100,7 +108,7 @@ fun buildTrendBuckets(matches: List<Match>, window: TimeWindow, today: LocalDate
             var cursor = window.from.withDayOfMonth(1)
             while (cursor <= spanEnd) {
                 val end = cursor.with(TemporalAdjusters.lastDayOfMonth())
-                addBucket(out, matches, window, cursor, end, cursor.format(labelMonth))
+                addBucket(out, matches, window, cursor, end, cursor.format(labelMonth), boundaryHour)
                 cursor = cursor.plusMonths(1)
             }
         }
@@ -115,10 +123,11 @@ private fun addBucket(
     bucketStart: LocalDate,
     bucketEnd: LocalDate,
     label: String,
+    boundaryHour: Int,
 ) {
-    val sub = TimeWindow(maxOf(bucketStart, window.from), bucketEnd)
+    val sub = TimeWindow(maxOf(bucketStart, window.from), bucketEnd, boundaryHour)
     val summary = summarize(matches.filter { sub.contains(it.playAt) }, sub)
-    out += TrendBucket(label, summary.matchCount, summary.winRate, summary.kda)
+    out += TrendBucket(label, summary.matchCount, summary.winRate, summary.kda, summary.win, summary.lose)
 }
 
 // ── 显示格式化（§8.0.3：等宽由 TextStyle.tabularNumbers 负责，这里只管口径与小数位） ──

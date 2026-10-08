@@ -123,6 +123,7 @@
     <string name="home_active_hours">活跃时段</string>
     <string name="home_result_flow">对局走势</string>
     <string name="home_timeline_desc">共 %1$d 局</string>
+    <string name="home_hour_label">%1$d 时</string>
     <string name="home_streak_longest_win">最长连胜</string>
     <string name="home_streak_longest_lose">最长连败</string>
     <string name="home_streak_current_win">当前连胜</string>
