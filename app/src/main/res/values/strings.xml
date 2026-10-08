@@ -143,4 +143,17 @@
         <item>周六</item>
         <item>周日</item>
     </string-array>
+
+    <!-- T9 §6 逐局记录页（结果四态标签复用上方 result_*）-->
+    <string name="records_dock_date">%1$d月%2$d日</string>
+    <string name="records_prev_day">前一天</string>
+    <string name="records_next_day">后一天</string>
+    <string name="records_palette_day">%1$d年%2$d月%3$d日</string>
+    <string name="records_palette_sub">%1$s · %2$d 局</string>
+    <string name="records_match_kda">K %1$s / D %2$s / A %3$s</string>
+    <string name="records_play_with">与 %1$s 同玩%2$s</string>
+    <string name="records_detail_title">%1$d月%2$d日 %3$s</string>
+    <string name="records_raw_toggle">查看原始字段</string>
+    <string name="records_raw_collapse">收起原始字段</string>
+    <string name="records_close">关闭</string>
 </resources>
