@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QueryStats
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -58,11 +59,13 @@ import androidx.navigation.compose.rememberNavController
 import com.gimw.arco.R
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.screens.home.HomeScreen
+import com.gimw.arco.ui.screens.records.RecordsScreen
 import com.gimw.arco.ui.screens.my.MyScreen
 import com.gimw.arco.ui.about.AboutScreen
 import com.gimw.arco.ui.screens.season.SeasonScreen
 
 private const val ROUTE_HOME = "home"
+private const val ROUTE_RECORDS = "records"
 private const val ROUTE_MY = "my"
 
 /** 二级页路由（§8.5.1）：🔴 不进 destinations，也因此永远不可能成为 startDestination。 */
@@ -78,6 +81,7 @@ private data class ArcoDestination(
 // 🔴 拓展位：destination 列表驱动，加页只改这一处（规格 §8.1）
 private val destinations = listOf(
     ArcoDestination(ROUTE_HOME, Icons.Outlined.QueryStats, R.string.nav_home),
+    ArcoDestination(ROUTE_RECORDS, Icons.Outlined.ReceiptLong, R.string.nav_records),
     ArcoDestination(ROUTE_MY, Icons.Outlined.Person, R.string.nav_my),
 )
 
@@ -219,6 +223,7 @@ fun ArcoNavHost() {
                         modifier = Modifier.fillMaxSize().weight(1f),
                     ) {
                         composable(ROUTE_HOME) { HomeScreen() }
+                        composable(ROUTE_RECORDS) { RecordsScreen() }
                         composable(ROUTE_MY) {
                             MyScreen(
                                 onAbout = { navController.navigate(ROUTE_ABOUT) },

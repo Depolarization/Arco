@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Arco</string>
     <string name="nav_home">游玩</string>
+    <string name="nav_records">逐局记录</string>
     <string name="nav_my">我的</string>
     <string name="action_back">返回</string>
     <string name="login_title">Arco</string>
