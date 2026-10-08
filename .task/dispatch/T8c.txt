@@ -1,0 +1,234 @@
+# T8c · 我的页开机自启开关 + 关于页精简 + 更新检查弹窗接线
+
+你是 Arco 工程子代理（T8c）。工程根 `d:\AndroidStudioProjects\Arco`，包名 `com.gimw.arco`。
+严格按本派单执行，不猜测、不扩张；完成后报告 ≤200 字（结论+commit+证据路径），细节写探针。
+
+## 0. 纪律
+- 探针 `.task/progress/T8c.md`：开工写 `doing`，每步更新，收工写 `done`。
+- 分步 commit，前缀 `T8:`；只 add 独占文件。
+- 禁止改：HomeScreen、SeasonScreen、LoginScreen、ArcoNavHost、数据层、build.gradle、Manifest。
+- 🔴 更新检查全程无 Cookie/鉴权头；网络失败静默、不崩。
+
+## 1. 独占文件
+- 新建 `app/src/main/java/com/gimw/arco/data/keepalive/AutostartPreference.kt`
+- 新建 `app/src/main/java/com/gimw/arco/ui/login/AutostartContract.kt`
+- 新建 `app/src/main/java/com/gimw/arco/ui/login/AutostartRouting.kt`
+- 新建 `app/src/main/java/com/gimw/arco/ui/update/UpdateContract.kt`
+- 新建 `app/src/main/java/com/gimw/arco/ui/update/UpdateDialogs.kt`
+- 改 `app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt`（仅插入「通用」卡，其余一行不动）
+- 改 `app/src/main/java/com/gimw/arco/ui/about/AboutScreen.kt`（整体重写）
+- 改 `app/src/main/java/com/gimw/arco/ui/login/AppGate.kt`
+- 改 `app/src/main/res/values/strings.xml`
+
+已可用的上游产出（T8b，勿改）：
+- `com.gimw.arco.data.update.UpdateChecker(http: OkHttpClient, json: Json, currentVersionName, currentVersionCode)`，
+  `suspend fun check(): UpdateResult`（`UpdateResult.UpToDate(versionName)` / `Available(info: RemoteUpdateInfo, source)` / `NoSource`，不抛异常）
+- `RemoteUpdateInfo(versionName, versionCode, body, publishedAt, links)`；`UpdateLink(platform, label, url)`
+- `com.gimw.arco.data.update.AppVersionRepository(context)`：
+  `recordCurrent(name, code)` / `recordLatest(info, atMs)` / `markUpToDate(atMs)` / `observe()` / `snapshot()`
+- `com.gimw.arco.data.update.UpdateMirror.RELEASES_URL`
+
+## 2. 开机自启（数据 + 契约 + 路由）
+### 2.1 AutostartPreference.kt（参照 data/window/WindowPreferences.kt 的 DataStore 写法）
+```kotlin
+private val Context.autostartDataStore by preferencesDataStore(name = "arco_autostart.preferences_pb")
+class AutostartPreference(context: Context) {
+    val enabled: Flow<Boolean> = store.data.map { it[KEY] ?: false }
+    suspend fun setEnabled(value: Boolean) { store.edit { it[KEY] = value } }
+}
+```
+booleanPreferencesKey("autostart_enabled")。
+
+### 2.2 AutostartContract.kt
+```kotlin
+data class AutostartActions(val toggle: () -> Unit)
+val LocalAutostartEnabled = compositionLocalOf<Boolean> { false }
+val LocalAutostartActions = compositionLocalOf<AutostartActions> { error("AutostartActions 未提供") }
+```
+
+### 2.3 AutostartRouting.kt
+`fun openAutostartSettings(context: Context): Boolean`：依次准备下列厂商 Intent，
+🔴 每个都先用 `packageManager.resolveActivity(intent, 0) != null` 判定，可解析才 startActivity
+（带 FLAG_ACTIVITY_NEW_TASK），并立即返回 true；全部不可解析返回 false。
+- MIUI：component `com.miui.securitycore/com.miui.permcenter.autostart.AutoStartManagementActivity`
+- EMUI：`com.huawei.systemmanager/.startupmgr.ui.StartupNormalAppManage`
+- ColorOS：`com.coloros.safecenter/.startupapp.StartupAppListActivity`
+- vivo：`com.iqoo.secure/.ui.phoneoptimize.BgStartUpManager`
+Intent 用 setClassName/setComponent；startActivity 也要 try/catch（异常→尝试下一个）。
+
+## 3. MyScreen 插入「通用」卡
+在 item("accounts") 与 item("about") 之间：
+```kotlin
+item(key = "general") {
+    SectionCard(title = stringResource(R.string.my_section_general)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable { LocalAutostartActions.current.toggle() }
+                .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.autostart_title), style = bodyLarge)
+                Text(stringResource(R.string.autostart_subtitle), style = bodySmall,
+                    color = onSurfaceVariant)
+            }
+            Switch(checked = LocalAutostartEnabled.current, onCheckedChange = null)
+        }
+    }
+}
+```
+import androidx.compose.material3.Switch、LocalAutostart*。账号卡/关于卡其余代码一律不动。
+
+## 4. 更新检查 UI 契约
+`ui/update/UpdateContract.kt`：
+```kotlin
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val versionName: String) : UpdateUiState
+    data class Available(
+        val versionName: String,
+        val releaseNotes: String?,
+        val links: List<UpdateLink>,
+    ) : UpdateUiState
+}
+data class UpdateUiActions(val checkUpdate: () -> Unit)
+val LocalUpdateState = compositionLocalOf<UpdateUiState> { UpdateUiState.Idle }
+val LocalUpdateActions = compositionLocalOf<UpdateUiActions> { error("UpdateUiActions 未提供") }
+```
+
+## 5. 更新弹窗（ui/update/UpdateDialogs.kt）
+```kotlin
+@Composable
+fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit)
+```
+state 非 Available → 不渲染。AlertDialog：
+- title：`update_dialog_title`
+- text：Column(verticalScroll)：releaseNotes 非空白才显示（bodyMedium）
+- confirmButton：Column(horizontalAlignment=End)：
+  - 按平台过滤：`links.filter { it.platform.equals("android", true) && it.url.isNotBlank() }`
+  - 过滤结果为空 → 一个 TextButton（`update_download_page`），点击 openBrowser(UpdateMirror.RELEASES_URL) 后 onClose()
+  - 否则每个链接一个 TextButton：文案 = label.ifBlank { stringResource(update_default_link) }；
+    点击 openBrowser(url) 后 onClose()
+- dismissButton：TextButton(onClose) { Text(`update_close`) }
+
+openBrowser(context, url)：`Intent(ACTION_VIEW, Uri.parse(url)).addFlags(NEW_TASK)`，
+try startActivity true；catch ActivityNotFoundException → Toast（`about_no_browser`）返回 false。
+
+## 6. AboutScreen 整体重写
+只保留两行（仍用 ARCO_FEEDBACK_URL = "https://space.bilibili.com/560719483"）：
+- 作者行：Row clickable { if (!openBrowser(context, ARCO_FEEDBACK_URL)) scope.launch{snackbar} }，
+  padding vertical12；Text(`about_author`, titleMedium)。🔴 无副标题。
+- 检查更新行：Row clickable { LocalUpdateActions.current.checkUpdate() }，padding vertical12；
+  Column：Text(`about_check_update`, titleMedium)；Spacer(4)；
+  Text(stringResource(`about_version_only`, BuildConfig.VERSION_NAME), bodySmall, onSurfaceVariant)。
+外层 Box + Column（verticalScroll、padding16、spacedBy12），底部 SnackbarHost（沿用现样式）。
+openBrowser 同 §5 逻辑（本文件内私有实现即可）。删除 SectionTitle/Body 等旧私有组件。
+
+## 7. AppGate 接线
+### 7.1 GateViewModel 新增
+```kotlin
+private val autostartPref = AutostartPreference(app)
+private val _autostart = MutableStateFlow(false)
+val autostart: StateFlow<Boolean> = _autostart.asStateFlow()
+
+private val versionRepository = AppVersionRepository(app)
+private val updateChecker = UpdateChecker(
+    OkHttpClient(),
+    Json { ignoreUnknownKeys = true },
+    BuildConfig.VERSION_NAME,
+    BuildConfig.VERSION_CODE,
+)
+private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+```
+init 中：
+- 现有 launch（登录判定）之外**另起一个独立 launch**：
+  `versionRepository.recordCurrent(VERSION_NAME, VERSION_CODE)` 后 `runUpdateCheck(manual=false)`。
+- 另起 launch 收集 autostartPref.enabled 并赋给 _autostart。
+
+方法：
+```kotlin
+fun toggleAutostart() {
+    val target = !_autostart.value
+    viewModelScope.launch {
+        autostartPref.setEnabled(target)
+        if (target) {
+            KeepAliveSchedule.schedule(getApplication())
+            if (!AutostartRouting.openAutostartSettings(getApplication())) {
+                Toast.makeText(getApplication(), R.string.autostart_on_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+fun requestUpdateCheck() { viewModelScope.launch { runUpdateCheck(manual = true) } }
+
+private suspend fun runUpdateCheck(manual: Boolean) {
+    if (_updateState.value is UpdateUiState.Checking) return
+    _updateState.value = UpdateUiState.Checking
+    when (val result = updateChecker.check()) {
+        is UpdateResult.UpToDate -> {
+            versionRepository.markUpToDate(System.currentTimeMillis())
+            _updateState.value = UpdateUiState.UpToDate(result.versionName)
+            Toast.makeText(getApplication(), R.string.update_up_to_date, Toast.LENGTH_SHORT).show()
+        }
+        is UpdateResult.Available -> {
+            versionRepository.recordLatest(result.info, System.currentTimeMillis())
+            _updateState.value = UpdateUiState.Available(
+                result.info.versionName, result.info.body, result.info.links,
+            )
+        }
+        UpdateResult.NoSource -> _updateState.value = UpdateUiState.Idle
+    }
+}
+
+fun dismissUpdateDialog() {
+    if (_updateState.value is UpdateUiState.Available) _updateState.value = UpdateUiState.Idle
+}
+```
+
+### 7.2 AppGate()
+- collect autostart、updateState。
+- CompositionLocalProvider 增加：
+  LocalAutostartEnabled provides autostart；
+  LocalAutostartActions provides AutostartActions(toggle = vm::toggleAutostart)；
+  LocalUpdateState provides updateState；
+  LocalUpdateActions provides UpdateUiActions(checkUpdate = vm::requestUpdateCheck)。
+- provider 内容用 `Box(Modifier.fillMaxSize()) { 现有 when(gateState){...}; UpdateDialogHost(updateState, onClose = vm::dismissUpdateDialog) }`
+  包裹（Login/Main 两态下都能弹窗）。
+
+## 8. strings.xml
+先对下列串逐个在 app/src grep（排除 strings.xml 自身），零引用才删：
+about_section_software、about_software_desc、about_section_version、about_version_line、
+about_build_type、about_section_tips、about_tip_30d、about_tip_regular、about_section_data、
+about_data_source、about_data_storage、about_data_credential、about_data_avatar、
+about_data_avatar_placeholder、about_data_security、about_section_thanks、about_thanks、
+about_section_feedback、about_feedback_title、about_feedback_subtitle。
+保留：about_screen_title、about_no_browser、my_about_title、my_about_subtitle。
+新增：
+```xml
+<string name="my_section_general">通用</string>
+<string name="autostart_title">开机自启</string>
+<string name="autostart_subtitle">开机后自动运行并同步战绩</string>
+<string name="autostart_on_toast">已开启开机自启</string>
+<string name="about_author">作者</string>
+<string name="about_check_update">检查更新</string>
+<string name="about_version_only">版本 %1$s</string>
+<string name="update_dialog_title">发现新版本</string>
+<string name="update_up_to_date">当前已是最新版本</string>
+<string name="update_close">关闭</string>
+<string name="update_download_page">下载页面</string>
+<string name="update_default_link">下载</string>
+```
+
+## 9. 验证（亲跑并在探针记录）
+```powershell
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+./gradlew :app:assembleDebug :app:testDebugUnitTest --console=plain
+```
+BUILD SUCCESSFUL、测试失败 0（当前基线 113 个测试）。
+
+## 10. 建议分步 commit
+1. `T8: 我的页新增开机自启开关（DataStore 持久化 + 厂商授权页跳转）`
+2. `T8: 关于页精简为作者/检查更新，启动自动检查与多链接弹窗（系统浏览器打开）`

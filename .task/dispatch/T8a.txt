@@ -1,0 +1,74 @@
+# T8a · 我的页裁剪 + 账号管理卡照抄 GIGI
+
+你是 Arco 工程子代理（T8a）。工程根 `d:\AndroidStudioProjects\Arco`，包名 `com.gimw.arco`。
+严格按本派单执行，不猜测、不扩张；完成后报告 ≤200 字（结论+commit+证据路径），细节写探针。
+
+## 0. 纪律
+- 探针 `.task/progress/T8a.md`：开工写 `doing`，每完成一步更新，收工写 `done`。
+- 分步 commit，前缀 `T8:`；只 `git add` 你独占的文件。
+- 禁止改：HomeScreen、SeasonScreen、LoginScreen、AppGate、SyncContract、Manifest、数据层（除删除 data/backup）。
+
+## 1. 独占文件
+- 改：`app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt`
+- 改：`app/src/main/java/com/gimw/arco/ui/navigation/ArcoNavHost.kt`（仅：MyScreen 调用去掉 onManageSeasons 实参与形参传递；其余一行不动）
+- 删：`app/src/main/java/com/gimw/arco/ui/screens/my/backup/BackupViewModel.kt`（整目录若空一并删）
+- 删：`app/src/main/java/com/gimw/arco/data/backup/`（BackupCodec.kt、BackupModels.kt、BackupRepository.kt）
+- 删：`app/src/test/java/com/gimw/arco/data/backup/BackupCodecTest.kt`（空目录一并删）
+- 改：`app/src/main/res/values/strings.xml`（规则见 §4）
+
+## 2. MyScreen 目标结构
+只保留两个内容区：**账号管理卡** + **关于入口卡**（AboutEntryRow 原样保留）。
+移除：SyncSection 及其小标题、SeasonSection 及其小标题与 LocalRepository observeSeasons 收集、
+BackupSection 及其小标题；移除 onManageSeasons 形参；移除 LazyColumn 之外因此不再使用的 import 与私有函数
+（CurrentAccountCard、OtherAccountRow 旧布局全删）。
+
+**账号管理卡完全照抄 GIGI 结构**，参照只读文件：
+`D:\AndroidStudioProjects\GIGI\app\src\main\java\com\gigi\tcg\ui\screens\my\MyRoute.kt`
+（SectionCard / AccountRow / AddAccountRow / LogoutRow，行内常量 MyRowHorizontalPadding=16dp、MyAccountAvatarSize=48dp）：
+
+1. 外层 filled `Card`（默认圆角），Column(vertical padding 8dp)；
+   卡标题：`my_section_account`，style titleSmall、color primary，padding horizontal16/vertical8。
+2. 每个账号一行 `Row`：clickable(enabled = !isCurrent) { actions.switchAccount(gameUid) }；
+   padding horizontal16 vertical10；垂直居中。
+   - 左：`ArcoAvatar(avatarType, avatarThumbKey, size = 48.dp)`
+   - Column(start=12dp, weight1f)：nickname 非空才显示（titleMedium，maxLines1 Ellipsis；W-24：空则整行不画）；
+     下方 `account_uid`（"UID %1$s"，bodySmall、onSurfaceVariant）
+   - isCurrent 时尾部 Check 图标（Icons.Outlined.Check，tint primary，contentDescription=`account_current`）
+3. `HorizontalDivider(Modifier.padding(vertical=4.dp))`
+4. 添加账号行：Row clickable { actions.addAccount() }，padding h16 v12；
+   Icons.Outlined.Add（onSurfaceVariant）+ `account_add` 文本（bodyLarge，start12）
+5. 退出账号行（仅当存在当前账号）：Row clickable 打开发确认框；padding h16 v12；
+   Icons.AutoMirrored.Outlined.Logout（tint error）+ `account_menu_logout`（bodyLarge、error 色，start12）
+
+LazyColumn：contentPadding 16dp、verticalArrangement spacedBy 16dp（对齐 GIGI）。
+
+登出确认对话框沿用现有 AlertDialog（logout_confirm_title/logout_confirm_message），
+目标=当前账号；确认调 actions.logout(current.gameUid)。不再有每行 MoreVert 菜单。
+
+## 3. ArcoNavHost
+`MyScreen(` 调用去掉 `onManageSeasons = ...`（onAbout 保留）。ROUTE_SEASONS 注册保留不动。
+
+## 4. strings.xml 清理
+对下列候选串逐个在 `app/src` 全工程 grep（排除 strings.xml 自身、排除 .workbuddy/.agent_work），
+**确认零引用才删**，否则保留；🔴 首页仍在用的 sync_running / sync_button / sync_failed_* 等不得删：
+my_section_sync、sync_status_never、sync_success_format、sync_last_time_format、
+my_section_season、season_captured_count、season_current_name、season_current_none、season_manage、
+my_section_backup、backup_hint、backup_export_button、backup_import_button、backup_working、
+backup_export_success、backup_export_failed、backup_import_read_failed、backup_import_bad_json、
+backup_import_unsupported、backup_import_success、backup_import_write_failed、
+backup_import_confirm_title、backup_import_confirm_message、backup_import_confirm_ok、
+cloud_on_format、cloud_last_ok、cloud_last_failed、cloud_restoring、cloud_restore_button。
+不新增任何 string。
+
+## 5. 验证（须亲跑并在探针记录结果）
+PowerShell：
+```powershell
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+两个任务均 BUILD SUCCESSFUL；测试失败数=0。
+
+## 6. 建议分步 commit
+1. `T8: 我的页账号管理卡照抄 GIGI，移除同步/赛季/备份三卡`
+2. `T8: 删除 backup 数据包与 BackupViewModel/测试，清理无引用 strings`
+（可合并为一个 commit。）

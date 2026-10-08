@@ -13,6 +13,7 @@
 
 | 时间 | 主体 | 事件 | 证据 / commit |
 |---|---|---|---|
+| 2026-10-08 19:15 | 主代理 | **T8 完成**：我的页改版（账号管理卡照抄 GIGI，删同步/赛季/备份三卡）+ 开机自启 + 关于页精简 + 启动自动检查更新（三路径端到端真机验证）；DB v2 迁移 101 场不丢；🔴 debug 固定走共存包 com.gimw.arco.debug + DebugCredentialInjector 跨包转移登录态（参照 GIGI） | `72b7f5a`·`4c91ce6`·`7c79f21`·`ed7e4fb`·`83c2a33` |
 | 2026-10-08 17:00 | 主代理 | **M7 收尾**：重启持久化闭环（permmgr 方法 6 + Magisk 开机脚本，三次重启复证）；worker 真机实跑 4.3s SUCCESS；亮/暗截图；规格 §3.4、T7b 探测脚本入库 | commits 见 `git log`（M7: 前缀） |
 | 2026-10-08 13:10 | 主代理 | **进入 M7「无感保活」**：T7 区块落盘；T7a 派单准备（WorkManager 2.10.2 日粒度、复用 Orchestrator 单例、零文案零权限）；T7b 每日探测脚本与 T7c §3.4 文档并行 | 本文件 T7 区块 / `.task/dispatch/T7a.txt` |
 | 2026-10-08 13:00 | 主代理 | **只读审查「authkey / ugc_token 自动续签」**：代码侧已实现（`AuthManager.ensureFreshTokenDetailed`，含单飞/墙钟回拨/自愈）；**缺口＝全工程无任何后台调度**（>5 天不开 App 需重扫）+ 规格无「令牌生命周期」专节。产出改造提示词（零新增文案、用户无感） | `ARCO-保活提示词.md` · 结论见 `.workbuddy-ai/memory/2026-10-08.md` |
@@ -98,7 +99,9 @@
 | T3 · M3 分析层（纯函数 + 单测）+ 首页四分区 + 图表 + `ArcoAvatar` | §11.1 M3 / §6 / §8.3 | ✅ done（2026-10-08；真机亮/暗验收） |
 | T4 · M4 公告与赛季捕获 + 时间窗口/赛季选择器 | §11.1 M4 / §7 | ✅ done（2026-10-08 真机亮/暗验收） |
 | T5 · M5 CloudBase + 跨设备下行 + 导出/导入 + 我的页②③ | §11.1 M5 / §4.2 / §5.6 / §12.5 | 🔄 doing（2026-10-08；T5a∥T5b → T5c；🔴 云现场验证 blocked：缺 ARCO_CLOUD_SALT + 账号预置待确认） |
-| T6 · M6 关于页 + 文案走查 + 空/错态 + 真机冒烟 | §11.1 M6 / §9 | ⬜ pending |
+| T6 · M6 关于页 + 文案走查 + 空/错态 + 真机冒烟 | §11.1 M6 / §9 | ⬜ pending（部分内容已被 T8 取代：关于页改版） |
+| T7 · M7 无感保活 | §11.1 M7 / §3.4 | ✅ done（2026-10-08 真机验收） |
+| T8 · 我的页改版 + 检查更新 + debug 共存 | 用户裁决（2026-10-08） | ✅ done（2026-10-08 真机三路径验证） |
 
 ### T2 · M1 鉴权 + 网关 + protobuf + Room(6 表) + 同步编排
 
@@ -220,6 +223,32 @@
 - **派单文件**：`.task/dispatch/T7a.txt`
 - **探针**：`.task/progress/T7a.md`（T7b：`.agent_work/kv_capture/stoken_watch.md`）
 - **状态**：✅ done（2026-10-08）。证据：99 单测全绿（96+3，主代理亲跑 XML 计数）；release 装机；jobscheduler 周期任务真机可见，24h/CONNECTED/EXPONENTIAL 30m。🔴 MIUI V12 重启持久化已解决：框架开机剥除直设的 op10008，正确路径=以 root 直调 permmgr provider 方法 6（permission 0x4000、action=3、flags=1），授权落 MIUI 自有 active 库；另部署 Magisk `/data/adb/service.d/99-arco-autostart.sh`（dex `/data/adb/arco/grant.zip`）每次开机重放，三次重启复证：op=allow、任务自动重排 RUNNABLE。Worker 真机实跑：4.3s 真实同步 SUCCESS、lastSuccessAt 回写。亮/暗截图齐。T7b 探测首日 rc=0，持续观测 ≥7 天
+
+---
+
+### T8 · 我的页改版 + 检查更新（Windows 版本轮仅评估，完整移植后续单开）
+
+- **范围裁决（用户 2026-10-08）**：本轮只动「我的」页相关；移除赛季=仅移除我的页赛季卡片，同步/备份卡片同理，其余页面（赛季管理页、首页）不动。Windows 只出可行性评估。
+- **档位**：2 档；T8a（我的页）与 T8b（更新数据层）文件不相交可并行；T8c（关于页+弹窗）依赖前两者
+- **T8a 独占文件**：
+  - `app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt`
+  - `app/src/main/java/com/gimw/arco/ui/navigation/ArcoNavHost.kt`（仅去 onManageSeasons 实参）
+  - 删除：`ui/screens/my/backup/BackupViewModel.kt`、`data/backup/**`、`src/test/.../data/backup/BackupCodecTest.kt`
+  - `app/src/main/res/values/strings.xml`（仅删 grep 确认全工程零引用的串）
+- **T8b 独占文件**：新建 `data/update/**` + 其测试；新建 `data/local/entity/AppVersionEntity.kt`、`dao/AppVersionDao.kt`；`data/local/ArcoDatabase.kt`（v1→v2 + Migration，禁 destructive）
+- **T8c 独占文件**：`ui/about/AboutScreen.kt`；新建 `ui/update/**`；`ui/login/AppGate.kt`；`strings.xml`（T8a 完工后）
+- **参照物（只读绝对路径）**：
+  - 账号卡：`D:\AndroidStudioProjects\GIGI\app\src\main\java\com\gigi\tcg\ui\screens\my\MyRoute.kt`（SectionCard/AccountRow 48dp/Divider/AddAccountRow/LogoutRow）
+  - 更新检查：`D:\AndroidStudioProjects\GIGI\app\src\main\java\com\gigi\tcg\data\github\**`（镜像回退 + 版本比较纯函数）
+- **完成标准（全部满足）**：
+  ① 我的页只剩：账号管理卡（GIGI 同款结构）+ 关于入口卡；同步/赛季/备份三卡消失
+  ② 关于页只剩「作者」「检查更新」两行；版本说明只有版本号
+  ③ 启动自动检查更新：有更新→对话框（链接按当前平台过滤，系统浏览器打开）；无更新→仅短提示；失败静默不崩不踢下线
+  ④ DB v2 迁移真机不丢数据（升级后场次仍为 100）；版本信息落 app_version 表
+  ⑤ 全单测绿（删除 backup 测试后总数相应变化）；真机亮/暗截图；commit 前缀 `T8:`；子代理报告 ≤200 字
+- **派单**：`.task/dispatch/T8a.txt`、`T8b.txt`、`T8c.txt`；**探针**：`.task/progress/T8a.md` 等
+- **状态**：✅ done（2026-10-08）。实现 commit：`72b7f5a`（我的页）→`4c91ce6`（更新数据层+DB v2）→`7c79f21`（开机自启）→`ed7e4fb`（关于页+弹窗）→`83c2a33`（debug 共存+注入器）。主代理真机独立复算：旧包 DB v1→v2 迁移 **101 场完整**；共存包冷启动直接进主页；更新弹窗自动弹出（Windows 链接被平台过滤隐藏）、点击调系统浏览器打开 GitHub；关于页手动触发同弹窗；manifest 改 0.1.0 后仅「当前已是最新版本」Toast；亮/暗截图齐；**113 单测全绿**。场次口径澄清：近 7 天窗口 100 + 窗口外 1 = 101。Windows 版：仅完成可行性评估（CMP 1.8 + Room KMP），完整实现后续单开。
+  - 🔴🔴 **铁律入库**：① debug variant 固定，不许再切；② debug 走共存包 `applicationIdSuffix=.debug`；③ 禁止卸载用户已登录的包（Keystore 密钥卸载即销毁）；跨包登录态只走 DebugCredentialInjector export/import。
 
 ---
 

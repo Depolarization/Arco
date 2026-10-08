@@ -32,7 +32,7 @@
 | 项 | 值 |
 |---|---|
 | 工程根 | `D:\AndroidStudioProjects\Arco` |
-| 包名 | **`com.gimw.arco`**（`namespace` = `applicationId`；Arco 是 GIMW 大项目的一部分；**装机后不可改**） |
+| 包名 | **`com.gimw.arco`**（release/正式）；**debug 固定走共存包 `com.gimw.arco.debug`**（标签 Arco.debug，与正式版同机共存；`namespace` = `com.gimw.arco`；Arco 是 GIMW 大项目的一部分） |
 | 关卡 | `level_id = 7027512957`（「元素战争：猛弓」，**本期唯一关卡**） |
 | 云 | 腾讯云 CloudBase，环境 `mw-mb1-d0g66zqrs01c46114` |
 | 测试真机 | **Redmi K30 5G**（已就位，长期可用）<br>adb 序列号 **`2162f16c`**（2026-10-07 核实已连接）· Android **10 / API 29** · arm64-v8a |
@@ -68,6 +68,9 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 - **UI 出现的每个数字都必须能追溯到规格 §2 的某个字段**；追溯不到 → 禁止显示。
 - 🔴 **不用 WorkBuddy 内置 subagent / 团队类工具**（`Agent` / `SendMessage` / `TaskStop` / `TeamCreate` / `TeamDelete` 一律禁用）；
   子代理**只走 CLI 通道**（`subagent-cli-ops` 的 `$CLI`，即 `qoderclicn.exe`）。
+- 🔴🔴 **构建 variant 铁律（2026-10-08 用户裁决）**：
+  ① 日常**固定 debug variant，不许再切**；② debug 走共存包（`applicationIdSuffix=.debug`），产物 `com.gimw.arco.debug`；
+  ③ **禁止卸载用户已登录的包**（Keystore 密钥卸载即销毁，丢登录态）；跨包转移登录态只走 DebugCredentialInjector 的 export/import（参照 GIGI）。
 
 ---
 
@@ -87,6 +90,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | **M5** | CloudBase 接入 + 云账号静默登录 + 跨设备下行 + 导出/导入 + `profiles` + 我的页②③ | ✅ **完成（2026-10-08 真机云端 E2E 验收通过）** | **T5a** 导出/导入亮暗验收；**T5b** 云封装；**T5c** 下行 R1–R7；**T5d 🔴 规格偏离（用户裁决）：该环境无文档库、只有 PostgreSQL**，云端层改 PostgREST（`/v1/rdb/rest/{table}`，蛇形列，同 signin token，uid 取 `sub`），4 表+RLS 由主代理控制台建成。全工程 **96 单测全绿（主代理亲跑 XML 计数）**。真机 E2E：101 局上云→独立 PostgREST 核对（101 唯一 playAt 升序、四态 40/43/17/1 一致、accounts/seasons ann21900）；清空本地 matches/level_stats 后「从云端恢复」→101 局全回、cloudSynced=1。另修：存量局补推（pendingCloudMatches）、上行后回写标记、云端成败独立显示（CloudResultStore，修复 best-effort 吞错谎报）。commits 至 `2254f8b` |
 | **M6** | 关于页 + 文案走查 + 空/错态补全 + 真机冒烟 | ✅ **完成（2026-10-08）** | 关于页六段式（软件/版本 0.1.0(1)·release/提示 30 天/数据与隐私含 🔴D-15「账号隔离非强安全边界」/致谢/反馈 W-27~29）；ROUTE_ABOUT 二级路由（顶栏返回）+ 我的页入口；补 **W-03** ≥21 天未同步提醒条、**W-12** KDA 公式脚注；文案走查无禁止话术；真机亮/暗验收，反馈 ACTION_VIEW 跳系统浏览器并落地 B 站主页。✅ M5 云端 E2E 已由 T5d（PG/PostgREST 适配）闭合，无阻塞 |
 | **M7** | 无感保活：WorkManager 日粒度静默同步 + stoken 寿命每日探测 + 规格 §3.4 + AuthManager 死代码收尾 | ✅ **代码/构建/单测/真机验收完成（2026-10-08）**；T7b 观测中（≥7 天） | 99 单测全绿（+3）；Manifest/strings 零改动；24h/CONNECTED/EXPONENTIAL30m 周期任务。🔴 MIUI V12 重启持久化：以 root 调 permmgr 方法 6（0x4000/action=3/flags=1，见 [GrantAutoStart.java](file:///d:/AndroidStudioProjects/Arco/.agent_work/grant/src/GrantAutoStart.java)）+ Magisk 开机脚本 `/data/adb/service.d/99-arco-autostart.sh`，三次重启复证自动重排；worker 真机实跑 4.3s SUCCESS。commits `eaaf0c1`→HEAD |
+| **T8** | 我的页改版（账号管理卡照抄 GIGI、删同步/赛季/备份三卡）+ 开机自启 + 关于页精简 + 检查更新 + debug 共存 | ✅ **完成（2026-10-08 真机三路径 E2E）** | commits `72b7f5a`→`4c91ce6`→`7c79f21`→`ed7e4fb`→`83c2a33`。DB v2 迁移 101 场不丢；共存包冷启动直接进主页；有更新弹窗（按平台过滤链接、系统浏览器打开）/手动同路径/无更新 Toast 全验证；亮暗截图齐；**113 单测全绿**。Windows 版仅完成可行性评估（CMP 1.8+Room KMP），后续单开 |
 
 **v1 范围 = M0–M6 全部**（规格 §11.1）。**「完成」的定义 = 规格 §11.2 全表通过 + 真机（Redmi K30 5G）证据齐备 + 与设计稿无可见差异。**
 
@@ -96,9 +100,9 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| — | — | — | — | — | ✅ **当前无在跑子代理**（M0–M6 全部收工；T5d 三 commit `e49dc10`/`988ec66`/`8a29f85`，96 单测主代理亲验） |
+| — | — | — | — | — | ✅ **当前无在跑子代理**（T8 收工：T8a/T8b/T8c；5 commit 至 `83c2a33`，113 单测主代理亲验） |
 
-> ✅ M0–M6 全部完成、真机可用：M5 云端经用户裁决改 PostgreSQL/PostgREST（环境无文档库），上云/云端恢复 E2E 已验收，云端成败独立显示。正式图标第一版已上线（满弓，见 §6）。
+> ✅ T8 全部完成、真机可用：debug 共存包 `com.gimw.arco.debug` 与旧包共存，登录态经 DebugCredentialInjector 完整转移。M5 云端经用户裁决改 PostgreSQL/PostgREST（环境无文档库），上云/云端恢复 E2E 已验收，云端成败独立显示。正式图标第一版已上线（满弓，见 §6）。
 
 > T4a 已完成并独立复算（37 单测全绿、epoch 逐字命中规格基准、S6 接线正确）。T4b 完成，主代理另修复空态 ready 缺陷（53389c1）。
 
@@ -133,4 +137,4 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | ✅ MIUI 开机重排 | 已闭合（2026-10-08）：root 经 permmgr 方法 6 授 0x4000（action=3）落 MIUI active 库；Magisk service.d 开机重放；重启即自动重排，无需冷启动 App |
 | 🟡 stoken「滑动续期 vs 绝对 TTL」 | T7b 每日 14:07 自动探测（Windows 计划任务 ArcoStokenWatch），需持续 ≥7 天再下结论；产物 `.agent_work/kv_capture/stoken_watch.md` |
 
-**M0–M7 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；M7 代码侧全闭合，仅余 T7b 时间观测。
+**M0–M7 + T8 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；M7 代码侧全闭合，仅余 T7b 时间观测；T8 三路径 E2E 全验证，debug 共存包登录态零丢失。

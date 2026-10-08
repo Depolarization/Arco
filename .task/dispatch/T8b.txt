@@ -1,0 +1,151 @@
+# T8b · 更新检查数据层 + DB 软件版本表
+
+你是 Arco 工程子代理（T8b）。工程根 `d:\AndroidStudioProjects\Arco`，包名 `com.gimw.arco`。
+严格按本派单执行，不猜测、不扩张；完成后报告 ≤200 字（结论+commit+证据路径），细节写探针。
+
+## 0. 纪律
+- 探针 `.task/progress/T8b.md`：开工写 `doing`，每步更新，收工写 `done`。
+- 分步 commit，前缀 `T8:`；只 add 独占文件。
+- 禁止改：任何 UI 文件、strings.xml、现有 DAO/实体、build.gradle。
+- 🔴 凭据不进日志；检查全程无 Cookie/鉴权头。
+
+## 1. 独占文件
+- 新建目录 `app/src/main/java/com/gimw/arco/data/update/`（见 §2）
+- 新建 `app/src/test/java/com/gimw/arco/data/update/`（见 §4）
+- 新建 `app/src/main/java/com/gimw/arco/data/local/entity/AppVersionEntity.kt`
+- 新建 `app/src/main/java/com/gimw/arco/data/local/dao/AppVersionDao.kt`
+- 改 `app/src/main/java/com/gimw/arco/data/local/ArcoDatabase.kt`（仅：加实体/DAO/版本/迁移）
+
+## 2. data/update 包内容
+
+### 2.1 UpdateModels.kt
+```kotlin
+@Serializable
+data class RemoteUpdateInfo(
+    @SerialName("versionName") val versionName: String = "",
+    @SerialName("versionCode") val versionCode: Int = 0,
+    @SerialName("body") val body: String? = null,
+    @SerialName("publishedAt") val publishedAt: String? = null,
+    @SerialName("links") val links: List<UpdateLink> = emptyList(),
+)
+
+@Serializable
+data class UpdateLink(
+    @SerialName("platform") val platform: String = "", // "android" | "windows"
+    @SerialName("label") val label: String = "",
+    @SerialName("url") val url: String = "",
+)
+```
+
+### 2.2 UpdateVersion.kt（纯函数，参照 GIGI 同名逻辑自己实现，禁止复制其文件）
+- data class VersionTriple(major, minor, patch) : Comparable（逐段 compare）
+- fun parseVersion(raw: String?): VersionTriple? —— 去 v/V 前缀；'-'/ '+' 截断；缺位补 0；
+  非数字/负数/溢出 Int → null
+- fun isNewerVersion(remote: String?, current: String?): Boolean —— 任一侧不可解析→false（漏报优先）
+
+### 2.3 UpdateMirror.kt
+🔴 常量：REPO_OWNER="Depolarization"、REPO_NAME="Arco"、DEFAULT_BRANCH="main"。
+候选镜像（同 GIGI 顺序）：
+- jsDelivr: `https://cdn.jsdelivr.net/gh/Depolarization/Arco@main/<path>`
+- gh-proxy: `https://gh-proxy.com/https://raw.githubusercontent.com/Depolarization/Arco/main/<path>`
+- ghfast.top: `https://ghfast.top/https://raw.githubusercontent.com/...`
+- ghproxy.net: `https://ghproxy.net/https://raw.githubusercontent.com/...`
+fun candidates(path): List<String>；fun labelOf(url)。
+另：api.github 基址 `https://api.github.com`；releases 页
+`https://github.com/Depolarization/Arco/releases`。
+
+### 2.4 UpdateApi.kt
+参照 `D:\AndroidStudioProjects\GIGI\app\src\main\java\com\gigi\tcg\data\github\GitHubApi.kt`
+（只读，自己实现）：OkHttp 客户端（连接 5s/读 8s、User-Agent `Arco-Android`），
+suspend fetchText(url)（非 2xx/空体抛 IOException；enqueue 挂起）；
+fetchUpdateInfo(): 依次试 candidates("update.json")，首个 2xx 且能解析 JSON 的返回
+（Pair<RemoteUpdateInfo, sourceLabel>）；全失败抛 IOException。
+fetchLatestRelease(): GET `https://api.github.com/repos/Depolarization/Arco/releases/latest`，
+Accept application/vnd.github+json；解析最小 GitHubRelease(tag_name/name/draft/body/html_url)。
+
+### 2.5 UpdateChecker.kt
+```kotlin
+sealed interface UpdateResult {
+    data class UpToDate(val versionName: String) : UpdateResult
+    data class Available(val info: RemoteUpdateInfo, val source: String) : UpdateResult
+    data object NoSource : UpdateResult   // 镜像与 API 全不可达（含 404：仓库/文件尚不存在）
+}
+
+class UpdateChecker(
+    http: OkHttpClient,
+    json: Json,
+    private val currentVersionName: String,
+    private val currentVersionCode: Int,
+) {
+    suspend fun check(): UpdateResult
+}
+```
+判定：
+1. 镜像 update.json：versionName 非空且 isNewerVersion(remote, current) → Available；
+   versionName 为空时 versionCode > currentCode 才算更新；否则 UpToDate。
+2. 镜像失败 → api releases/latest：404=无来源 NoSource；非 draft 且 tag 更新 →
+   Available（links 兜底：用 html_url 生成 android+windows 两个 UpdateLink，label 用"安卓版"/"Windows 版"）；
+   tag 相同/更旧 → UpToDate。
+3. 两条路径全失败 → NoSource。
+🔴 catch Throwable 时 CancellationException 必须重抛；check() 绝不向调用方抛异常。
+
+## 3. DB 版本表（🔴 禁 destructive 迁移）
+### 3.1 AppVersionEntity
+```kotlin
+@Entity(tableName = "app_version")
+data class AppVersionEntity(
+    @PrimaryKey val id: Int = 1,
+    val currentVersionName: String,
+    val currentVersionCode: Int,
+    val latestVersionName: String?,
+    val latestVersionCode: Int?,
+    val releaseNotes: String?,
+    val linksJson: String?,
+    val checkedAtMs: Long,
+)
+```
+### 3.2 AppVersionDao
+- `@Query("SELECT * FROM app_version WHERE id = 1") fun observe(): Flow<AppVersionEntity?>`
+- `@Query("SELECT * FROM app_version WHERE id = 1") suspend fun get(): AppVersionEntity?
+- `@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(row: AppVersionEntity)`
+
+### 3.3 ArcoDatabase
+entities 加 AppVersionEntity::class；version = 2；abstract fun appVersionDao()。
+新增 `val MIGRATION_1_2 = object : Migration(1, 2) { override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL("""CREATE TABLE IF NOT EXISTS `app_version` (
+      `id` INTEGER NOT NULL PRIMARY KEY,
+      `currentVersionName` TEXT NOT NULL,
+      `currentVersionCode` INTEGER NOT NULL,
+      `latestVersionName` TEXT,
+      `latestVersionCode` INTEGER,
+      `releaseNotes` TEXT,
+      `linksJson` TEXT,
+      `checkedAtMs` INTEGER NOT NULL)""")
+} }`
+builder 加 `.addMigrations(MIGRATION_1_2)`。
+
+### 3.4 AppVersionRepository.kt（放 data/update/）
+- AppVersionRepository(context)：dao=ArcoDatabase.getInstance(context).appVersionDao()
+- fun observe(): Flow<AppVersionEntity?>；suspend fun snapshot()
+- suspend fun recordCurrent(name: String, code: Int)：读旧行做 merge（latest* 字段保留）后 upsert，checkedAtMs 保留旧值
+- suspend fun recordLatest(info: RemoteUpdateInfo, atMs: Long)：links 用注入的 Json 编码成字符串
+- suspend fun markUpToDate(atMs: Long)：latest* 与 linksJson 置空
+
+## 4. 单测（src/test/java/com/gimw/arco/data/update/）
+至少覆盖：
+1. parseVersion：`v1.2.3`、`1.2`、`1.2.3-beta`、`1.x`→null、第四段忽略
+2. isNewerVersion：更新/相同/不可解析=false
+3. UpdateChecker：MockWebServer 让 jsDelivr 候选 URL 返回有更新 JSON → Available；
+   返回相同版本 → UpToDate；全部 404/5xx 且 api 404 → NoSource
+（MockWebServer 已在工程依赖里；用 httpClient 指向 server.url("/") 会让所有候选打到同一 server。）
+
+## 5. 验证（亲跑并在探针记录）
+```powershell
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+BUILD SUCCESSFUL、失败 0。
+
+## 6. 建议 commit
+1. `T8: 更新检查数据层——镜像/API 双路径 + 版本比较纯函数 + 单测`
+2. `T8: app_version 表与 DB v1→v2 迁移 + AppVersionRepository`

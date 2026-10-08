@@ -42,6 +42,10 @@
 | B20 | 用合成 ClipboardEvent 向 Monaco 灌 SQL，内容错位重入（长度≈2 倍、字符交错） | 合成 paste 经 Monaco 输入栈被重复处理；且 `monaco.editor.getEditors()` 返回 0，不能用编辑器实例写值 | 2026-10-08 控制台 DDL | 🔴 Monaco 自动化首选 `monaco.editor.getModels()[0].setValue(sql)`（模型可直接拿到）；不要用合成 paste；执行按钮在快照里按文本取 ref |
 | B21 | `content call --extra k:i:1` 整型到了 provider 变 Long，`getInt()` 抛 ClassCastException、全部字段走默认值=静默空操作；shell/root 均如此 | 🔴 此 MIUI 版本 `content` 命令序列化 int 为 Long（logcat 才可见，stdout 无错） | 2026-10-08 M7 持久化排查 | 🔴 用 content 命令调 provider 的 int 入参前先看 logcat 类型异常；可靠做法=d8 编 dex 经 app_process 构造正确类型 Bundle（[GrantAutoStart.java](file:///d:/AndroidStudioProjects/Arco/.agent_work/grant/src/GrantAutoStart.java)） |
 | B22 | `cmd appops set <pkg> 10008 allow`（含 `su 1000`）内存生效、appops.xml 落盘，但重启即被框架剥除 | MIUI 框架开机按默认值重建第三方 app 的 op10008，直设 appop 只是临时语义 | 2026-10-08 M7 三次重启实测 | 🔴 MIUI 自启授权必须走 LBE permmgr provider 方法 6（0x4000/action=3/flags=1）落其 active 库；直设 appop 不算持久化成功，判据=重启后 `cmd appops get` |
+| B23 | 🔴🔴 **为验证 DB 迁移执行 `pm uninstall`，用户登录态彻底丢失、被迫重扫码**（C3 预警过的坑的变体） | Android Keystore 密钥按 app uid 绑定，**卸载即被系统销毁**；密文即使随备份保留也永不可解 | 2026-10-08 T8（用户重扫恢复） | 🔴🔴 **禁止卸载用户已登录的包**：① 验 Room 迁移直接装同包名同签名新版覆盖启动即可；② 必须换包名/签名（共存）时，先 instrumentation `export` 凭据，新包装好后 `import`（DebugCredentialInjector）；③ 任何卸载操作前先确认登录态已导出 |
+| B24 | 多个子代理同时跑 Gradle，输出目录互相覆盖、daemon 反复重启形成争抢循环 | 同一工程共享 build 目录，Gradle 构建间无跨进程排队 | 2026-10-08 T8 | 🔴 同一工程同时只允许一个构建；子代理派单默认禁止跑 gradlew，构建由主代理独占串行 |
+| B25 | 仓库 `update.json` 已改回 0.1.0，app 冷启动仍弹 0.2.0 更新窗 | jsDelivr 边缘节点缓存 gh 资源，TTL 未到 | 2026-10-08 T8 E2E | 主动访问 `https://purge.jsdelivr.net/gh/<owner>/<repo>@<branch>/<file>` 刷新（本机 TLS 不通时从真机浏览器发起）；端到端测试预留 CDN 收敛时间并 purge 后再验证 |
+| B26 | `cmd uimode night yes` 在 MIUI 返回 `Night mode: no`，暗色模式切不过去 | MIUI 接管夜间模式控制权（设置→显示→深色模式），忽略 AOSP UiModeManager | 2026-10-08 T8 截图 | MIUI 真机暗色截图：`am start -a android.settings.DISPLAY_SETTINGS` → 深色模式开关，UI 自动化点按；截完原路关闭 |
 
 ## C. 待观察（还没踩，但风险明确）
 
