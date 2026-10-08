@@ -19,16 +19,16 @@ class CloudDataMapperTest {
         val snap = CloudSnapshot(
             matches = listOf(
                 mapOf(
-                    "gameUid" to "999",
-                    "levelId" to "7027512957",
-                    "playAt" to 1_700_000_000L,
+                    "game_uid" to "999",
+                    "level_id" to "7027512957",
+                    "play_at" to 1_700_000_000L,
                     "kill" to 5,
                     "death" to 3,
                     "assist" to 2,
                     "result" to "WIN",
-                    "resultRaw" to 1,
-                    "rawKv" to "[{\"k\":\"v\"}]",
-                    "schemaVersion" to 2,
+                    "result_raw" to 1,
+                    "raw_kv" to "[{\"k\":\"v\"}]",
+                    "schema_version" to 2,
                 )
             )
         )
@@ -50,23 +50,23 @@ class CloudDataMapperTest {
     }
 
     @Test
-    fun `matches skips row when playAt missing`() {
-        val snap = CloudSnapshot(matches = listOf(mapOf("gameUid" to "1", "kill" to 3)))
+    fun `matches skips row when play_at missing`() {
+        val snap = CloudSnapshot(matches = listOf(mapOf("game_uid" to "1", "kill" to 3)))
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
         assertTrue(result.isEmpty())
     }
 
     @Test
-    fun `matches uses fallback gameUid when missing`() {
-        val snap = CloudSnapshot(matches = listOf(mapOf("playAt" to 100L)))
+    fun `matches uses fallback game_uid when missing`() {
+        val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 100L)))
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
         assertEquals(1, result.size)
         assertEquals(fallbackUid, result[0].gameUid)
     }
 
     @Test
-    fun `matches uses default levelId when missing`() {
-        val snap = CloudSnapshot(matches = listOf(mapOf("playAt" to 100L)))
+    fun `matches uses default level_id when missing`() {
+        val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 100L)))
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
         assertEquals(ArcoConstants.LEVEL_ID, result[0].levelId)
     }
@@ -75,9 +75,9 @@ class CloudDataMapperTest {
     fun `matches converts Int Long Double to Int`() {
         val snap = CloudSnapshot(
             matches = listOf(
-                mapOf("playAt" to 1L, "kill" to 3),
-                mapOf("playAt" to 2L, "kill" to 4L),
-                mapOf("playAt" to 3L, "kill" to 5.0),
+                mapOf("play_at" to 1L, "kill" to 3),
+                mapOf("play_at" to 2L, "kill" to 4L),
+                mapOf("play_at" to 3L, "kill" to 5.0),
             )
         )
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
@@ -88,12 +88,12 @@ class CloudDataMapperTest {
     }
 
     @Test
-    fun `matches converts Int Long Double to Long for playAt`() {
+    fun `matches converts Int Long Double to Long for play_at`() {
         val snap = CloudSnapshot(
             matches = listOf(
-                mapOf("playAt" to 100),
-                mapOf("playAt" to 200L),
-                mapOf("playAt" to 300.0),
+                mapOf("play_at" to 100),
+                mapOf("play_at" to 200L),
+                mapOf("play_at" to 300.0),
             )
         )
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
@@ -104,23 +104,23 @@ class CloudDataMapperTest {
     }
 
     @Test
-    fun `matches rawKv defaults to empty array when missing`() {
-        val snap = CloudSnapshot(matches = listOf(mapOf("playAt" to 1L)))
+    fun `matches raw_kv defaults to empty array when missing`() {
+        val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 1L)))
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
         assertEquals("[]", result[0].rawKv)
     }
 
     @Test
     fun `matches cloudSynced is always true`() {
-        val snap = CloudSnapshot(matches = listOf(mapOf("playAt" to 1L)))
+        val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 1L)))
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
         assertTrue(result[0].cloudSynced)
     }
 
     @Test
-    fun `matches schemaVersion falls back to default when missing`() {
+    fun `matches schema_version falls back to default when missing`() {
         val expected = LEVEL_FIELD_MAPPINGS[ArcoConstants.LEVEL_ID]?.schemaVersion ?: 1
-        val snap = CloudSnapshot(matches = listOf(mapOf("playAt" to 1L)))
+        val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 1L)))
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
         assertEquals(expected, result[0].schemaVersion)
     }
@@ -128,8 +128,8 @@ class CloudDataMapperTest {
     // ── levelStats ──
 
     @Test
-    fun `levelStats skips when capturedAt missing`() {
-        val snap = CloudSnapshot(levelStats = listOf(mapOf("gameUid" to "1")))
+    fun `levelStats skips when captured_at missing`() {
+        val snap = CloudSnapshot(levelStats = listOf(mapOf("game_uid" to "1")))
         val result = CloudDataMapper.levelStats(snap, fallbackUid, nowMs)
         assertTrue(result.isEmpty())
     }
@@ -139,13 +139,13 @@ class CloudDataMapperTest {
         val snap = CloudSnapshot(
             levelStats = listOf(
                 mapOf(
-                    "gameUid" to "123",
-                    "levelId" to "456",
-                    "capturedAt" to 999L,
-                    "totalPlaySeconds" to 3600L,
-                    "lastPlayAt" to 900L,
-                    "officialTotalMatches" to 50L,
-                    "isFavorited" to true,
+                    "game_uid" to "123",
+                    "level_id" to "456",
+                    "captured_at" to 999L,
+                    "total_play_seconds" to 3600L,
+                    "last_play_at" to 900L,
+                    "official_total_matches" to 50L,
+                    "is_favorited" to true,
                 )
             )
         )
@@ -162,8 +162,8 @@ class CloudDataMapperTest {
     }
 
     @Test
-    fun `levelStats uses fallback gameUid and default levelId`() {
-        val snap = CloudSnapshot(levelStats = listOf(mapOf("capturedAt" to 1L)))
+    fun `levelStats uses fallback game_uid and default level_id`() {
+        val snap = CloudSnapshot(levelStats = listOf(mapOf("captured_at" to 1L)))
         val result = CloudDataMapper.levelStats(snap, fallbackUid, nowMs)
         assertEquals(fallbackUid, result[0].gameUid)
         assertEquals(ArcoConstants.LEVEL_ID, result[0].levelId)
@@ -172,7 +172,7 @@ class CloudDataMapperTest {
     // ── seasons ──
 
     @Test
-    fun `seasons skips when seasonKey missing`() {
+    fun `seasons skips when season_key missing`() {
         val snap = CloudSnapshot(seasons = listOf(mapOf("name" to "test")))
         val result = CloudDataMapper.seasons(snap, nowMs)
         assertTrue(result.isEmpty())
@@ -180,15 +180,15 @@ class CloudDataMapperTest {
 
     @Test
     fun `seasons skips when name missing`() {
-        val snap = CloudSnapshot(seasons = listOf(mapOf("seasonKey" to "s1")))
+        val snap = CloudSnapshot(seasons = listOf(mapOf("season_key" to "s1")))
         val result = CloudDataMapper.seasons(snap, nowMs)
         assertTrue(result.isEmpty())
     }
 
     @Test
-    fun `seasons parsedBy defaults to 1 when missing`() {
+    fun `seasons parsed_by defaults to 1 when missing`() {
         val snap = CloudSnapshot(
-            seasons = listOf(mapOf("seasonKey" to "s1", "name" to "Season 1"))
+            seasons = listOf(mapOf("season_key" to "s1", "name" to "Season 1"))
         )
         val result = CloudDataMapper.seasons(snap, nowMs)
         assertEquals(1, result.size)
@@ -196,9 +196,9 @@ class CloudDataMapperTest {
     }
 
     @Test
-    fun `seasons capturedAt defaults to nowMs when missing`() {
+    fun `seasons captured_at defaults to nowMs when missing`() {
         val snap = CloudSnapshot(
-            seasons = listOf(mapOf("seasonKey" to "s1", "name" to "Season 1"))
+            seasons = listOf(mapOf("season_key" to "s1", "name" to "Season 1"))
         )
         val result = CloudDataMapper.seasons(snap, nowMs)
         assertEquals(nowMs, result[0].capturedAt)
@@ -209,21 +209,21 @@ class CloudDataMapperTest {
         val snap = CloudSnapshot(
             seasons = listOf(
                 mapOf(
-                    "seasonKey" to "4.2",
+                    "season_key" to "4.2",
                     "name" to "Version 4.2",
-                    "versionLabel" to "v4.2",
-                    "prepStart" to 10L,
-                    "prepEnd" to 20L,
-                    "playStart" to 30L,
-                    "playEnd" to 40L,
-                    "showStart" to 50L,
-                    "showEnd" to 60L,
-                    "wholeStart" to 10L,
-                    "wholeEnd" to 60L,
-                    "annId" to 123L,
+                    "version_label" to "v4.2",
+                    "prep_start" to 10L,
+                    "prep_end" to 20L,
+                    "play_start" to 30L,
+                    "play_end" to 40L,
+                    "show_start" to 50L,
+                    "show_end" to 60L,
+                    "whole_start" to 10L,
+                    "whole_end" to 60L,
+                    "ann_id" to 123L,
                     "source" to "official",
-                    "parsedBy" to 2,
-                    "capturedAt" to 70L,
+                    "parsed_by" to 2,
+                    "captured_at" to 70L,
                 )
             )
         )

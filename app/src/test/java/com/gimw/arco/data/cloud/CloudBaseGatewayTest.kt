@@ -3,13 +3,10 @@ package com.gimw.arco.data.cloud
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
+import com.gimw.arco.data.local.entity.SeasonEntity
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -17,21 +14,24 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * §四 / §五.5 网关行为：**全部走 fake http，离线**（🔴 不碰外网、不碰真实账号）。
- * 覆盖：disabled 零请求、注入 cloudUid、分批 ≤200、白名单是唯一出口、认不出 uid 拒写、下行只取数据不合并。
- */
 class CloudBaseGatewayTest {
 
     private class FakeHttp(
         var session: SigninSession? = SigninSession(accessToken = "tok-1", uid = "cloud-uid-9"),
-        private vararg val responses: JsonObject,
     ) : CloudBaseHttp {
         var signinCalls = 0
         var lastSigninUsername: String? = null
         var lastSigninPassword: String? = null
-        val commandBatches = ArrayList<List<JsonObject>>()
-        private var responseIndex = 0
+
+        data class InsertCall(val table: String, val rows: List<JsonObject>)
+        val inserts = ArrayList<InsertCall>()
+
+        private val selectResponses = LinkedHashMap<String, List<JsonObject>>()
+        val selectQueries = ArrayList<String>()
+
+        fun enqueueSelect(table: String, rows: List<JsonObject>) {
+            selectResponses[table] = rows
+        }
 
         override suspend fun signin(username: String, password: String): SigninSession {
             signinCalls++
@@ -40,12 +40,20 @@ class CloudBaseGatewayTest {
             return session ?: throw CloudException.InvalidCredentials(4043)
         }
 
-        override suspend fun database(accessToken: String, commands: List<JsonObject>): JsonElement {
-            commandBatches.add(commands)
-            return responses.getOrNull(responseIndex++) ?: emptyData()
+        override suspend fun pgInsert(accessToken: String, table: String, rows: List<JsonObject>): Int {
+            inserts.add(InsertCall(table, rows))
+            return rows.size
         }
 
-        private fun emptyData(): JsonObject = buildJsonObject { put("data", buildJsonArray { }) }
+        override suspend fun pgSelect(accessToken: String, table: String, encodedQuery: String): List<JsonObject> {
+            selectQueries.add("$table?$encodedQuery")
+            val allRows = selectResponses[table] ?: return emptyList()
+            val offsetMatch = Regex("offset=(\\d+)").find(encodedQuery)
+            val offset = offsetMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val limitMatch = Regex("limit=(\\d+)").find(encodedQuery)
+            val limit = limitMatch?.groupValues?.get(1)?.toIntOrNull() ?: allRows.size
+            return allRows.drop(offset).take(limit)
+        }
     }
 
     private class FixedSalt(private val value: String) : SaltProvider {
@@ -86,9 +94,7 @@ class CloudBaseGatewayTest {
         fetchedAt = 1_730_000_700L,
     )
 
-    private fun insertCommands(fake: FakeHttp) = fake.commandBatches.flatten().filter { it["insert"] != null }
-
-    // ------------------------------------------------------------------ disabled：一个请求都不发
+    // ------------------------------------------------------------------ disabled
 
     @Test
     fun emptySalt_uploadIsDisabled_andNoRequestAtAll() = runTest {
@@ -97,7 +103,7 @@ class CloudBaseGatewayTest {
         assertFalse(result.ok)
         assertEquals(CloudBaseGateway.MESSAGE_DISABLED, result.message)
         assertEquals(0, fake.signinCalls)
-        assertTrue(fake.commandBatches.isEmpty())
+        assertTrue(fake.inserts.isEmpty())
     }
 
     @Test
@@ -107,13 +113,13 @@ class CloudBaseGatewayTest {
         assertFalse(snapshot.ok)
         assertEquals(CloudBaseGateway.MESSAGE_DISABLED, snapshot.message)
         assertEquals(0, fake.signinCalls)
-        assertTrue(fake.commandBatches.isEmpty())
+        assertTrue(fake.inserts.isEmpty())
     }
 
-    // ------------------------------------------------------------------ 成功上行
+    // ------------------------------------------------------------------ upload
 
     @Test
-    fun upload_signsInDerivedAccount_andInjectsCloudUidIntoEveryDoc() = runTest {
+    fun upload_signsInDerivedAccount_andInjectsCloudUidIntoEveryRow() = runTest {
         val fake = FakeHttp()
         val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(
             matches = listOf(match(1_730_000_001L), match(1_730_000_002L)),
@@ -127,27 +133,26 @@ class CloudBaseGatewayTest {
         assertEquals(cloudUsername(GAME_UID), fake.lastSigninUsername)
         assertEquals(cloudPassword(SALT, GAME_UID), fake.lastSigninPassword)
 
-        val inserts = insertCommands(fake)
-        assertEquals("matches / level_stats / accounts", 3, inserts.size)
-        inserts.forEach { cmd ->
-            cmd["documents"]!!.jsonArray.forEach { doc ->
-                assertEquals("cloud-uid-9", (doc as JsonObject)["cloudUid"]?.jsonPrimitive?.content)
+        assertEquals(3, fake.inserts.size)
+        fake.inserts.forEach { call ->
+            call.rows.forEach { row ->
+                assertEquals("cloud-uid-9", row["cloud_uid"]?.jsonPrimitive?.content)
             }
         }
-        val matchDoc = inserts[0]["documents"]!!.jsonArray[0] as JsonObject
-        assertEquals(GAME_UID, matchDoc["gameUid"]?.jsonPrimitive?.content)
-        assertEquals("1730000001", matchDoc["playAt"]?.jsonObject?.get("\$numberLong")?.jsonPrimitive?.content)
-        assertFalse("凭据类字段绝不能上云", matchDoc.keys.any { isForbiddenKey(it) })
+        val matchRow = fake.inserts[0].rows[0]
+        assertEquals(GAME_UID, matchRow["game_uid"]?.jsonPrimitive?.content)
+        assertEquals("1730000001", matchRow["play_at"]?.jsonPrimitive?.content)
+        assertFalse("凭据类字段绝不能上云", matchRow.keys.any { isForbiddenKey(it) })
     }
 
     @Test
-    fun upload_batchesAtMost200DocsPerInsert() = runTest {
+    fun upload_batchesAtMost200PerInsert() = runTest {
         val fake = FakeHttp()
         val many = (0 until 250).map { match(1_730_000_000L + it) }
         val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(many, null, null)
         assertTrue(result.message.orEmpty(), result.ok)
         assertEquals(250, result.uploadedMatches)
-        assertEquals(listOf(200, 50), insertCommands(fake).map { it["documents"]!!.jsonArray.size })
+        assertEquals(listOf(200, 50), fake.inserts.map { it.rows.size })
     }
 
     @Test
@@ -164,7 +169,7 @@ class CloudBaseGatewayTest {
         val fake = FakeHttp(session = null)
         val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(listOf(match()), null, null)
         assertFalse(result.ok)
-        assertTrue(fake.commandBatches.isEmpty())
+        assertTrue(fake.inserts.isEmpty())
     }
 
     @Test
@@ -173,62 +178,61 @@ class CloudBaseGatewayTest {
         val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(listOf(match()), levelStat, profile)
         assertFalse(result.ok)
         assertEquals(CloudBaseGateway.MESSAGE_NO_CLOUD_UID, result.message)
-        assertTrue("认不出归属就不许写库", fake.commandBatches.isEmpty())
+        assertTrue(fake.inserts.isEmpty())
     }
 
-    // ------------------------------------------------------------------ 白名单是唯一出口
+    // ------------------------------------------------------------------ whitelist
 
     @Test
-    fun writeGate_forbiddenDoc_throwsAndSendsNothing() = runTest {
+    fun writeGate_forbiddenRow_throwsAndSendsNothing() = runTest {
         val fake = FakeHttp()
         val gateway = CloudBaseGateway(fake, FixedSalt(SALT))
         val bad = buildJsonObject {
-            put("cloudUid", "cloud-uid-9")
-            put("gameUid", GAME_UID)
+            put("cloud_uid", "cloud-uid-9")
+            put("game_uid", GAME_UID)
             put("password", "leak-me-not")
         }
         val thrown: Throwable? = try {
-            gateway.write("tok-1", CloudBaseGateway.COLLECTION_MATCHES, listOf(bad))
+            gateway.insertRows("tok-1", CloudBaseGateway.TABLE_MATCHES, listOf(bad))
             null
         } catch (t: Throwable) {
             t
         }
-        assertTrue("白名单必须拦下：${thrown?.let { it::class.simpleName }}", thrown is IllegalStateException)
-        assertTrue("拦下时一个命令都不能发出去", fake.commandBatches.isEmpty())
+        assertTrue("白名单必须拦下", thrown is IllegalStateException)
+        assertTrue(fake.inserts.isEmpty())
     }
 
-    // ------------------------------------------------------------------ 下行
+    // ------------------------------------------------------------------ download
 
     @Test
-    fun download_pagesByPlayAtAsc_andOnlyReturnsData() = runTest {
-        val page1 = buildJsonObject {
-            put("data", buildJsonArray {
-                repeat(CloudCommands.PAGE_SIZE) { add(docRow(1_730_000_000L + it)) }
-            })
-        }
-        val page2 = buildJsonObject { put("data", buildJsonArray { add(docRow(1_730_009_900L)) }) }
-        val empty = buildJsonObject { put("data", buildJsonArray { }) }
-        val fake = FakeHttp(responses = *arrayOf(page1, page2, empty, empty))
+    fun download_pagesMatches_andFetchesLevelStatsAndSeasons() = runTest {
+        val fake = FakeHttp()
+        val page1 = (0 until 200).map { pgMatchRow(1_730_000_000L + it) }
+        val page2 = listOf(pgMatchRow(1_730_009_900L))
+        fake.enqueueSelect(CloudBaseGateway.TABLE_MATCHES, page1 + page2)
+        fake.enqueueSelect(CloudBaseGateway.TABLE_LEVEL_STATS, listOf(pgLevelStatRow()))
+        fake.enqueueSelect(CloudBaseGateway.TABLE_SEASONS, listOf(pgSeasonRow()))
+
         val snapshot = CloudBaseGateway(fake, FixedSalt(SALT)).downloadCloudData(GAME_UID)
 
         assertTrue(snapshot.message.orEmpty(), snapshot.ok)
-        assertEquals(CloudCommands.PAGE_SIZE + 1, snapshot.matches.size)
-        // 🔴 只返回数据：本任务不做 Room 合并（T5c 的活）
-        assertTrue(snapshot.levelStats.isEmpty() && snapshot.seasons.isEmpty())
+        assertEquals(201, snapshot.matches.size)
+        assertEquals(1, snapshot.levelStats.size)
+        assertEquals(1, snapshot.seasons.size)
 
-        val commands = fake.commandBatches.flatten()
-        val first = commands[0]
-        assertEquals("arco_matches", first["find"]?.jsonPrimitive?.content)
-        assertEquals("cloud-uid-9", first["filter"]!!.jsonObject["cloudUid"]?.jsonPrimitive?.content)
-        assertEquals(GAME_UID, first["filter"]!!.jsonObject["gameUid"]?.jsonPrimitive?.content)
-        assertEquals("1", first["sort"]!!.jsonObject["playAt"]?.jsonPrimitive?.content)
-        assertEquals("100", first["limit"]?.jsonPrimitive?.content)
-        assertEquals("100", commands[1]["offset"]?.jsonPrimitive?.content)
+        val matchQuery = fake.selectQueries.first { it.startsWith("arco_matches?") }
+        assertTrue(matchQuery.contains("cloud_uid=eq.cloud-uid-9"))
+        assertTrue(matchQuery.contains("game_uid=eq.$GAME_UID"))
+        assertTrue(matchQuery.contains("order=play_at.asc"))
+        assertTrue(matchQuery.contains("limit=200"))
 
-        val row = snapshot.matches.first()
-        assertEquals(1_730_000_000L, row["playAt"])
-        assertEquals("WIN", row["result"])
-        assertEquals(3, row["kill"])
+        val lsQuery = fake.selectQueries.first { it.startsWith("arco_level_stats?") }
+        assertTrue(lsQuery.contains("order=captured_at.desc"))
+        assertTrue(lsQuery.contains("limit=180"))
+
+        val seasonQuery = fake.selectQueries.first { it.startsWith("arco_seasons?") }
+        assertFalse("seasons 查询不含 cloud_uid", seasonQuery.contains("cloud_uid"))
+        assertTrue(seasonQuery.contains("order=season_key.asc"))
     }
 
     @Test
@@ -240,30 +244,58 @@ class CloudBaseGatewayTest {
     }
 
     @Test
-    fun download_databaseFails_doesNotThrow() = runTest {
+    fun download_pgSelectFails_doesNotThrow() = runTest {
         val fake = object : CloudBaseHttp {
             override suspend fun signin(username: String, password: String) = SigninSession("tok", "uid-1")
-            override suspend fun database(accessToken: String, commands: List<JsonObject>): JsonElement =
+            override suspend fun pgInsert(accessToken: String, table: String, rows: List<JsonObject>): Int = 0
+            override suspend fun pgSelect(accessToken: String, table: String, encodedQuery: String): List<JsonObject> =
                 throw CloudException.Transport(500)
         }
         val snapshot = CloudBaseGateway(fake, FixedSalt(SALT)).downloadCloudData(GAME_UID)
-        assertFalse("下行失败不阻塞（§5.6 铁律 3）", snapshot.ok)
+        assertFalse(snapshot.ok)
     }
 
-    // ------------------------------------------------------------------ 辅助
+    // ------------------------------------------------------------------ helpers
 
-    /** 下行文档：playAt 用 EJSON 形态，验证读侧容错（§12.5.3 未定 shape 时两种都要能吃）。 */
-    private fun docRow(playAt: Long) = buildJsonObject {
-        put("gameUid", GAME_UID)
-        put("levelId", "7027512957")
-        put("playAt", with(CloudCommands) { buildJsonObject { longField("v", playAt) } }["v"]!!)
+    private fun pgMatchRow(playAt: Long) = buildJsonObject {
+        put("game_uid", GAME_UID)
+        put("level_id", "7027512957")
+        put("play_at", playAt)
         put("kill", 3)
         put("death", 1)
         put("assist", 2)
         put("result", "WIN")
-        put("resultRaw", 1)
-        put("rawKv", "[]")
-        put("schemaVersion", 2)
+        put("result_raw", 1)
+        put("raw_kv", "[]")
+        put("schema_version", 2)
+    }
+
+    private fun pgLevelStatRow() = buildJsonObject {
+        put("game_uid", GAME_UID)
+        put("level_id", "7027512957")
+        put("captured_at", 1_730_000_600L)
+        put("total_play_seconds", 3600L)
+        put("last_play_at", 1_730_000_000L)
+        put("official_total_matches", 76L)
+        put("is_favorited", true)
+    }
+
+    private fun pgSeasonRow() = buildJsonObject {
+        put("season_key", "4.2")
+        put("name", "Version 4.2")
+        put("version_label", "v4.2")
+        put("prep_start", 10L)
+        put("prep_end", 20L)
+        put("play_start", 30L)
+        put("play_end", 40L)
+        put("show_start", 50L)
+        put("show_end", 60L)
+        put("whole_start", 10L)
+        put("whole_end", 60L)
+        put("ann_id", 123L)
+        put("source", "official")
+        put("parsed_by", 2)
+        put("captured_at", 70L)
     }
 
     private companion object {

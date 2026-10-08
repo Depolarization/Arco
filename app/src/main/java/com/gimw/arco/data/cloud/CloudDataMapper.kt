@@ -17,9 +17,9 @@ object CloudDataMapper {
         nowMs: Long,
     ): List<MatchEntity> {
         return snap.matches.mapNotNull { row ->
-            val playAt = row.asLong("playAt") ?: return@mapNotNull null
-            val gameUid = row.asString("gameUid") ?: fallbackGameUid
-            val levelId = row.asString("levelId") ?: ArcoConstants.LEVEL_ID
+            val playAt = row.asLong("play_at") ?: return@mapNotNull null
+            val gameUid = row.asString("game_uid") ?: fallbackGameUid
+            val levelId = row.asString("level_id") ?: ArcoConstants.LEVEL_ID
             MatchEntity(
                 gameUid = gameUid,
                 levelId = levelId,
@@ -28,9 +28,9 @@ object CloudDataMapper {
                 death = row.asInt("death"),
                 assist = row.asInt("assist"),
                 result = row.asString("result"),
-                resultRaw = row.asInt("resultRaw"),
-                rawKv = row.asString("rawKv") ?: "[]",
-                schemaVersion = row.asInt("schemaVersion") ?: DEFAULT_SCHEMA_VERSION,
+                resultRaw = row.asInt("result_raw"),
+                rawKv = row.asString("raw_kv") ?: "[]",
+                schemaVersion = row.asInt("schema_version") ?: DEFAULT_SCHEMA_VERSION,
                 syncedAt = nowMs,
                 cloudSynced = true,
             )
@@ -43,42 +43,41 @@ object CloudDataMapper {
         nowMs: Long,
     ): List<LevelStatEntity> {
         return snap.levelStats.mapNotNull { row ->
-            val capturedAt = row.asLong("capturedAt") ?: return@mapNotNull null
-            val gameUid = row.asString("gameUid") ?: fallbackGameUid
-            val levelId = row.asString("levelId") ?: ArcoConstants.LEVEL_ID
+            val capturedAt = row.asLong("captured_at") ?: return@mapNotNull null
+            val gameUid = row.asString("game_uid") ?: fallbackGameUid
+            val levelId = row.asString("level_id") ?: ArcoConstants.LEVEL_ID
             LevelStatEntity(
                 gameUid = gameUid,
                 levelId = levelId,
                 capturedAt = capturedAt,
-                totalPlaySeconds = row.asLong("totalPlaySeconds"),
-                lastPlayAt = row.asLong("lastPlayAt"),
-                officialTotalMatches = row.asLong("officialTotalMatches"),
-                isFavorited = (row["isFavorited"] as? String)?.toBooleanStrictOrNull()
-                    ?: (row["isFavorited"] as? Boolean),
+                totalPlaySeconds = row.asLong("total_play_seconds"),
+                lastPlayAt = row.asLong("last_play_at"),
+                officialTotalMatches = row.asLong("official_total_matches"),
+                isFavorited = row["is_favorited"] as? Boolean,
             )
         }
     }
 
     fun seasons(snap: CloudSnapshot, nowMs: Long): List<SeasonEntity> {
         return snap.seasons.mapNotNull { row ->
-            val seasonKey = row.asString("seasonKey") ?: return@mapNotNull null
+            val seasonKey = row.asString("season_key") ?: return@mapNotNull null
             val name = row.asString("name") ?: return@mapNotNull null
             SeasonEntity(
                 seasonKey = seasonKey,
                 name = name,
-                versionLabel = row.asString("versionLabel"),
-                prepStart = row.asLong("prepStart"),
-                prepEnd = row.asLong("prepEnd"),
-                playStart = row.asLong("playStart"),
-                playEnd = row.asLong("playEnd"),
-                showStart = row.asLong("showStart"),
-                showEnd = row.asLong("showEnd"),
-                wholeStart = row.asLong("wholeStart"),
-                wholeEnd = row.asLong("wholeEnd"),
-                annId = row.asLong("annId"),
+                versionLabel = row.asString("version_label"),
+                prepStart = row.asLong("prep_start"),
+                prepEnd = row.asLong("prep_end"),
+                playStart = row.asLong("play_start"),
+                playEnd = row.asLong("play_end"),
+                showStart = row.asLong("show_start"),
+                showEnd = row.asLong("show_end"),
+                wholeStart = row.asLong("whole_start"),
+                wholeEnd = row.asLong("whole_end"),
+                annId = row.asLong("ann_id"),
                 source = row.asString("source") ?: "",
-                parsedBy = row.asInt("parsedBy") ?: 1,
-                capturedAt = row.asLong("capturedAt") ?: nowMs,
+                parsedBy = row.asInt("parsed_by") ?: 1,
+                capturedAt = row.asLong("captured_at") ?: nowMs,
             )
         }
     }
