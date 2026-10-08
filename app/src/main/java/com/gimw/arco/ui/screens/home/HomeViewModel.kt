@@ -25,13 +25,11 @@ import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.summarize
 import com.gimw.arco.domain.time.gameDay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
@@ -47,9 +45,6 @@ class HomeViewModel(
     private val windowPrefs = WindowPreferences(app)
     private val settings = SettingsPreferences(app)
     private val localRepo = LocalRepository(app)
-
-    /** 分区 D 已显示条数：上限=窗口记录数（在 buildState 里夹紧，这里只累加）。 */
-    private val requestedCount = MutableStateFlow(HOME_PAGE_SIZE)
 
     /**
      * 「今天」= 游戏天口径（T9 §7）：取自 clock（Asia/Shanghai）的 epoch 秒按分界回拨，便于替换成固定时钟做测试。
@@ -87,7 +82,6 @@ class HomeViewModel(
     private fun buildState(
         plan: WindowPlan,
         records: List<MatchEntity>,
-        requested: Int,
         earliest: Long?,
     ): HomeUiState {
         val matches = records.map { it.toDomainMatch() }
@@ -98,7 +92,6 @@ class HomeViewModel(
             summary = summarize(matches, plan.window),
             records = records,
             buckets = buildTrendBuckets(matches, plan.window, today(plan.window.boundaryHour), plan.window.boundaryHour),
-            visibleCount = minOf(requested, records.size),
             hasAnyLocalRecord = earliest != null,
             currentHour = currentHour(),
             seasons = plan.seasons,
@@ -114,9 +107,8 @@ class HomeViewModel(
                     plan.window.fromEpochSecond,
                     plan.window.toEpochSecond,
                 ),
-                requestedCount,
                 earliestFlow,
-            ) { records, requested, earliest -> buildState(plan, records, requested, earliest) }
+            ) { records, earliest -> buildState(plan, records, earliest) }
         }
         .stateIn(
             scope = viewModelScope,
@@ -133,15 +125,10 @@ class HomeViewModel(
                 summary = null,
                 records = emptyList(),
                 buckets = emptyList(),
-                visibleCount = HOME_PAGE_SIZE,
                 hasAnyLocalRecord = false,
                 currentHour = currentHour(),
             ),
         )
-
-    fun loadMore() {
-        requestedCount.update { it + HOME_PAGE_SIZE }
-    }
 
     /** 窗口条选中即持久化（§7.1：冷启动恢复上次选择）。 */
     fun setSelection(selection: WindowSelection) {

@@ -23,9 +23,6 @@ import java.util.Locale
 /** 「—」：指标不可得（分母 0 / 无胜负局 / 最新一局非胜负局），§8.3.1 禁止用 0 或更早连段充数。 */
 const val EM_DASH = "—"
 
-/** 分区 D 分页步长（§8.3：默认最近 20 条，「加载更多」每次 +20）。 */
-const val HOME_PAGE_SIZE = 20
-
 /** 实体 → 分析层入参（§4.3 语义已在上游落库时定稿，这里只是换壳）。 */
 fun MatchEntity.toDomainMatch(): Match = Match(playAt, kill, death, assist, result)
 
@@ -49,22 +46,6 @@ fun granularityFor(windowDays: Int): TrendGranularity = when {
     windowDays <= 365 -> TrendGranularity.WEEK
     else -> TrendGranularity.MONTH
 }
-
-/** 分区 D 的按天分组（Asia/Shanghai 自然日），入参按 playAt 降序，产出同序。 */
-data class DayGroup(
-    val day: LocalDate,
-    val count: Int,
-    val matches: List<MatchEntity>,
-)
-
-fun shanghaiDate(epochSecond: Long): LocalDate =
-    Instant.ofEpochSecond(epochSecond).atZone(ArcoConstants.ZONE).toLocalDate()
-
-fun groupByDay(recordsDesc: List<MatchEntity>): List<DayGroup> =
-    recordsDesc
-        .groupBy { shanghaiDate(it.playAt) }
-        .map { (day, list) -> DayGroup(day, list.size, list) }
-        .sortedByDescending { it.day }
 
 private val labelDay = DateTimeFormatter.ofPattern("MM-dd", Locale.US)
 private val labelMonth = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
@@ -182,8 +163,6 @@ data class HomeUiState(
     /** 窗口内记录，playAt 降序（DAO 原序）。 */
     val records: List<MatchEntity>,
     val buckets: List<TrendBucket>,
-    /** 已显示条数（已按窗口记录数夹紧）。 */
-    val visibleCount: Int,
     /** 全库（当前 uid + 关卡）是否有任意记录：区分「从未同步」与「窗口内无数据」两种空态。 */
     val hasAnyLocalRecord: Boolean,
     /** Asia/Shanghai 当前小时（活跃时段图高亮桶）。 */
@@ -191,9 +170,6 @@ data class HomeUiState(
     /** 已捕获赛季（§7.2 赛季预设的数据源）；空 ⇒ 窗口选择表里不出现赛季区。 */
     val seasons: List<SeasonEntity> = emptyList(),
 ) {
-    val totalInWindow: Int get() = records.size
-    val canLoadMore: Boolean get() = visibleCount < totalInWindow
     /** 窗口内记录的原始结果串，时间升序（对局色块条从左到右）。 */
     val timelineResults: List<String?> get() = records.asReversed().map { it.result }
-    val dayGroups: List<DayGroup> get() = groupByDay(records)
 }

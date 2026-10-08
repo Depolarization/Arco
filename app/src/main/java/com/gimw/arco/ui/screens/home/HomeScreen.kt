@@ -8,7 +8,6 @@ import android.app.Application
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -63,24 +60,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.R
-import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.window.WindowPreset
 import com.gimw.arco.data.window.WindowSelection
 import com.gimw.arco.data.window.isSeasonPreset
 import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.MatchStatsSummary
-import com.gimw.arco.domain.stats.MatchOutcome
-import com.gimw.arco.domain.stats.outcome
 import com.gimw.arco.domain.stats.summarize
 import com.gimw.arco.domain.time.gameDay
 import com.gimw.arco.domain.util.niceTicks
@@ -92,7 +84,6 @@ import com.gimw.arco.ui.components.BarChart
 import com.gimw.arco.ui.components.KpiTile
 import com.gimw.arco.ui.components.LineChart
 import com.gimw.arco.ui.components.ResultFlow
-import com.gimw.arco.ui.components.ResultTag
 import com.gimw.arco.ui.components.SegmentedBar
 import com.gimw.arco.ui.components.resultColor
 import com.gimw.arco.ui.components.tabularNumbers
@@ -102,12 +93,10 @@ import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 import com.gimw.arco.ui.theme.LocalSemanticColors
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
-private val dayLabelFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.US)
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
@@ -134,7 +123,6 @@ private fun HomeContent(vm: HomeViewModel) {
     val syncState = LocalSyncState.current
     val syncActions = LocalSyncActions.current
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
-    val expandedKey = rememberSaveable { mutableStateOf<String?>(null) }
 
     // W-03：距上次成功同步 ≥21 天 ⇒ 顶部提醒（防止超过 30 天留存窗口漏采）
     val lastSuccessAtMs: Long? = when (val s = syncState) {
@@ -149,11 +137,6 @@ private fun HomeContent(vm: HomeViewModel) {
     }
     val showStale = lastSuccessAtMs != null && (staleDays ?: 0) >= 21 &&
         dismissedStamp != lastSuccessAtMs
-
-    // 窗口记录数变化时按天切片（visibleCount 上限=窗口记录数，§8.3 分页）
-    val slices = remember(state.dayGroups, state.visibleCount) {
-        state.dayGroups.sliceVisible(state.visibleCount)
-    }
 
     PullToRefreshBox(
         isRefreshing = syncState is SyncUiState.Running,
@@ -214,39 +197,6 @@ private fun HomeContent(vm: HomeViewModel) {
                     item(key = "section_b") { TrendSection(state.buckets) }
                     item(key = "section_c") {
                         RhythmSection(summary, state.currentHour, state.timelineResults)
-                    }
-
-                    // 分区 D：按天 stickyHeader ⇒ 头/行必须是 LazyColumn 直接子项，不套 Card
-                    item(key = "section_d_title") {
-                        Text(
-                            stringResource(R.string.home_section_records),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    slices.forEach { slice ->
-                        stickyHeader(key = "day_${slice.day}") {
-                            DayHeader(slice.day, slice.count)
-                        }
-                        items(slice.rows, key = { it.playAt.toString() }) { entity ->
-                            MatchRow(
-                                entity = entity,
-                                expanded = expandedKey.value == entity.playAt.toString(),
-                                onToggle = {
-                                    val key = entity.playAt.toString()
-                                    expandedKey.value = if (expandedKey.value == key) null else key
-                                },
-                            )
-                        }
-                    }
-                    if (state.canLoadMore) {
-                        item(key = "load_more") {
-                            Button(
-                                onClick = vm::loadMore,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(stringResource(R.string.home_load_more))
-                            }
-                        }
                     }
                 }
             }
@@ -483,13 +433,22 @@ private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Uni
 private fun OverviewSection(summary: MatchStatsSummary) {
     SectionCard(R.string.home_section_overview) {
         Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+            // T9 §3：8 格 2 列；最长连胜/连败、当前连胜由节奏区迁入
+            val currentStreakLabel = when {
+                summary.currentStreak == null -> R.string.home_streak_current_none
+                summary.currentStreak > 0 -> R.string.home_streak_current_win
+                else -> R.string.home_streak_current_lose
+            }
             val kpis = listOf(
                 stringResource(R.string.home_kpi_matches) to summary.matchCount.toString(),
                 stringResource(R.string.home_kpi_win_rate) to formatWinRate(summary.winRate),
                 stringResource(R.string.home_kpi_win_lose) to "${summary.win}/${summary.lose}",
                 stringResource(R.string.home_kpi_net_wins) to formatSigned(summary.netWins),
-                stringResource(R.string.home_kpi_avg_kda) to
-                    formatAvgKda(summary.avgKill, summary.avgDeath, summary.avgAssist),
+                stringResource(R.string.home_streak_longest_win) to
+                    (summary.longestWinStreak?.toString() ?: EM_DASH),
+                stringResource(R.string.home_streak_longest_lose) to
+                    (summary.longestLoseStreak?.toString() ?: EM_DASH),
+                stringResource(currentStreakLabel) to formatSigned(summary.currentStreak),
                 stringResource(R.string.home_kpi_kda) to formatTwoDecimal(summary.kda),
             )
             kpis.chunked(2).forEach { row ->
@@ -500,6 +459,18 @@ private fun OverviewSection(summary: MatchStatsSummary) {
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+            // 总 K/D/A：仅计有战绩（胜负）局的 Σ
+            KpiTile(
+                label = stringResource(R.string.home_kpi_total_kda),
+                value = "${summary.totalKill}/${summary.totalDeath}/${summary.totalAssist}",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            // 场均 K/D/A
+            KpiTile(
+                label = stringResource(R.string.home_kpi_avg_kda),
+                value = formatAvgKda(summary.avgKill, summary.avgDeath, summary.avgAssist),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))
         SegmentedBar(summary.win, summary.lose, summary.finished, summary.unfinished)
@@ -520,27 +491,6 @@ private fun OverviewSection(summary: MatchStatsSummary) {
             }
             Spacer(Modifier.height(ArcoSpacing.xs))
         }
-        Spacer(Modifier.height(ArcoSpacing.sm))
-        Text(
-            stringResource(R.string.home_footnote_win_rate),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            stringResource(R.string.home_footnote_avg_kda, summary.statsMatchCount),
-            style = MaterialTheme.typography.bodySmall.tabularNumbers(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            stringResource(R.string.home_footnote_four_states),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            stringResource(R.string.home_footnote_kda_formula),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -660,29 +610,6 @@ private fun RhythmSection(summary: MatchStatsSummary, currentHour: Int, timeline
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(ArcoSpacing.md))
-        Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-            StreakCell(
-                R.string.home_streak_longest_win,
-                summary.longestWinStreak?.toString() ?: EM_DASH,
-                Modifier.weight(1f),
-            )
-            StreakCell(
-                R.string.home_streak_longest_lose,
-                summary.longestLoseStreak?.toString() ?: EM_DASH,
-                Modifier.weight(1f),
-            )
-            StreakCell(
-                modifier = Modifier.weight(1f),
-                labelRes = when {
-                    // §8.3.1：最新一局不是胜负局 ⇒ 显示「—」，不得显示 0、不得沿用更早的连段
-                    summary.currentStreak == null -> R.string.home_streak_current_none
-                    summary.currentStreak > 0 -> R.string.home_streak_current_win
-                    else -> R.string.home_streak_current_lose
-                },
-                value = formatSigned(summary.currentStreak),
-            )
-        }
     }
 }
 
@@ -708,129 +635,6 @@ private fun FlowLegend(@StringRes labelRes: Int, result: String) {
             maxLines = 1,
         )
     }
-}
-
-@Composable
-private fun StreakCell(@StringRes labelRes: Int, value: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Text(
-            stringResource(labelRes),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-// ── 分区 D · 逐局记录 ────────────────────────────────────────────
-@Composable
-private fun DayHeader(day: LocalDate, count: Int) {
-    val weekdays = stringArrayResource(R.array.weekday_short)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(vertical = ArcoSpacing.sm),
-    ) {
-        Text(
-            stringResource(
-                R.string.home_day_header,
-                day.format(dayLabelFormatter),
-                weekdays[day.dayOfWeek.value - 1],
-                count,
-            ),
-            style = MaterialTheme.typography.labelLarge.tabularNumbers(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun MatchRow(entity: MatchEntity, expanded: Boolean, onToggle: () -> Unit) {
-    val outcome = entity.toDomainMatch().outcome()
-    val hasStats = entity.kill != null || entity.death != null || entity.assist != null
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = ArcoSpacing.md),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
-        ) {
-            ResultTag(entity.result, stringResource(resultLabelRes(outcome)))
-            Text(
-                formatClock(entity.playAt),
-                style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
-            )
-            Spacer(Modifier.weight(1f))
-            if (hasStats) {
-                Text(
-                    stringResource(
-                        R.string.home_match_stats,
-                        entity.kill?.toString() ?: EM_DASH,
-                        entity.death?.toString() ?: EM_DASH,
-                        entity.assist?.toString() ?: EM_DASH,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
-                )
-            } else {
-                Text(
-                    stringResource(R.string.home_match_stats, EM_DASH, EM_DASH, EM_DASH),
-                    style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (!hasStats) {
-            // W-13：完成 / 未完成的局本来就没有 K/D/A ⇒「本局无战绩」，禁止写「解析失败 / 加载失败」
-            Text(
-                stringResource(R.string.home_no_stats),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = ArcoSpacing.xs),
-            )
-        }
-        if (expanded) {
-            Text(
-                prettyRawKv(entity.rawKv),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(top = ArcoSpacing.sm)
-                    .horizontalScroll(rememberScrollState()),
-            )
-        }
-    }
-}
-
-@Composable
-private fun resultLabelRes(outcome: MatchOutcome): Int = when (outcome) {
-    MatchOutcome.WIN -> R.string.result_win
-    MatchOutcome.LOSE -> R.string.result_lose
-    MatchOutcome.FINISHED -> R.string.result_finished
-    MatchOutcome.UNFINISHED -> R.string.result_unfinished
-}
-
-private data class DaySlice(val day: LocalDate, val count: Int, val rows: List<MatchEntity>)
-
-/** 分页只截断到组内（表头仍显该日总局数 N，不谎报）。 */
-private fun List<DayGroup>.sliceVisible(limit: Int): List<DaySlice> {
-    val out = ArrayList<DaySlice>()
-    var consumed = 0
-    for (group in this) {
-        if (consumed >= limit) break
-        val take = minOf(limit - consumed, group.matches.size)
-        out += DaySlice(group.day, group.count, group.matches.take(take))
-        consumed += take
-    }
-    return out
 }
 
 // ── 空态 / 失败条（§8.3 状态表 3 / 4 / 5）─────────────────────────

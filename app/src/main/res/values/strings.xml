@@ -89,17 +89,15 @@
     <!-- ── M6 · 空/错态补全：W-03 久未同步提醒（≥21天）+ W-12 KDA 口径脚注 ── -->
     <string name="home_stale_sync_body">已有 %1$d 天未同步。官方仅保留最近约 30 天的逐局战绩，超过后无法找回。</string>
     <string name="home_stale_sync_action">现在同步</string>
-    <string name="home_footnote_kda_formula">KDA =（击杀 + 助攻）/ 死亡（死亡为 0 时按 1 计）</string>
-
     <string name="home_section_overview">总览</string>
     <string name="home_section_trend">趋势</string>
     <string name="home_section_rhythm">节奏</string>
-    <string name="home_section_records">逐局记录</string>
 
     <string name="home_kpi_matches">场次</string>
     <string name="home_kpi_win_rate">胜率</string>
     <string name="home_kpi_win_lose">胜 / 负</string>
     <string name="home_kpi_net_wins">净胜</string>
+    <string name="home_kpi_total_kda">总 K/D/A</string>
     <string name="home_kpi_avg_kda">场均 K/D/A</string>
     <string name="home_kpi_kda">KDA</string>
 
@@ -107,13 +105,8 @@
     <string name="result_lose">失败</string>
     <string name="result_finished">完成</string>
     <string name="result_unfinished">未完成</string>
-    <string name="result_unknown">未知</string>
-
     <string name="home_legend_item">%1$s %2$d（%3$s）</string>
     <string name="home_legend_count">%1$s %2$d</string>
-    <string name="home_footnote_win_rate">胜率 = 胜利 ÷（胜利 + 失败），不含完成 / 未完成的对局</string>
-    <string name="home_footnote_avg_kda">场均按有战绩的 %1$d 局计算（不含完成 / 未完成）</string>
-    <string name="home_footnote_four_states">「完成」= 本局正常结束但未产生战绩；「未完成」= 中途直接退出。两者都不计入胜率分母</string>
 
     <string name="home_metric_counts">场次</string>
     <string name="home_metric_win_rate">胜率</string>
@@ -130,10 +123,6 @@
     <string name="home_streak_current_lose">当前连败</string>
     <string name="home_streak_current_none">当前连胜 / 连败</string>
 
-    <string name="home_day_header">%1$s %2$s · %3$d 局</string>
-    <string name="home_match_stats">K %1$s / D %2$s / A %3$s</string>
-    <string name="home_no_stats">本局无战绩</string>
-    <string name="home_load_more">加载更多</string>
     <string name="home_footnote_completeness">数据说明 · 官方仅保留最近约 30 天的逐局记录，每次同步都会存档，超期无法找回</string>
 
     <string name="home_loading_local">正在读取本地数据…</string>
