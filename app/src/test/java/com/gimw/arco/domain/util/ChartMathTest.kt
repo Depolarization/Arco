@@ -45,21 +45,26 @@ class ChartMathTest {
 
     @Test
     fun wilsonSingleWin() {
-        val r = assertNotNull(wilsonBounds(1, 0))
+        val r = wilsonBounds(1, 0)
+        assertNotNull(r)
+        // n=1 全胜：Wilson 上界数学上恰为 1
         assertEquals(0.207, r!!.start, 1e-3)
-        assertEquals(0.992, r.endInclusive, 1e-3)
+        assertEquals(1.0, r.endInclusive, 1e-3)
     }
 
     @Test
     fun wilsonSingleLose() {
-        val r = assertNotNull(wilsonBounds(0, 1))
-        assertEquals(0.008, r!!.start, 1e-3)
+        val r = wilsonBounds(0, 1)
+        assertNotNull(r)
+        // n=1 全负：Wilson 下界数学上恰为 0（rule-of-three 的 0.008 是另一套口径）
+        assertEquals(0.0, r!!.start, 1e-3)
         assertEquals(0.793, r.endInclusive, 1e-3)
     }
 
     @Test
     fun wilsonLargeSample() {
-        val r = assertNotNull(wilsonBounds(50, 50))
+        val r = wilsonBounds(50, 50)
+        assertNotNull(r)
         assertEquals(0.404, r!!.start, 1e-3)
         assertEquals(0.596, r.endInclusive, 1e-3)
     }

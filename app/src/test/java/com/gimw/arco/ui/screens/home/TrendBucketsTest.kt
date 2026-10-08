@@ -28,7 +28,8 @@ class TrendBucketsTest {
     @Test
     fun dayBucketsFlipWithBoundaryHour() {
         val d = LocalDate.of(2026, 3, 2)
-        val window = TimeWindow(d, d.plusDays(1))
+        // 窗口覆盖 3/1..3/2：b=4 时 3:59:59 归 3/1 桶；b=0 两局都在 3/2 桶
+        val window = TimeWindow(d.minusDays(1), d)
         val matches = listOf(
             match(d, 3, 59, 59, MatchResults.WIN),
             match(d, 4, 0, 0, MatchResults.LOSE),
@@ -36,10 +37,10 @@ class TrendBucketsTest {
         for (b in intArrayOf(0, 4)) {
             val buckets = buildTrendBuckets(matches, window.copy(boundaryHour = b), gameDay(sec(d.atTime(12, 0)), b), b)
             assertEquals("b=$b", 2, buckets.size)
-            // b=0：3:59:59 与 4:00:00 同属自然日 3/2 → 全在第一桶
-            // b=4：3:59:59 归游戏天 3/1（第二桶）、4:00:00 归游戏天 3/2（第一桶）
+            // b=0：3:59:59 与 4:00:00 同属自然日 3/2 → 全在第二桶
+            // b=4：3:59:59 归游戏天 3/1（第一桶）、4:00:00 归游戏天 3/2（第二桶）
             val dist = buckets.map { it.matchCount }
-            if (b == 0) assertEquals(listOf(2, 0), dist)
+            if (b == 0) assertEquals(listOf(0, 2), dist)
             else assertEquals(listOf(1, 1), dist)
         }
     }
@@ -102,9 +103,9 @@ class TrendBucketsTest {
 
         val monthWindow = TimeWindow(today.minusDays(399), today, boundaryHour = 4)
         val monthBuckets = buildTrendBuckets(emptyList(), monthWindow, today, 4)
-        // 2025-10 .. 2026-03 共 6 个月桶
-        assertEquals(6, monthBuckets.size)
-        assertEquals("2025-10", monthBuckets.first().label)
+        // 下界 2025-01-28，月桶 2025-01 .. 2026-03 共 15 个
+        assertEquals(15, monthBuckets.size)
+        assertEquals("2025-01", monthBuckets.first().label)
         monthBuckets.forEach { assertTrue(it.label, it.label.matches(Regex("\\d{4}-\\d{2}"))) }
     }
 }

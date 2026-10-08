@@ -118,7 +118,8 @@ private fun DrawScope.drawFrame(
 
     if (xLabels.isNotEmpty()) {
         val maxLabels = (frame.plotW / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
-        val cy = frame.plotB + labelReserve / 2f
+        val reservePx = with(density) { labelReserve.toPx() }
+        val cy = frame.plotB + reservePx / 2f
         sampleLabelIndices(xCount, maxLabels).forEach { i ->
             val m = measurer.measure(xLabels[i], labelStyle)
             val cx = xLabelAt(barW, i)
@@ -155,7 +156,7 @@ fun BarChart(
                 plotL = with(density) { Y_AXIS_WIDTH_DP.dp.toPx() },
                 plotR = size.width,
                 plotT = with(density) { 2.dp.toPx() },
-                plotB = size.height - labelReserve,
+                plotB = size.height - with(density) { labelReserve.toPx() },
                 lo = yAxis.lo,
                 hi = yAxis.hi,
             )
@@ -220,7 +221,7 @@ fun LineChart(
                 plotL = with(density) { Y_AXIS_WIDTH_DP.dp.toPx() },
                 plotR = size.width,
                 plotT = with(density) { 2.dp.toPx() },
-                plotB = size.height - labelReserve,
+                plotB = size.height - with(density) { labelReserve.toPx() },
                 lo = axis.lo,
                 hi = axis.hi,
             )
@@ -328,7 +329,7 @@ fun ActivityHoursChart(
         val maxV = counts.max().coerceAtLeast(1)
 
         Canvas(Modifier.height(96.dp).fillMaxWidth()) {
-            val plotB = size.height - labelReserve
+            val plotB = size.height - with(density) { labelReserve.toPx() }
             val plotH = plotB.coerceAtLeast(1f)
             val slot = size.width / counts.size
             val gap = with(density) { 2.dp.toPx() }
@@ -380,7 +381,7 @@ fun ResultFlow(
     BoxWithConstraints(modifier = mod.fillMaxWidth()) {
         val perRow = floor(maxWidth / 8.dp).toInt().coerceAtLeast(1)
         val rows = ceil(results.size / perRow.toDouble()).toInt()
-        val heightDp = rows * 10.dp + (rows - 1) * 2.dp
+        val heightDp = 10f.dp * rows + 2f.dp * (rows - 1)
         Canvas(Modifier.height(heightDp).fillMaxWidth()) {
             val gapPx = with(density) { 2.dp.toPx() }
             val blockW = (size.width - (perRow - 1) * gapPx) / perRow
