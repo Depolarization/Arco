@@ -44,6 +44,9 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "com.gimw.arco.debug.DebugCredentialInjector"
+        // debug 共存：debug 包名加 .debug 后缀，与正式版同机共存；启动器标签一并区分
+        manifestPlaceholders["appLabel"] = "Arco"
 
         // 云密码派生盐（规格 §4.2）：只从环境变量读，**缺省空串** ⇒ SaltProvider.available()=false
         // ⇒ 云封装层整体走 disabled 分支（不崩、不请求）。盐值不进任何入库文件、不进日志（§12.8）。
@@ -64,6 +67,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "Arco.debug"
+        }
         release {
             // v1 先不开混淆/裁剪：本工程无第三方 SDK 面、体积不敏感，
             // 开着会让首次排障（堆栈反解、反射、Compose 元数据）成本陡增。
@@ -120,6 +128,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+
+    // debug 取证：凭据注入/导出（共存包之间转移登录态），参照 GIGI DebugCredentialInjector
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
 kapt {

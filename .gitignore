@@ -19,6 +19,12 @@
 .agent_work/**/*.csv
 .agent_work/**/*.log
 .agent_work/**/out/
+.agent_work/**/*.jar
+.agent_work/**/*.dex
+.agent_work/**/*.zip
+.agent_work/**/smali*/
+.agent_work/**/fwdex/
+.agent_work/arco_after_wal
 .agent_work/smoke/
 __pycache__/
 *.pyc
