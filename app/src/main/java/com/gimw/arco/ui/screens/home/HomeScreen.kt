@@ -554,7 +554,7 @@ private fun OverviewSection(summary: MatchStatsSummary) {
         HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))
         SegmentedBar(summary.win, summary.lose, summary.finished, summary.unfinished)
         Spacer(Modifier.height(ArcoSpacing.sm))
-        // 图例：标签 + 计数 + 百分比（分母 = N，0% 照出）；未知单列，不进任何分母
+        // 图例：标签 + 计数 + 百分比（分母 = N，0% 照出）
         val legend = listOf(
             stringResource(R.string.result_win) to summary.win,
             stringResource(R.string.result_lose) to summary.lose,
@@ -570,12 +570,6 @@ private fun OverviewSection(summary: MatchStatsSummary) {
             }
             Spacer(Modifier.height(ArcoSpacing.xs))
         }
-        // 未知：单列「标签 + 计数」，🔴 不出百分比——不进任何分母（§6.1 / W-14）
-        Text(
-            stringResource(R.string.home_legend_count, stringResource(R.string.result_unknown), summary.unknown),
-            style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(ArcoSpacing.sm))
         Text(
             stringResource(R.string.home_footnote_win_rate),
@@ -812,7 +806,6 @@ private fun resultLabelRes(outcome: MatchOutcome): Int = when (outcome) {
     MatchOutcome.LOSE -> R.string.result_lose
     MatchOutcome.FINISHED -> R.string.result_finished
     MatchOutcome.UNFINISHED -> R.string.result_unfinished
-    MatchOutcome.UNKNOWN -> R.string.result_unknown
 }
 
 private data class DaySlice(val day: LocalDate, val count: Int, val rows: List<MatchEntity>)
