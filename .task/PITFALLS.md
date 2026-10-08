@@ -46,6 +46,10 @@
 | B24 | 多个子代理同时跑 Gradle，输出目录互相覆盖、daemon 反复重启形成争抢循环 | 同一工程共享 build 目录，Gradle 构建间无跨进程排队 | 2026-10-08 T8 | 🔴 同一工程同时只允许一个构建；子代理派单默认禁止跑 gradlew，构建由主代理独占串行 |
 | B25 | 仓库 `update.json` 已改回 0.1.0，app 冷启动仍弹 0.2.0 更新窗 | jsDelivr 边缘节点缓存 gh 资源，TTL 未到 | 2026-10-08 T8 E2E | 主动访问 `https://purge.jsdelivr.net/gh/<owner>/<repo>@<branch>/<file>` 刷新（本机 TLS 不通时从真机浏览器发起）；端到端测试预留 CDN 收敛时间并 purge 后再验证 |
 | B26 | `cmd uimode night yes` 在 MIUI 返回 `Night mode: no`，暗色模式切不过去 | MIUI 接管夜间模式控制权（设置→显示→深色模式），忽略 AOSP UiModeManager | 2026-10-08 T8 截图 | MIUI 真机暗色截图：`am start -a android.settings.DISPLAY_SETTINGS` → 深色模式开关，UI 自动化点按；截完原路关闭 |
+| B27 | 逐局详情对话框文字悬浮在 scrim 上、无底板 | **`BasicAlertDialog` 只是定位+窗口装饰，不提供 Surface**（与 AlertDialog 不同），内容需自己包 `Surface(AlertDialogDefaults.shape/containerColor/TonalElevation)` | 2026-10-08 T9 P5 真机 | 用 BasicAlertDialog 时模板固定：内部第一节点就是 Surface；子代理交付的对话框 UI 必须真机（或截图）过目，静态自审看不出底板缺失 |
+| B28 | lint 首跑报 118 个 NewApi（java.time，minSdk24），工程此前从未 lint | 核心库脱糖从未启用；真机 API29 运行不触发，问题被高版本设备掩盖 | 2026-10-08 T9 P8 | 🔴 工程脚手架阶段就该 `isCoreLibraryDesugaringEnabled=true` + desugar_jdk_libs，并把 lint 纳入每个阶段闸门；只在目标高版本真机验证 ≠ minSdk 可运行 |
+| B29 | `adb install -r` 报 INSTALL_FAILED_USER_RESTRICTED（MIUI 拦 USB 安装） | MIUI「USB 安装」需交互确认/受开发者选项限制；但 **root shell 执行 `pm install -r` 绕过该拦截** | 2026-10-08 T9 P8 | root 真机标准安装法：push APK 到 `/data/local/tmp/`，`su -c 'pm install -r /data/local/tmp/x.apk'`；不必翻开发者选项 |
+| B30 | B26 对策更新：root 身份执行 `su -c 'cmd uimode night yes/no'` 在 K30 MIUI **实测生效** | 普通 shell 的 UiModeManager 调用被 MIUI 忽略，root/system 身份调用被接受 | 2026-10-08 T9 暗色截图 | 暗色切换优先试 root `cmd uimode`；失败再走 B26 的显示设置 UI 路径 |
 
 ## C. 待观察（还没踩，但风险明确）
 

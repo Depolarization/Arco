@@ -91,6 +91,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | **M6** | 关于页 + 文案走查 + 空/错态补全 + 真机冒烟 | ✅ **完成（2026-10-08）** | 关于页六段式（软件/版本 0.1.0(1)·release/提示 30 天/数据与隐私含 🔴D-15「账号隔离非强安全边界」/致谢/反馈 W-27~29）；ROUTE_ABOUT 二级路由（顶栏返回）+ 我的页入口；补 **W-03** ≥21 天未同步提醒条、**W-12** KDA 公式脚注；文案走查无禁止话术；真机亮/暗验收，反馈 ACTION_VIEW 跳系统浏览器并落地 B 站主页。✅ M5 云端 E2E 已由 T5d（PG/PostgREST 适配）闭合，无阻塞 |
 | **M7** | 无感保活：WorkManager 日粒度静默同步 + stoken 寿命每日探测 + 规格 §3.4 + AuthManager 死代码收尾 | ✅ **代码/构建/单测/真机验收完成（2026-10-08）**；T7b 观测中（≥7 天） | 99 单测全绿（+3）；Manifest/strings 零改动；24h/CONNECTED/EXPONENTIAL30m 周期任务。🔴 MIUI V12 重启持久化：以 root 调 permmgr 方法 6（0x4000/action=3/flags=1，见 [GrantAutoStart.java](file:///d:/AndroidStudioProjects/Arco/.agent_work/grant/src/GrantAutoStart.java)）+ Magisk 开机脚本 `/data/adb/service.d/99-arco-autostart.sh`，三次重启复证自动重排；worker 真机实跑 4.3s SUCCESS。commits `eaaf0c1`→HEAD |
 | **T8** | 我的页改版（账号管理卡照抄 GIGI、删同步/赛季/备份三卡）+ 开机自启 + 关于页精简 + 检查更新 + debug 共存 | ✅ **完成（2026-10-08 真机三路径 E2E）** | commits `72b7f5a`→`4c91ce6`→`7c79f21`→`ed7e4fb`→`83c2a33`。DB v2 迁移 101 场不丢；共存包冷启动直接进主页；有更新弹窗（按平台过滤链接、系统浏览器打开）/手动同路径/无更新 Toast 全验证；亮暗截图齐；**113 单测全绿**。Windows 版仅完成可行性评估（CMP 1.8+Room KMP），后续单开 |
+| **T9** | 游玩页改版（对话框/总览/趋势/节奏）+ **逐局记录新一级页** + 天分界 0/4 时 | ✅ **完成（2026-10-08 真机亮/暗验收）** | P0–P8 全闸门；commits `967cfa6`→`c0584ac`·`4282313`·`69eba09`·`950b74f`·`8634ed7`·`6fa4497`（HEAD 见 git log）。**18 XML/165 单测全绿、lint 0 error、release 16.9MB**；启用核心库脱糖（minSdk24 实装 java.time）；真机全清单+DataStore 持久化；云端视图 arco_public_games 已建。详见 `progress/T9.md` |
 
 **v1 范围 = M0–M6 全部**（规格 §11.1）。**「完成」的定义 = 规格 §11.2 全表通过 + 真机（Redmi K30 5G）证据齐备 + 与设计稿无可见差异。**
 
@@ -100,9 +101,9 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| — | — | — | — | — | ✅ **当前无在跑子代理**（T8 收工：T8a/T8b/T8c；5 commit 至 `83c2a33`，113 单测主代理亲验） |
+| — | — | — | — | — | ✅ **当前无在跑子代理**（T9 收工：P0–P8 全验收；18 XML/165 单测、lint 0 error 主代理亲验） |
 
-> ✅ T8 全部完成、真机可用：debug 共存包 `com.gimw.arco.debug` 与旧包共存，登录态经 DebugCredentialInjector 完整转移。M5 云端经用户裁决改 PostgreSQL/PostgREST（环境无文档库），上云/云端恢复 E2E 已验收，云端成败独立显示。正式图标第一版已上线（满弓，见 §6）。
+> ✅ T9 全部完成、真机可用：逐局记录为第三个一级 Tab（ReceiptLong），BottomSheet dock（peek 手柄+标题栏）+ palette（年月日/周X·N局）+ 卡片详情；天分界 0/4 时走 DataStore；关于页全宽行波纹 + @Dexphase。核心库脱糖已启用。
 
 > T4a 已完成并独立复算（37 单测全绿、epoch 逐字命中规格基准、S6 接线正确）。T4b 完成，主代理另修复空态 ready 缺陷（53389c1）。
 
@@ -137,4 +138,4 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | ✅ MIUI 开机重排 | 已闭合（2026-10-08）：root 经 permmgr 方法 6 授 0x4000（action=3）落 MIUI active 库；Magisk service.d 开机重放；重启即自动重排，无需冷启动 App |
 | 🟡 stoken「滑动续期 vs 绝对 TTL」 | T7b 每日 14:07 自动探测（Windows 计划任务 ArcoStokenWatch），需持续 ≥7 天再下结论；产物 `.agent_work/kv_capture/stoken_watch.md` |
 
-**M0–M7 + T8 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；M7 代码侧全闭合，仅余 T7b 时间观测；T8 三路径 E2E 全验证，debug 共存包登录态零丢失。
+**M0–M7 + T8 + T9 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；M7 代码侧全闭合，仅余 T7b 时间观测；T9 全闸门通过（165 单测、lint 0 error、亮/暗真机验收），debug 共存包登录态零丢失。
