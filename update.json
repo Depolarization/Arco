@@ -1,10 +1,9 @@
 {
-  "versionName": "0.2.0",
-  "versionCode": 2,
-  "body": "T8 更新内容验证：\n1. 我的页改版，账号管理照抄 GIGI\n2. 新增开机自启开关\n3. 启动自动检查更新\n4. 关于页精简为作者/检查更新",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "body": "基线版本",
   "links": [
-    {"platform": "android", "label": "安卓版（GitHub）", "url": "https://github.com/Depolarization/Arco/releases"},
-    {"platform": "android", "label": "安卓版（备用页面）", "url": "https://github.com/Depolarization/Arco"},
+    {"platform": "android", "label": "安卓版", "url": "https://github.com/Depolarization/Arco/releases"},
     {"platform": "windows", "label": "Windows 版", "url": "https://github.com/Depolarization/Arco/releases"}
   ]
 }
