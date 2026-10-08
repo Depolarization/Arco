@@ -13,6 +13,8 @@
 
 | 时间 | 主体 | 事件 | 证据 / commit |
 |---|---|---|---|
+| 2026-10-08 17:00 | 主代理 | **M7 收尾**：重启持久化闭环（permmgr 方法 6 + Magisk 开机脚本，三次重启复证）；worker 真机实跑 4.3s SUCCESS；亮/暗截图；规格 §3.4、T7b 探测脚本入库 | commits 见 `git log`（M7: 前缀） |
+| 2026-10-08 13:10 | 主代理 | **进入 M7「无感保活」**：T7 区块落盘；T7a 派单准备（WorkManager 2.10.2 日粒度、复用 Orchestrator 单例、零文案零权限）；T7b 每日探测脚本与 T7c §3.4 文档并行 | 本文件 T7 区块 / `.task/dispatch/T7a.txt` |
 | 2026-10-08 13:00 | 主代理 | **只读审查「authkey / ugc_token 自动续签」**：代码侧已实现（`AuthManager.ensureFreshTokenDetailed`，含单飞/墙钟回拨/自愈）；**缺口＝全工程无任何后台调度**（>5 天不开 App 需重扫）+ 规格无「令牌生命周期」专节。产出改造提示词（零新增文案、用户无感） | `ARCO-保活提示词.md` · 结论见 `.workbuddy-ai/memory/2026-10-08.md` |
 | 2026-10-08 00:30 | 主代理 | **M1 真机总验收通过**：release root 装机；扫码登录拿 ugc_token；首同步 93 条（四态齐全）、E6 头像昵称入库；重放 0 新增（幂等）；断网启动不崩、本地可读；重装保留数据；修刷新按钮缺陷 | `5f34678`（HEAD）/ 探针 T2a–T2e |
 | 2026-10-08 00:25 | 主代理 + T2e | T2e 真实登录接线 + 同步分区（Step1–8 + 编译修复）；主代理逐文件复审 + 亲跑构建 | `6544455`→`589e11e` |
@@ -191,6 +193,33 @@
 - **派单文件**：`.task/dispatch/T5a.txt` · `T5b.txt` · `T5c.txt`
 - **探针**：`.task/progress/T5a.md` · `T5b.md` · `T5c.md`
 - **状态**：🔄 doing（2026-10-08，T5a∥T5b 派发中；云现场验证 blocked）
+
+---
+
+### T7 · M7 无感保活（WorkManager 后台周期 + stoken 寿命实测 + 规格 §3.4）
+
+- **档位**：2 档；**依赖顺序**：T7a（后台保活代码 + 任务D）→ 主代理真机验收；T7b（stoken 每日探测）与 T7c（规格文档）由主代理并行推进，互不阻塞
+- **子任务独占文件（T7a）**：
+  - `app/build.gradle.kts`（加 `androidx.work:work-runtime-ktx:2.10.2`）
+  - 新建 `app/src/main/java/com/gimw/arco/data/keepalive/**`（KeepAliveWorker + 排程/取消）
+  - `app/src/main/java/com/gimw/arco/ui/login/AppGate.kt`（登录成功/已有登录态冷启动幂等排程；最后账号登出取消）
+  - `app/src/main/java/com/gimw/arco/data/auth/AuthManager.kt`（仅任务D：死代码收尾）
+  - 新建 `app/src/test/java/com/gimw/arco/data/keepalive/**`
+  - 🔴 禁止改：AndroidManifest、strings.xml、§9 文案总表、其他 UI
+- **参照物（绝对路径）**：
+  - `D:\AndroidStudioProjects\GIMW\app\src\main\java\com\gimw\app\data\sync\OwnRecordsSyncWorker.kt`
+  - `d:\AndroidStudioProjects\Arco\app\src\main\java\com\gimw\arco\data\sync\SyncOrchestrator.kt`（`get(context)` 单例；`sync(force=false)`）
+  - 派单全文落 `.task/dispatch/T7a.txt`（含红线）
+- **完成标准（全部满足才算完成）**：
+  ① **静默性可机器判定**：`git diff` 中 strings.xml/§9 无新增；无新增 Toast/Snackbar/AlertDialog 调用点；Manifest 无新增 receiver/service/权限
+  ② **排程**：真机 `dumpsys jobscheduler`（grep arco）可见周期任务，重启后仍在
+  ③ **保活**：作废 ugc_token 后不做用户操作，下次冷启动自动恢复，无重扫提示/错误态
+  ④ **单测**：既有 96 个全绿 + 新增覆盖「后台失败不外抛、不影响主流程」
+  ⑤ 真机亮/暗截图 + logcat；探针 `.task/progress/T7a.md`；commit 前缀 `M7:`
+- **验收方式**：主代理独立复算（dumpsys/DB/logcat/单测亲跑）；不采信子代理自述
+- **派单文件**：`.task/dispatch/T7a.txt`
+- **探针**：`.task/progress/T7a.md`（T7b：`.agent_work/kv_capture/stoken_watch.md`）
+- **状态**：✅ done（2026-10-08）。证据：99 单测全绿（96+3，主代理亲跑 XML 计数）；release 装机；jobscheduler 周期任务真机可见，24h/CONNECTED/EXPONENTIAL 30m。🔴 MIUI V12 重启持久化已解决：框架开机剥除直设的 op10008，正确路径=以 root 直调 permmgr provider 方法 6（permission 0x4000、action=3、flags=1），授权落 MIUI 自有 active 库；另部署 Magisk `/data/adb/service.d/99-arco-autostart.sh`（dex `/data/adb/arco/grant.zip`）每次开机重放，三次重启复证：op=allow、任务自动重排 RUNNABLE。Worker 真机实跑：4.3s 真实同步 SUCCESS、lastSuccessAt 回写。亮/暗截图齐。T7b 探测首日 rc=0，持续观测 ≥7 天
 
 ---
 

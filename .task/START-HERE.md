@@ -86,6 +86,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | **M4** | 公告与赛季捕获（A1–A9）+ 时间窗口/赛季选择器 | ✅ **完成（2026-10-08 真机亮/暗验收）** | T4a 数据层（公告HTTP/HTML纯解析/A1–A9/S6接线，37单测）；T4b 赛季管理页+窗口条赛季预设。真机在线捕获「霄练赛季」ann_id21900：准备09/23~09/24、游玩09/24 10:00~11/03 03:59、展示11/03~11/04 逐字命中基准；默认窗口规则①自动切赛季全程；手选游玩期持久化（重启恢复）；主代理修复空态 ready 未置位缺陷（commit 53389c1） |
 | **M5** | CloudBase 接入 + 云账号静默登录 + 跨设备下行 + 导出/导入 + `profiles` + 我的页②③ | ✅ **完成（2026-10-08 真机云端 E2E 验收通过）** | **T5a** 导出/导入亮暗验收；**T5b** 云封装；**T5c** 下行 R1–R7；**T5d 🔴 规格偏离（用户裁决）：该环境无文档库、只有 PostgreSQL**，云端层改 PostgREST（`/v1/rdb/rest/{table}`，蛇形列，同 signin token，uid 取 `sub`），4 表+RLS 由主代理控制台建成。全工程 **96 单测全绿（主代理亲跑 XML 计数）**。真机 E2E：101 局上云→独立 PostgREST 核对（101 唯一 playAt 升序、四态 40/43/17/1 一致、accounts/seasons ann21900）；清空本地 matches/level_stats 后「从云端恢复」→101 局全回、cloudSynced=1。另修：存量局补推（pendingCloudMatches）、上行后回写标记、云端成败独立显示（CloudResultStore，修复 best-effort 吞错谎报）。commits 至 `2254f8b` |
 | **M6** | 关于页 + 文案走查 + 空/错态补全 + 真机冒烟 | ✅ **完成（2026-10-08）** | 关于页六段式（软件/版本 0.1.0(1)·release/提示 30 天/数据与隐私含 🔴D-15「账号隔离非强安全边界」/致谢/反馈 W-27~29）；ROUTE_ABOUT 二级路由（顶栏返回）+ 我的页入口；补 **W-03** ≥21 天未同步提醒条、**W-12** KDA 公式脚注；文案走查无禁止话术；真机亮/暗验收，反馈 ACTION_VIEW 跳系统浏览器并落地 B 站主页。✅ M5 云端 E2E 已由 T5d（PG/PostgREST 适配）闭合，无阻塞 |
+| **M7** | 无感保活：WorkManager 日粒度静默同步 + stoken 寿命每日探测 + 规格 §3.4 + AuthManager 死代码收尾 | ✅ **代码/构建/单测/真机验收完成（2026-10-08）**；T7b 观测中（≥7 天） | 99 单测全绿（+3）；Manifest/strings 零改动；24h/CONNECTED/EXPONENTIAL30m 周期任务。🔴 MIUI V12 重启持久化：以 root 调 permmgr 方法 6（0x4000/action=3/flags=1，见 [GrantAutoStart.java](file:///d:/AndroidStudioProjects/Arco/.agent_work/grant/src/GrantAutoStart.java)）+ Magisk 开机脚本 `/data/adb/service.d/99-arco-autostart.sh`，三次重启复证自动重排；worker 真机实跑 4.3s SUCCESS。commits `eaaf0c1`→HEAD |
 
 **v1 范围 = M0–M6 全部**（规格 §11.1）。**「完成」的定义 = 规格 §11.2 全表通过 + 真机（Redmi K30 5G）证据齐备 + 与设计稿无可见差异。**
 
@@ -129,5 +130,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | `f2 = 3 → 未完成` | 🟡 排除法推定（不阻塞）；游戏内看一眼 `2026-10-05 23:36` 那局即可坐实 |
 | 应用图标 v1 | ✅ 已上线（2026-10-08）：「满弓」深墨底+金弓臂+浅弓弦/箭+金箭头火花；5 档密度 PNG + adaptive 矢量 + monochrome（Themed icon）；splash 深底满弓（API31+）。生成器 [tools/gen_launcher_icon.py](file:///d:/AndroidStudioProjects/Arco/tools/gen_launcher_icon.py)（单源，同 GIGI 管线）。后续微调改脚本重跑即可 |
 | 真机 root / 调优 | 🟡 若需按 `android-adb-testbed-tuning` 调优（ACC 充电上限等）再动手，**未确认前不要改真机设置** |
+| ✅ MIUI 开机重排 | 已闭合（2026-10-08）：root 经 permmgr 方法 6 授 0x4000（action=3）落 MIUI active 库；Magisk service.d 开机重放；重启即自动重排，无需冷启动 App |
+| 🟡 stoken「滑动续期 vs 绝对 TTL」 | T7b 每日 14:07 自动探测（Windows 计划任务 ArcoStokenWatch），需持续 ≥7 天再下结论；产物 `.agent_work/kv_capture/stoken_watch.md` |
 
-**M0–M6 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；无遗留阻塞项。
+**M0–M7 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；M7 代码侧全闭合，仅余 T7b 时间观测。

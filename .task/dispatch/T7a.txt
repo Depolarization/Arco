@@ -1,0 +1,78 @@
+【派单 T7a】Arco M7 · 无感后台保活 + 死代码收尾
+工程根：D:\AndroidStudioProjects\Arco
+你是 CLI 执行子代理。开工先读（顺序不可跳）：
+1) .task/SUBAGENT_HANDBOOK.md（铁律/命令速查/真机纪律）
+2) 本派单全文
+然后建探针 .task/progress/T7a.md（先写 doing，每完成一小步更新）。
+
+一、背景（已核实事实，不要重新论证）
+- 全工程目前无任何后台调度；令牌续期只在用户打开 App 时发生。
+- 续期已由既有代码实现：SyncOrchestrator.sync() 的 S0（runOnce 首行 auth.ensureFreshToken()）。
+  本任务【不新写任何续期链路】，只让后台每日跑一次既有 orchestrator。
+- 参照实现（只读）：
+  D:\AndroidStudioProjects\GIMW\app\src\main\java\com\gimw\app\data\sync\OwnRecordsSyncWorker.kt
+
+二、独占文件（只允许改这些；其余一律不动）
+1. app/build.gradle.kts
+2. 新建 app/src/main/java/com/gimw/arco/data/keepalive/KeepAliveWorker.kt
+3. 新建 app/src/main/java/com/gimw/arco/data/keepalive/KeepAliveSchedule.kt
+   （Worker 需要的可测核心也放该包，如 KeepAliveRunner.kt）
+4. app/src/main/java/com/gimw/arco/ui/login/AppGate.kt
+5. app/src/main/java/com/gimw/arco/data/auth/AuthManager.kt（仅任务 D，见第五节）
+6. 新建 app/src/test/java/com/gimw/arco/data/keepalive/KeepAliveRunnerTest.kt
+
+三、实现要求（任务 A）
+1. app/build.gradle.kts dependencies 加：
+   implementation("androidx.work:work-runtime-ktx:2.10.2")
+   🔴 版本钉死 2.10.2，不选别的；不加任何其他依赖。
+2. KeepAliveWorker（CoroutineWorker）：
+   - doWork() 只做一件事：调用可测核心（KeepAliveRunner），后者执行
+     SyncOrchestrator.get(applicationContext).sync(force = false)（🔴 必须 get( ) 单例，
+     绝不得 new AuthManager/CredentialStore/DeviceIdProvider/第二个 orchestrator）。
+   - onCloudRestore 回调传 null（后台不需要进度）。
+   - 异常收敛：catch (CancellationException) 重新抛出；catch (其它任何 Throwable/Exception)
+     只 Log.w("ArcoKeepAlive", "keepalive failed")【🔴 不把异常对象/message 传进日志】，
+     返回 Result.success()（静默；次日周期自然再跑，不做用户可感的任何事）。
+   - 正常结束也返回 Result.success()；不使用 Result.retry()。
+3. KeepAliveRunner 设计成可单测：核心为 internal suspend 函数，接收
+   `sync: suspend () -> SyncOutcome`（com.gimw.arco.data.sync.SyncOutcome），
+   吞掉 sync 抛出的一切异常（CancellationException 除外，必须重抛），返回 Unit。
+4. KeepAliveSchedule（object）：
+   - const UNIQUE_NAME = "arco_keepalive_daily"
+   - fun schedule(context: Context)：PeriodicWorkRequestBuilder<KeepAliveWorker>(1, TimeUnit.DAYS)
+     + Constraints setRequiredNetworkType(NetworkType.CONNECTED)
+     + setBackoffCriteria(EXPONENTIAL, 30, MINUTES) + addTag(UNIQUE_NAME)
+     + enqueueUniquePeriodicWork(UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+     🔴 🔴 不得加 requiresCharging / requiresBatteryNotLow / UNMETERED。
+   - fun cancel(context: Context)：cancelUniqueWork(UNIQUE_NAME)。
+5. AppGate.kt 排程点（幂等，KEEP 保证不重置周期）：
+   - GateViewModel.init 里 activeAccountKey() != null 分支：KeepAliveSchedule.schedule(app)
+     （app = getApplication()；不要阻塞/等待该调用，排程本身是同步快速返回）
+   - onLoggedIn()：schedule
+   - logout() 里「authManager.activeAccountKey() == null」分支：KeepAliveSchedule.cancel(app)
+   🔴 不得在未登录时 schedule。
+
+四、🔴 红线（违反即返工）
+- 不改 AndroidManifest.xml（无 receiver/service/权限）；不改 strings.xml；不加任何
+  Toast/Snackbar/AlertDialog/通知；不碰其他 UI 文件；不改 sync 业务逻辑。
+- 凭据不进日志/异常消息；失败绝不踢下线、绝不删本地数据。
+- 后台任务不阻塞 UI/冷启动。
+- commit 前缀：M7:；分步 commit（代码一批、测试一批），不要攒到最后。
+
+五、任务 D · 死代码收尾（在 AuthManager.kt 内）
+- 先 grep 全工程确认 runCredentialDerivation 与 DerivationReport 引用点。
+  若确为零引用：删除二者（删除后必须编译通过）；
+  若删除牵涉过广：保留，并把其 KDoc 改为「Arco 只用 ugc_token，故意不接门控」。
+- 🔴 绝不动 deriveLToken（仍在登录链路）。此小步单独 commit，消息写清取舍。
+
+六、验证（全部跑过，证据进探针）
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+./gradlew :app:testDebugUnitTest        # 既有 96 + 新增全绿，报告总数
+./gradlew :app:assembleDebug
+git diff --stat                          # 确认只动了独占文件
+单测至少断言：① sync 抛 RuntimeException 时 runner 不外抛；② 正常调用执行一次；
+③ sync 抛 CancellationException 时 runner 必须向外抛出。
+
+七、收工
+探针写 done。报告 ≤200 字：改动文件 / 测试总数与命令 / commit hash / 偏离或"无"。
+禁止「应该没问题」类表述。

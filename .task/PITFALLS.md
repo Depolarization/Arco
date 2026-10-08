@@ -40,6 +40,8 @@
 | B18 | App 静默上云失败、本地却报「同步成功」 | 🔴 **该环境无文档数据库实例，只有 PostgreSQL**；文档命令端点一律 404（`DATABASE_COLLECTION_NOT_EXIST`），best-effort try/catch 把错误吞掉 | 2026-10-08 T5d 现场 | 新 CloudBase 环境先判类型（PG 模式 vs 传统模式，🔴 PG 仅新建环境支持且不可降级）；云失败必须独立留痕+UI 独立呈现（CloudResultStore），「吞错」不等于「无错」 |
 | B19 | 切 PG 通道后只有 level_stats/accounts/seasons 上云，arco_matches 0 行 | 上行只发「本次同步新插入」的局（newEntities），PG 上线前的 101 局存量无补推路径 | 2026-10-08 T5d E2E | 🔴 **任何"只推新增"的上链设计，都必须配套"存量回填"路径**（pendingCloudMatches：cloudSynced=0 全量补推），并在确认落云后回写标记 |
 | B20 | 用合成 ClipboardEvent 向 Monaco 灌 SQL，内容错位重入（长度≈2 倍、字符交错） | 合成 paste 经 Monaco 输入栈被重复处理；且 `monaco.editor.getEditors()` 返回 0，不能用编辑器实例写值 | 2026-10-08 控制台 DDL | 🔴 Monaco 自动化首选 `monaco.editor.getModels()[0].setValue(sql)`（模型可直接拿到）；不要用合成 paste；执行按钮在快照里按文本取 ref |
+| B21 | `content call --extra k:i:1` 整型到了 provider 变 Long，`getInt()` 抛 ClassCastException、全部字段走默认值=静默空操作；shell/root 均如此 | 🔴 此 MIUI 版本 `content` 命令序列化 int 为 Long（logcat 才可见，stdout 无错） | 2026-10-08 M7 持久化排查 | 🔴 用 content 命令调 provider 的 int 入参前先看 logcat 类型异常；可靠做法=d8 编 dex 经 app_process 构造正确类型 Bundle（[GrantAutoStart.java](file:///d:/AndroidStudioProjects/Arco/.agent_work/grant/src/GrantAutoStart.java)） |
+| B22 | `cmd appops set <pkg> 10008 allow`（含 `su 1000`）内存生效、appops.xml 落盘，但重启即被框架剥除 | MIUI 框架开机按默认值重建第三方 app 的 op10008，直设 appop 只是临时语义 | 2026-10-08 M7 三次重启实测 | 🔴 MIUI 自启授权必须走 LBE permmgr provider 方法 6（0x4000/action=3/flags=1）落其 active 库；直设 appop 不算持久化成功，判据=重启后 `cmd appops get` |
 
 ## C. 待观察（还没踩，但风险明确）
 
