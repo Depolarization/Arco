@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -228,7 +229,7 @@ private fun ScheduleLine(labelRes: Int, start: Long?, end: Long?) {
 /** 宽屏（≥600dp）把内容宽度夹到 600dp，窄页满宽。 */
 @Composable
 private fun centeredMaxWidth(): Modifier =
-    if (LocalContext.current.resources.configuration.screenWidthDp >= 600) {
+    if (LocalConfiguration.current.screenWidthDp >= 600) {
         Modifier.fillMaxWidth().widthIn(max = 600.dp)
     } else {
         Modifier.fillMaxWidth()
