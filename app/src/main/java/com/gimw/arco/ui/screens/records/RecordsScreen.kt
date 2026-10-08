@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +85,7 @@ fun RecordsScreen() {
     RecordsContent(vm, current)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -103,17 +105,19 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
         containerColor = MaterialTheme.colorScheme.surface,
         sheetContent = {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                // 展开态内容列高 = 0.6 容器 − 手柄 48（公式照 GIGI 实证），下限标题栏 48
+                val contentHeight = (maxHeight.value * 0.6f - 48f).coerceAtLeast(48f).dp
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(maxHeight * 0.6f),
+                        .height(contentHeight),
                 ) {
                     RecordsDockTitleBar(
                         selectedDay = state.selectedDay,
                         canPrev = canPrev,
                         canNext = canNext,
-                        onPrev = vm::prevDay,
-                        onNext = vm::nextDay,
+                        onPrev = { vm.prevDay() },
+                        onNext = { vm.nextDay() },
                     )
                     RecordsPalette(
                         days = state.days,
@@ -148,8 +152,8 @@ private fun RecordsDockTitleBar(
     selectedDay: LocalDate?,
     canPrev: Boolean,
     canNext: Boolean,
-    onPrev: () -> Boolean,
-    onNext: () -> Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -325,6 +329,7 @@ private fun ResultTagForResult(result: String?) {
 
 // ── 详情对话框（M3 BasicAlertDialog）─────────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () -> Unit) {
     var rawOpen by remember { mutableStateOf(false) }
