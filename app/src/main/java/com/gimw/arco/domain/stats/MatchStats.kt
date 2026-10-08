@@ -2,22 +2,23 @@ package com.gimw.arco.domain.stats
 
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
+import com.gimw.arco.domain.time.gameDay
 import java.time.Instant
 import java.time.ZonedDateTime
 
-/** 一局的结果分类；「未知」= 映射未命中，不进任何分母（规格 §4.3 规则 4）。 */
-enum class MatchOutcome { WIN, LOSE, FINISHED, UNFINISHED, UNKNOWN }
+/** 一局的结果分类四态；未识别的 result 一律归入 FINISHED（D9：「未知」态整体删除，与未完成同样不进胜率与场均分母，规格 §4.3 规则 4）。 */
+enum class MatchOutcome { WIN, LOSE, FINISHED, UNFINISHED }
 
-/** 把一局归入四态 + 未知。 */
+/** 把一局归入四态。 */
 fun Match.outcome(): MatchOutcome = when (result) {
     MatchResults.WIN -> MatchOutcome.WIN
     MatchResults.LOSE -> MatchOutcome.LOSE
     MatchResults.FINISHED -> MatchOutcome.FINISHED
     MatchResults.UNFINISHED -> MatchOutcome.UNFINISHED
-    else -> MatchOutcome.UNKNOWN
+    else -> MatchOutcome.FINISHED
 }
 
-/** 分出胜负的局（= 规格 §6.1「有战绩的局」口径：胜 + 负；完成 / 未完成 / 未知都不算）。 */
+/** 分出胜负的局（= 规格 §6.1「有战绩的局」口径：胜 + 负；完成 / 未完成都不算）。 */
 fun Match.isDecided(): Boolean = outcome() == MatchOutcome.WIN || outcome() == MatchOutcome.LOSE
 
 private fun Match.shanghaiTime(): ZonedDateTime = Instant.ofEpochSecond(playAt).atZone(ArcoConstants.ZONE)
@@ -35,14 +36,12 @@ data class MatchStatsSummary(
     val lose: Int,
     val finished: Int,
     val unfinished: Int,
-    /** 未知局数：单列，不进任何分母。 */
-    val unknown: Int,
     /** 胜率 = 胜 / (胜 + 负)；胜+负=0 → null。 */
     val winRate: Double?,
     /** 净胜场 = 胜 − 负。 */
     val netWins: Int,
 
-    /** 有战绩局数 n = 胜 + 负（完成 / 未完成 / 未知既不计 Σ 也不进分母）。 */
+    /** 有战绩局数 n = 胜 + 负（完成 / 未完成既不计 Σ 也不进分母）。 */
     val statsMatchCount: Int,
     val totalKill: Int,
     val totalDeath: Int,
@@ -66,7 +65,7 @@ data class MatchStatsSummary(
     val bestMatchKda: Double?,
     val bestMatchKdaPlayAt: Long?,
 
-    /** 活跃天数：有 ≥1 局的 Asia/Shanghai 自然日数。 */
+    /** 活跃天数：窗口 boundaryHour 界定的游戏天里，有 ≥1 局的天数。 */
     val activeDays: Int,
     /** 日均场次 = N / 选定窗口天数（含 0 场的天）。 */
     val matchesPerDay: Double,
@@ -77,7 +76,7 @@ data class MatchStatsSummary(
     /** 每局间隔：时间升序相邻 playAt 之差（秒）。🔴 只叫「间隔」，不是「时长」。 */
     val gapSeconds: List<Long>,
 ) {
-    /** 四态占比（§6.1：分母 = N，未知同样按 N 出占比但不参与任何比率）。N=0 → null。 */
+    /** 四态占比（§6.1：分母 = N）。N=0 → null。 */
     fun share(count: Int): Double? = if (matchCount == 0) null else count.toDouble() / matchCount
 }
 
@@ -94,7 +93,6 @@ fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary {
     val lose = outcomes.count { it == MatchOutcome.LOSE }
     val finished = outcomes.count { it == MatchOutcome.FINISHED }
     val unfinished = outcomes.count { it == MatchOutcome.UNFINISHED }
-    val unknown = outcomes.count { it == MatchOutcome.UNKNOWN }
 
     val decided = win + lose
     val withStats = inWindow.filter { it.isDecided() }
@@ -157,7 +155,6 @@ fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary {
         lose = lose,
         finished = finished,
         unfinished = unfinished,
-        unknown = unknown,
         winRate = if (decided == 0) null else win.toDouble() / decided,
         netWins = win - lose,
         statsMatchCount = n,
@@ -175,7 +172,7 @@ fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary {
         maxSingleKillPlayAt = maxKillPlayAt,
         bestMatchKda = bestKda,
         bestMatchKdaPlayAt = bestKdaPlayAt,
-        activeDays = localTimes.map { it.toLocalDate() }.distinct().size,
+        activeDays = localTimes.map { gameDay(it.toEpochSecond(), window.boundaryHour) }.distinct().size,
         matchesPerDay = inWindow.size.toDouble() / window.days,
         hourCounts = List(24) { h -> localTimes.count { it.hour == h } },
         weekdayCounts = List(7) { d -> localTimes.count { it.dayOfWeek.value - 1 == d } },  // 周一=0
