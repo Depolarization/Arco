@@ -1,12 +1,13 @@
-// Canvas 自绘四图（规格 §8.0.4）：BarChart 场次趋势 / LineChart 胜率·KDA / ActivityHoursChart 活跃时段
-// / ResultTimeline 对局色块条。🔴 全部自绘，不引第三方图表库；不做 tooltip / 缩放（v1）。
-// 🔴 哑组件：数据全靠参数（已是格式化值/计数），组件内无中文、无硬编码文案；空数据默认不画坐标轴。
+// Canvas 自绘图表（规格 §8.0.4 / T9 §4–§5）：BarChart 场次趋势 / LineChart 胜率·KDA / ActivityHoursChart 活跃时段
+// / ResultFlow 对局走势色块流。🔴 全部自绘，不引第三方图表库；不做 tooltip / 缩放（v1）。
+// 🔴 哑组件：数据全靠参数（已是格式化值/计数），组件内无中文、无硬编码文案；空数据默认不画坐标轴；时间标签全由调用方传入。
+// 🔴 BarChart / LineChart 共享统一坐标骨架（ChartFrame）：左 40dp Y 轴、底 18dp X 轴、横向网格线、轴线 outlineVariant。
 // 🔴 数值轴标签统一 tnum 等宽；配色仅 semantic.win/lose、primary、onSurfaceVariant、outlineVariant。
 package com.gimw.arco.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +29,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.gimw.arco.domain.util.niceTicks
 import com.gimw.arco.ui.theme.LocalSemanticColors
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.max
+import kotlin.math.floor
 
 // X 轴标签等间隔抽样（首末必显）：按可用宽度和估算标签宽算最多能放几个，再决定步长。
 private fun sampleLabelIndices(count: Int, maxLabels: Int): List<Int> {
@@ -48,8 +52,86 @@ private fun sampleLabelIndices(count: Int, maxLabels: Int): List<Int> {
     return out.toList().sorted()
 }
 
+// ── 统一坐标骨架（T9 §4）────────────────────────────────────────
+// 绘图区 = ChartFrame；tick 处画贯穿网格线 + 左轴标签；底轴画轴线 + X 标签（bar 槽中心 / 点位对齐）。
+private class ChartFrame(
+    val plotL: Float,
+    val plotR: Float,
+    val plotT: Float,
+    val plotB: Float,
+    val lo: Double,
+    val hi: Double,
+) {
+    val plotW: Float get() = (plotR - plotL).coerceAtLeast(1f)
+    val plotH: Float get() = (plotB - plotT).coerceAtLeast(1f)
+
+    fun yOf(v: Double): Float =
+        (plotT + plotH * (1f - ((v - lo) / (hi - lo)).toFloat()))
+}
+
+private data class YAxis(val lo: Double, val hi: Double, val ticks: List<Double>)
+
+// Y 取域：fixedMin/fixedMax 优先，其次 yTicks 端点，最后数据 min/max 的 niceTicks；单点域双向撑开避免除零。
+private fun yAxisOf(
+    present: List<Double>,
+    fixedMin: Double?,
+    fixedMax: Double?,
+    yTicks: List<Double>?,
+): YAxis {
+    val ticks = when {
+        yTicks != null -> yTicks
+        present.isEmpty() -> listOf(0.0, 1.0)
+        else -> niceTicks(present.min(), present.max())
+    }
+    var lo = fixedMin ?: ticks.first()
+    var hi = fixedMax ?: ticks.last()
+    if (hi <= lo) {
+        lo -= 0.5
+        hi += 0.5
+    }
+    return YAxis(lo, hi, ticks)
+}
+
+private fun DrawScope.drawFrame(
+    frame: ChartFrame,
+    ticks: List<Double>,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    labelStyle: TextStyle,
+    scheme: androidx.compose.material3.ColorScheme,
+    xCount: Int,
+    barSlots: Boolean,
+    xLabels: List<String>,
+    xLabelAt: (Float, Int) -> Float,
+    yLabel: (Double) -> String = ::fmtTick,
+) {
+    val grid = scheme.outlineVariant.copy(alpha = 0.5f)
+    val axisW = with(density) { 1.dp.toPx() }
+    val barW = if (barSlots) size.width / xCount.coerceAtLeast(1) else 0f
+
+    ticks.forEach { t ->
+        val y = frame.yOf(t).coerceIn(frame.plotT, frame.plotB)
+        drawLine(grid, Offset(frame.plotL, y), Offset(frame.plotR, y), axisW)
+        val m = measurer.measure(yLabel(t), labelStyle)
+        drawText(m, scheme.onSurfaceVariant, Offset(frame.plotL - m.size.width - with(density) { 6.dp.toPx() }, y - m.size.height / 2f))
+    }
+    drawLine(scheme.outlineVariant, Offset(0f, frame.plotB), Offset(size.width, frame.plotB), axisW)
+
+    if (xLabels.isNotEmpty()) {
+        val maxLabels = (frame.plotW / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
+        val cy = frame.plotB + labelReserve / 2f
+        sampleLabelIndices(xCount, maxLabels).forEach { i ->
+            val m = measurer.measure(xLabels[i], labelStyle)
+            val cx = xLabelAt(barW, i)
+            drawText(m, scheme.onSurfaceVariant, Offset(cx - m.size.width / 2f, cy - m.size.height / 2f))
+        }
+    }
+}
+
+private const val Y_AXIS_WIDTH_DP = 40f
+private val labelReserve = 18.dp
+
 // ── 1. 场次趋势（柱）────────────────────────────────────────────
-// 高 160dp；柱宽 8dp / 圆角 4dp / primary；X 轴标签 labelSmall onSurfaceVariant（过密等间隔抽样、首末必显）。
+// 高 160dp；Y 域 [0, niceTicks(最大桶场次)]；柱 8dp 宽 / 4dp 顶圆角 / primary；空桶 0 高。
 @Composable
 fun BarChart(
     data: List<Pair<String, Double>>,
@@ -63,46 +145,60 @@ fun BarChart(
             return@Box
         }
         val scheme = MaterialTheme.colorScheme
-        val labelStyle = MaterialTheme.typography.labelSmall
+        val labelStyle = MaterialTheme.typography.labelSmall.tabularNumbers()
         val measurer = rememberTextMeasurer()
-        val values = data.map { it.second }
-        val maxV = values.max().coerceAtLeast(1.0)
-        val labelReserveDp = 16.dp
+        val ticks = niceTicks(0.0, data.maxOf { it.second }.coerceAtLeast(1.0))
+        val yAxis = YAxis(0.0, ticks.last(), ticks)
 
-        Canvas(Modifier.fillMaxSize()) {
-            val labelReserve = with(density) { labelReserveDp.toPx() }
-            val plotH = size.height - labelReserve
-            val slot = size.width / data.size
-            val barW = with(density) { 8.dp.toPx() }
-            val corner = CornerRadius(with(density) { 4.dp.toPx() })
-
+        Canvas(Modifier.height(160.dp).fillMaxWidth()) {
+            val frame = ChartFrame(
+                plotL = with(density) { Y_AXIS_WIDTH_DP.dp.toPx() },
+                plotR = size.width,
+                plotT = with(density) { 2.dp.toPx() },
+                plotB = size.height - labelReserve,
+                lo = yAxis.lo,
+                hi = yAxis.hi,
+            )
             data.forEachIndexed { i, (_, v) ->
-                val barH = if (maxV > 0) (v / maxV * plotH).toFloat() else 0f
-                val cx = slot * (i + 0.5f)
+                val slot = frame.plotW / data.size
+                val barH = if (v > frame.lo) ((v - frame.lo) / (frame.hi - frame.lo) * frame.plotH).toFloat() else 0f
+                val cx = frame.plotL + slot * (i + 0.5f)
+                val barW = with(density) { 8.dp.toPx() }
                 drawRoundRect(
                     color = scheme.primary,
-                    topLeft = Offset(cx - barW / 2f, plotH - barH),
+                    topLeft = Offset(cx - barW / 2f, frame.plotB - barH),
                     size = Size(barW, barH),
-                    cornerRadius = corner,
+                    cornerRadius = CornerRadius(with(density) { 4.dp.toPx() }),
                 )
             }
-
-            val maxLabels = (size.width / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
-            sampleLabelIndices(data.size, maxLabels).forEach { i ->
-                val cx = slot * (i + 0.5f)
-                drawLabel(measurer, data[i].first, labelStyle, scheme.onSurfaceVariant, cx, plotH + labelReserve / 2f)
-            }
+            drawFrame(
+                frame = frame,
+                ticks = yAxis.ticks,
+                measurer = measurer,
+                labelStyle = labelStyle,
+                scheme = scheme,
+                xCount = data.size,
+                barSlots = true,
+                xLabels = data.map { it.first },
+                xLabelAt = { slotW, i -> frame.plotL + slotW * (i + 0.5f) },
+            )
         }
     }
 }
 
-// ── 2. 胜率 / KDA 趋势（折线）────────────────────────────────────
-// 高 160dp；2dp stroke 圆角连接；data List<Double?>（null=缺口断开）；baseline 传 0.5 画 1dp 虚线基准；
-// Y 轴按数据 min/max 自动取域并留 5% 余量；数值轴标签 labelSmall tnum。
+// ── 2. 胜率 / KDA 趋势（折线）──────────────────────────────────
+// 高 160dp；2dp 圆角折线 + 每非空点 3dp primary 圆点；null=缺口断开。
+// fixedMin/fixedMax/yTicks 由调用方定域；confidence=逐桶 Wilson 带（primary 12%，n=0 桶无带）；baseline=1dp 虚线。
 @Composable
 fun LineChart(
     data: List<Double?>,
+    xLabels: List<String>,
     modifier: Modifier = Modifier,
+    fixedMin: Double? = null,
+    fixedMax: Double? = null,
+    yTicks: List<Double>? = null,
+    yLabel: (Double) -> String = { String.format(Locale.US, "%.2f", it) },
+    confidence: List<ClosedFloatingPointRange<Double>?> = List(data.size) { null },
     baseline: Double? = null,
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
@@ -116,61 +212,70 @@ fun LineChart(
         val scheme = MaterialTheme.colorScheme
         val labelStyle = MaterialTheme.typography.labelSmall.tabularNumbers()
         val measurer = rememberTextMeasurer()
+        require(xLabels.size == data.size) { "xLabels.size(${xLabels.size}) must == data.size($data.size)" }
+        val axis = yAxisOf(present, fixedMin, fixedMax, yTicks)
 
-        // Y 取域：数据 min/max（含基准线，保证虚线可见），上下各留 5% 余量
-        var lo = present.min()
-        var hi = present.max()
-        if (baseline != null) {
-            lo = minOf(lo, baseline)
-            hi = maxOf(hi, baseline)
-        }
-        if (lo == hi) {
-            lo -= 0.5
-            hi += 0.5
-        }
-        val pad = (hi - lo) * 0.05
-        lo -= pad
-        hi += pad
-
-        Canvas(Modifier.fillMaxSize()) {
-            val lineH = measurer.measure(fmt(hi), labelStyle).size.height
-            val axisW = with(density) { 34.dp.toPx() }
-            val plotL = axisW
-            val plotR = size.width
-            val plotT = lineH + with(density) { 2.dp.toPx() }
-            val plotB = size.height
-            val plotW = (plotR - plotL).coerceAtLeast(1f)
-            val plotH = (plotB - plotT).coerceAtLeast(1f)
-
+        Canvas(Modifier.height(160.dp).fillMaxWidth()) {
+            val frame = ChartFrame(
+                plotL = with(density) { Y_AXIS_WIDTH_DP.dp.toPx() },
+                plotR = size.width,
+                plotT = with(density) { 2.dp.toPx() },
+                plotB = size.height - labelReserve,
+                lo = axis.lo,
+                hi = axis.hi,
+            )
             fun xAt(i: Int): Float =
-                if (data.size == 1) plotL + plotW / 2f else plotL + plotW * i / (data.size - 1)
+                if (data.size == 1) frame.plotL + frame.plotW / 2f
+                else frame.plotL + frame.plotW * i / (data.size - 1)
 
-            fun yAt(v: Double): Float =
-                (plotT + plotH * (1f - ((v - lo) / (hi - lo)).toFloat()))
-
-            // 数值轴标签（顶=hi / 底=lo），左对齐、tnum 等宽
-            drawText(
-                textLayoutResult = measurer.measure(fmt(hi), labelStyle),
-                color = scheme.onSurfaceVariant,
-                topLeft = Offset(0f, 0f),
-            )
-            drawText(
-                textLayoutResult = measurer.measure(fmt(lo), labelStyle),
-                color = scheme.onSurfaceVariant,
-                topLeft = Offset(0f, plotB - lineH),
-            )
+            // 置信带：相邻非空带桶之间「上界正向 + 下界反向」闭合多边形；单点带退化为竖条；primary 12% alpha
+            val band = scheme.primary.copy(alpha = 0.12f)
+            val bandStroke = with(density) { 1.dp.toPx() }
+            data.forEachIndexed { i, v ->
+                val r = confidence.getOrNull(i)
+                if (v == null || r == null) return@forEachIndexed
+                val next = (i + 1 until data.size).firstOrNull { data[it] != null && confidence.getOrNull(it) != null }
+                if (next == null) {
+                    drawLine(band, Offset(xAt(i), frame.yOf(r.start)), Offset(xAt(i), frame.yOf(r.endInclusive)), bandStroke)
+                } else {
+                    val r1 = confidence[next]!!
+                    val path = Path().apply {
+                        moveTo(xAt(i), frame.yOf(r.endInclusive))
+                        lineTo(xAt(next), frame.yOf(r1.endInclusive))
+                        lineTo(xAt(next), frame.yOf(r1.start))
+                        lineTo(xAt(i), frame.yOf(r.start))
+                        close()
+                    }
+                    drawPath(path, band)
+                    drawLine(band, Offset(xAt(i), frame.yOf(r.start)), Offset(xAt(i), frame.yOf(r.endInclusive)), bandStroke)
+                    drawLine(band, Offset(xAt(next), frame.yOf(r1.start)), Offset(xAt(next), frame.yOf(r1.endInclusive)), bandStroke)
+                }
+            }
 
             // 基准线：1dp outlineVariant 虚线
-            if (baseline != null) {
-                val by = yAt(baseline)
+            if (baseline != null && baseline in axis.lo..axis.hi) {
+                val by = frame.yOf(baseline)
                 drawLine(
                     color = scheme.outlineVariant,
-                    start = Offset(plotL, by),
-                    end = Offset(plotR, by),
+                    start = Offset(frame.plotL, by),
+                    end = Offset(frame.plotR, by),
                     strokeWidth = with(density) { 1.dp.toPx() },
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
                 )
             }
+
+            drawFrame(
+                frame = frame,
+                ticks = axis.ticks,
+                measurer = measurer,
+                labelStyle = labelStyle,
+                scheme = scheme,
+                xCount = data.size,
+                barSlots = false,
+                xLabels = xLabels,
+                xLabelAt = { _, i -> xAt(i) },
+                yLabel = yLabel,
+            )
 
             // 折线：null 断开，逐段成 path
             val stroke = Stroke(
@@ -185,21 +290,29 @@ fun LineChart(
                     path?.let { drawPath(it, scheme.primary, style = stroke) }
                     path = null
                 } else {
-                    val p = path ?: Path().also { it.moveTo(xAt(i), yAt(v)) }
-                    if (path == null) path = p else p.lineTo(xAt(i), yAt(v))
+                    val cur = path ?: Path().apply { moveTo(xAt(i), frame.yOf(v)) }.also { path = it }
+                    cur.lineTo(xAt(i), frame.yOf(v))
                 }
             }
             path?.let { drawPath(it, scheme.primary, style = stroke) }
+
+            // 数据点：3dp primary 实心圆
+            val dotR = with(density) { 3.dp.toPx() }
+            data.forEachIndexed { i, v ->
+                if (v != null) drawCircle(scheme.primary, dotR, Offset(xAt(i), frame.yOf(v)))
+            }
         }
     }
 }
 
 // ── 3. 活跃时段（24 桶柱图）────────────────────────────────────
-// 高 96dp；桶宽自适应；当前小时桶 primary，其余 onSurfaceVariant 50% alpha；X 轴可只标 0/6/12/18。
+// 高 96dp；桶宽自适应；当前小时桶 primary，其余 onSurfaceVariant 50% alpha。
+// 轴线全宽；锚点小时 0/4/8/12/16/20/24（x=slot·h，24 恰在右缘闭合，D7）；hourLabels 7 个、边缘防裁。
 @Composable
 fun ActivityHoursChart(
     counts: IntArray,
     currentHour: Int,
+    hourLabels: List<String>,
     modifier: Modifier = Modifier,
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
@@ -213,44 +326,50 @@ fun ActivityHoursChart(
         val labelStyle = MaterialTheme.typography.labelSmall.tabularNumbers()
         val measurer = rememberTextMeasurer()
         val maxV = counts.max().coerceAtLeast(1)
-        val labelReserveDp = 14.dp
 
-        Canvas(Modifier.fillMaxSize()) {
-            val labelReserve = with(density) { labelReserveDp.toPx() }
-            val plotH = size.height - labelReserve
+        Canvas(Modifier.height(96.dp).fillMaxWidth()) {
+            val plotB = size.height - labelReserve
+            val plotH = plotB.coerceAtLeast(1f)
             val slot = size.width / counts.size
             val gap = with(density) { 2.dp.toPx() }
             val barW = (slot - gap).coerceAtLeast(1f)
 
             counts.forEachIndexed { h, c ->
                 val barH = if (c > 0) (c.toDouble() / maxV * plotH).toFloat() else 0f
-                val x = slot * h + gap / 2f
                 drawRoundRect(
                     color = if (h == currentHour) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    topLeft = Offset(x, plotH - barH),
+                    topLeft = Offset(slot * h + gap / 2f, plotB - barH),
                     size = Size(barW, barH),
                     cornerRadius = CornerRadius(with(density) { 2.dp.toPx() }),
                 )
             }
 
-            intArrayOf(0, 6, 12, 18).filter { it < counts.size }.forEach { h ->
-                drawLabel(measurer, h.toString(), labelStyle, scheme.onSurfaceVariant, slot * (h + 0.5f), plotH + labelReserve / 2f)
+            val axisW = with(density) { 1.dp.toPx() }
+            drawLine(scheme.outlineVariant, Offset(0f, plotB), Offset(size.width, plotB), axisW)
+            intArrayOf(0, 4, 8, 12, 16, 20, 24).forEachIndexed { idx, h ->
+                if (h > counts.size) return@forEachIndexed
+                val x = slot * h
+                if (h != 0) drawLine(scheme.outlineVariant.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, plotB), axisW)
+                if (idx < hourLabels.size) {
+                    val m = measurer.measure(hourLabels[idx], labelStyle)
+                    val left = x.coerceIn(0f, (size.width - m.size.width).coerceAtLeast(0f))
+                    drawText(m, scheme.onSurfaceVariant, Offset(left, plotB + with(density) { 2.dp.toPx() }))
+                }
             }
         }
     }
 }
 
-// ── 4. 对局色块条（时间线）────────────────────────────────────
-// 高 40dp；每局一个 6dp 宽竖块，按结果着色，圆角 1dp，时间从左到右。空态由调用方处理。
-// 🔴 颜色非唯一载体：调用方在别处用 ResultTag 文字逐局标注；这里可传 contentDescription（如「共 N 局」）。
+// ── 4. 对局走势（多行流式色块，D2）──────────────────────────────
+// 块 6dp 宽、10dp 高、2dp 间距/圆角；N=floor(宽/(6+2))，块宽=(宽−(N−1)·2)/N 每行等宽铺满、末行左对齐；
+// 顺序从左到右、从上到下；颜色映射不变（胜/负/完成/未完成）。空态由调用方处理，可传 contentDescription。
 @Composable
-fun ResultTimeline(
+fun ResultFlow(
     results: List<String?>,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
 ) {
     if (results.isEmpty()) return
-
     val semantic = LocalSemanticColors.current
     val scheme = MaterialTheme.colorScheme
     val mod = if (contentDescription != null) {
@@ -258,28 +377,31 @@ fun ResultTimeline(
     } else {
         modifier
     }
-
-    Canvas(modifier = mod.fillMaxWidth().height(40.dp)) {
-        val n = results.size
-        val blockW = with(density) { 6.dp.toPx() }
-        val corner = CornerRadius(with(density) { 1.dp.toPx() })
-        // 优先固定 6dp + 间距；放不下时压缩步长以适配宽度，保证不裁切。
-        val naturalGap = with(density) { 2.dp.toPx() }
-        val step = ((size.width) / n).coerceIn(blockW, blockW + naturalGap)
-
-        results.forEachIndexed { i, r ->
-            val x = i * step + (step - blockW) / 2f
-            drawRoundRect(
-                color = resultColor(r, semantic.win, semantic.lose, scheme.onSurfaceVariant, scheme.outlineVariant),
-                topLeft = Offset(x, 0f),
-                size = Size(blockW, size.height),
-                cornerRadius = corner,
-            )
+    BoxWithConstraints(modifier = mod.fillMaxWidth()) {
+        val perRow = floor(maxWidth / 8.dp).toInt().coerceAtLeast(1)
+        val rows = ceil(results.size / perRow.toDouble()).toInt()
+        val heightDp = rows * 10.dp + (rows - 1) * 2.dp
+        Canvas(Modifier.height(heightDp).fillMaxWidth()) {
+            val gapPx = with(density) { 2.dp.toPx() }
+            val blockW = (size.width - (perRow - 1) * gapPx) / perRow
+            val blockH = with(density) { 10.dp.toPx() }
+            val corner = CornerRadius(gapPx)
+            results.forEachIndexed { i, r ->
+                val row = i / perRow
+                val col = i % perRow
+                drawRoundRect(
+                    color = resultColor(r, semantic.win, semantic.lose, scheme.onSurfaceVariant, scheme.outlineVariant),
+                    topLeft = Offset(col * (blockW + gapPx), row * (blockH + gapPx)),
+                    size = Size(blockW, blockH),
+                    cornerRadius = corner,
+                )
+            }
         }
     }
 }
 
-private fun resultColor(
+// 结果 → 颜色：胜/负走 semantic，完成走 onSurfaceVariant，未完成走 50% outlineVariant。
+fun resultColor(
     result: String?,
     win: Color,
     lose: Color,
@@ -290,24 +412,8 @@ private fun resultColor(
     "LOSE" -> lose
     "FINISHED" -> neutral
     "UNFINISHED" -> hairline
-    else -> hairline.copy(alpha = 0.5f) // null → UNKNOWN
+    else -> hairline.copy(alpha = 0.5f) // 理论上不再有 null（D9 归完成），仅防御底色
 }
 
-private fun fmt(v: Double): String = String.format("%.2f", v)
-
-// 以 cx 水平居中、cy 垂直居中绘制轴标签（labelSmall 单行）。
-private fun DrawScope.drawLabel(
-    measurer: androidx.compose.ui.text.TextMeasurer,
-    text: String,
-    style: TextStyle,
-    color: Color,
-    cx: Float,
-    cy: Float,
-) {
-    val m = measurer.measure(text, style)
-    drawText(
-        textLayoutResult = m,
-        color = color,
-        topLeft = Offset(cx - m.size.width / 2f, cy - m.size.height / 2f),
-    )
-}
+private fun fmtTick(v: Double): String =
+    if (v == floor(v) && abs(v) < 1e7) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%g", v)
