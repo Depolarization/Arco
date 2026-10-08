@@ -1,0 +1,54 @@
+任务 T5d：Arco Android App 云端层由「文档数据库命令」改为「PostgreSQL / PostgREST」。用户已拍板的规格偏离：该 CloudBase 环境无文档库实例（只有 PostgreSQL，文档命令一律 404），故落地 PG。不得动 domain/**、不得升级任何版本、不得加依赖、不碰 .agent_work。
+
+【现场已核实事实，直接采信】
+- 环境 base：https://mw-mb1-d0g66zqrs01c46114.api.tcloudbasegateway.com
+- signin 路径不变：POST /auth/v1/signin；响应 access_token 在顶层 access_token；🔴 uid 在顶层字段 `sub`（值 2108002008697171969）——CloudBaseHttpImpl.UID_PATHS 必须把 "sub" 加为第一项，否则现在 session.uid 恒为 null。
+- PostgREST：GET/POST /v1/rdb/rest/{table}，Authorization: Bearer <同一 signin token>，仅 public schema。
+- 写：POST，请求体 JSON 数组；请求头 `Prefer: resolution=ignore-duplicates,return=minimal`；响应头 `Content-Range: *-*/N`，N=受影响行数（ignore 冲突后实际新增数）。
+- 读：GET，query 为标准 PostgREST 语法，值需 URLEncoder.encode；响应体是 JSON 数组。
+- 表（即将由主代理在控制台建好，你按下列列名写代码）：
+  arco_matches：列 game_uid text, level_id text, play_at bigint, kill int, death int, assist int, result text, result_raw int, raw_kv text, schema_version int, synced_at bigint, cloud_uid varchar(64)；PK(game_uid,level_id,play_at)；RLS 仅 cloud_uid=jwt.sub 可读写。
+  arco_level_stats：列 game_uid text, level_id text, captured_at bigint, total_play_seconds bigint, last_play_at bigint, official_total_matches bigint, is_favorited boolean, cloud_uid varchar(64)；PK(game_uid,level_id,captured_at)；RLS 同上。
+  arco_accounts：列 game_uid text PK, nickname text, avatar_type int, avatar_full_key text, avatar_thumb_key text, fetched_at bigint, cloud_uid varchar(64)；RLS 同上。
+  arco_seasons：列 season_key text PK, name text, version_label text, prep_start/play_start/show_start/whole_start 及对应 *_end 共 8 个 bigint, ann_id bigint, source text, parsed_by int, captured_at bigint；SELECT 对所有 authenticated 放开；INSERT 仅当 ann_id IS NOT NULL AND parsed_by>=1（无 update 策略，故必须用 ignore-duplicates）。
+
+【改动清单】
+1) data/cloud/CloudBaseHttp.kt
+- 接口删除 database()；新增：
+  suspend fun pgInsert(accessToken: String, table: String, rows: List<JsonObject>): Int
+  suspend fun pgSelect(accessToken: String, table: String, encodedQuery: String): List<JsonObject>
+- Impl：PGREST_PATH="/v1/rdb/rest"；table 必须命中 4 个常量表名，否则抛 IllegalStateException（纵深防御）。
+  pgInsert：POST，body=JsonArray 序列化；头 Accept/Content-Type=application/json、Prefer 如上；成功后从 Content-Range 解析 */N 返回 N（正则 `\\d+$`）；头缺失时回退 rows.size；非 2xx 走 classify。重构执行函数以同时拿到 status/headers/body；CancellationException 必须透传。
+  pgSelect：GET base+path+"/"+table+"?"+encodedQuery；2xx 且体为 JsonArray→其 JsonObject 列表；非数组→CloudException.ProtocolChanged("pg_select_body")；非 2xx→classify。
+- 更新类头 KDoc：说明 PG/PostgREST 是用户批准的规格偏离。
+2) data/cloud/CloudBaseGateway.kt 全面改写（类名与 CloudGateway 接口保留，CloudSnapshot 数据类保留）
+- 常量：表名不变；PAGE_SIZE=200（上行分批与下行页大小）；LEVEL_STATS_KEEP=180（R5 最近N）；MAX_PAGES=1000；MESSAGE_* 三个标识保留。
+- 全部列名改为蛇形（cloud_uid/game_uid/level_id/play_at/result_raw/raw_kv/schema_version/synced_at；captured_at/total_play_seconds/last_play_at/official_total_matches/is_favorited；avatar_type/avatar_full_key/avatar_thumb_key/fetched_at；season_key/version_label/prep_start/.../ann_id/parsed_by）。bigint 直接发 JSON 数字，🔴 不再用 $numberLong EJSON。
+- uploadNew 签名末尾加参数 `seasons: List<SeasonEntity> = emptyList()`（接口 CloudGateway 同步改）。流程：无任何内容→NOTHING_TO_UPLOAD；ensureSession；uid 缺失→NO_CLOUD_UID；matches chunked(200) 逐批 pgInsert 累加返回值；levelStat 单行 pgInsert；profile 单行 pgInsert；seasons 先过滤 annId!=null && parsedBy>=1 再 pgInsert(arco_seasons)。所有写前仍调 CloudWhiteList.assertDocsNoCredential（保留 internal insertRows(...) 作为唯一写出口，签名从 collection/docs 改为 table/rows）。IllegalState/CloudException→ok=false+message。
+- downloadCloudData：
+  matches 分页：encodedQuery="cloud_uid=eq.$uid&game_uid=eq.$gameUid&order=play_at.asc&limit=200&offset=$offset"，页大小<200 即停；
+  level_stats 单页：同 cloud_uid/game_uid 过滤+"&order=captured_at.desc&limit=180"（R5 取最近N，desc 正确）；
+  seasons 分页（无 cloud_uid）："order=season_key.asc&limit=200&offset=$offset"；
+  每行用 pgRowToMap(JsonObject)：JsonNull→null；isString→String；Boolean→Boolean；否则 content.toLongOrNull()?:toDoubleOrNull()?:String。
+3) data/cloud/CloudDataMapper.kt：三个 mapper 的行键全部改蛇形（play_at/game_uid/level_id/result_raw/raw_kv/schema_version；captured_at/total_play_seconds/last_play_at/official_total_matches/is_favorited；season_key/version_label/.../ann_id/parsed_by）。isFavorited 直接接受 Boolean。missingPlayats 不变。
+4) 删除 data/cloud/CloudCommands.kt 及其测试。先 grep 全工程 CloudCommands 引用并清干净。
+5) SeasonDao 增加 `@Query("SELECT * FROM seasons") suspend fun listAll(): List<SeasonEntity>`；LocalRepository 增加转发 listSeasons()（仿 observeSeasons 口径）。
+6) SyncOrchestrator：uploadNew 调用处，在 try/catch 里取 `local.listSeasons()`（失败用 emptyList，best-effort 日志）作为 seasons 实参。其余不动。
+
+【测试要求】
+- 重写 CloudBaseGatewayTest 的 FakeHttp 为新接口：记录 pgInsert(table,rows) 队列、pgSelect 返回预置 JsonArray 队列。断言：disabled 零 signin 零写；上行注入 cloud_uid 且蛇形列、250 条分批 200+50；session 缓存复用；signin 失败不写；uid 为 null 拒写；forbidden 行走 insertRows 被拦；下行两页+空页，matches 查询串含 cloud_uid=eq./game_uid=eq./order=play_at.asc/limit=200/offset=200；level_stats 查询含 order=captured_at.desc&limit=180；seasons 查询不含 cloud_uid；pgSelect 抛错时快照 ok=false 不抛出。
+- 新增 CloudBaseHttpImplTest（主代理已加 testImplementation com.squareup.okhttp3:mockwebserver:4.12.0，直接用；版本禁改）：signin 从 sub 取 uid；pgInsert 校验路径/Prefer 头/数组体，Content-Range=*-*/3 返回 3、缺头回退行数；403→Unauthorized；pgSelect 数组解析、非数组→ProtocolChanged。
+- CloudDataMapperTest 改蛇形行。
+- 删除 CloudCommandsTest。CloudCredentialsTest/CloudWhiteListTest 保持绿。
+
+【验证（必须亲跑，无 local.properties）】
+$env:JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"; $env:ANDROID_HOME="D:/AndroidSDK"
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+记录最终单测总数与失败数（基线 95 全绿）。
+
+【提交：3 个分步 commit，勿 add .agent_work/.task 之外的杂项（探针文件本身要提交）】
+1: M5: 云端 HTTP 层改 PostgREST（pgInsert/pgSelect；uid 取 sub；Content-Range 计新增；mockwebserver 测试依赖）+ 单测
+2: M5: 网关与 CloudDataMapper 改 PG 蛇形关系表，删 CloudCommands，R3-R7 分页语义保留 + 单测
+3: M5: 赛季经 arco_seasons 上云（D-04：annId 非空且 parsedBy>=1），SeasonDao.listAll + 单测
+探针：.task/progress/T5d.md 先写 doing，完工写 done，含最终单测数、3 个 commit 哈希、两次 gradle 结果。最终回报 ≤200 字。

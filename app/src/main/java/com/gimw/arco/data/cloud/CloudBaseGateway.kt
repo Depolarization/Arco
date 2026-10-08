@@ -33,12 +33,6 @@ class CloudBaseGateway(
         const val TABLE_ACCOUNTS = "arco_accounts"
         const val TABLE_SEASONS = "arco_seasons"
 
-        /** @suppress backward-compat aliases — 旧名仍被 SyncOrchestrator 引用 */
-        const val COLLECTION_MATCHES = TABLE_MATCHES
-        const val COLLECTION_LEVEL_STATS = TABLE_LEVEL_STATS
-        const val COLLECTION_ACCOUNTS = TABLE_ACCOUNTS
-        const val COLLECTION_SEASONS = TABLE_SEASONS
-
         const val MESSAGE_DISABLED = "cloud_disabled"
         const val MESSAGE_NO_CLOUD_UID = "cloud_uid_unresolved"
         const val MESSAGE_NOTHING_TO_UPLOAD = "nothing_to_upload"
@@ -85,8 +79,7 @@ class CloudBaseGateway(
         return try {
             var uploaded = 0
             matches.map { matchRow(it, uid) }.chunked(PAGE_SIZE).forEach { batch ->
-                insertRows(session.accessToken, TABLE_MATCHES, batch)
-                uploaded += batch.size
+                uploaded += insertRows(session.accessToken, TABLE_MATCHES, batch)
             }
             levelStat?.let { insertRows(session.accessToken, TABLE_LEVEL_STATS, listOf(levelStatRow(it, uid))) }
             profile?.let { insertRows(session.accessToken, TABLE_ACCOUNTS, listOf(accountRow(it, uid))) }
@@ -132,9 +125,9 @@ class CloudBaseGateway(
 
     // ------------------------------------------------------------------ 写：唯一出口
 
-    internal suspend fun insertRows(accessToken: String, table: String, rows: List<JsonObject>) {
+    internal suspend fun insertRows(accessToken: String, table: String, rows: List<JsonObject>): Int {
         assertDocsNoCredential(table, rows)
-        http.pgInsert(accessToken, table, rows)
+        return http.pgInsert(accessToken, table, rows)
     }
 
     // ------------------------------------------------------------------ 读：分页
