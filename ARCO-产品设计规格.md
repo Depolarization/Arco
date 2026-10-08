@@ -563,6 +563,49 @@ MyViewModel.switchAccount(gameUid)
 ```
 🔴 切账号**同时切换云身份**：每个 `gameUid` 对应一个独立云账号（`u<gameUid>`，§4.2），云端数据互不可见、互不污染；业务分区键 `gameUid` 与云账号一一对应。
 
+### 3.4 令牌生命周期与自动续期（M7 新增）
+
+> 本节只描述**机制事实**，不产生任何用户可见文案（零提示、零通知、零引导，红线见下）。
+
+**① 派生链与各 token 的寿命**
+
+```
+扫码 → stoken（唯一根凭据，Keystore 加密落盘）
+         ├─ ltoken：stoken → getLTokenBySToken（登录/角色发现链路使用）
+         ├─ authkey：stoken → binding/api/genAuthKey      🔴 不落盘、无独立 TTL、随用随签
+         └─ ugc_token：authkey → ugc_login/v1/client/ugc_token（TTL 43200 s；Arco 唯一业务凭据）
+```
+
+| 凭据 | 寿命 / TTL | 落盘 |
+|---|---|---|
+| `stoken` | 实测 **≥ 5 天**（09-27 落盘 10-02 仍 rc=0）；🔴 **上限未经实测**，每日探测结论见下 | ✅（Keystore） |
+| `ltoken` | 服务端派生，登录链路随用 | ❌ |
+| `authkey` | **无独立 TTL**，每次与 ugc_token 一起重新派生（🔴 禁止另造续期路径/状态源） | ❌ |
+| `ugc_token` | **43200 s（12 h）** | ❌（仅内存缓存） |
+
+`stoken` 上限的 ground truth 由 `.agent_work/kv_capture/daily_probe.py` 每日观测（结论文档 `stoken_watch.md`）：连续 ≥7 天 rc=0 ⇒ 倾向滑动续期；固定存活天数后失败 ⇒ 绝对 TTL。**拿到结论前，任何文档不得写「可永久保活」。**
+
+**② 没有 refresh 端点 ⇒ 到期只能「重签」**
+
+官方不存在 ugc_token 的 refresh 接口（10 个候选端点全部 404）。续期语义是**沿派生链重新签发**（stoken → authkey → ugc_token），不是「刷新」。实现（`AuthManager.ensureFreshTokenDetailed`）已含：单飞互斥（并发只签一次）、墙钟回拨检测（elapsedRealtime 锚点，防改时间骗过 TTL）、`invalidateUgcToken()` 自愈（只清 token 缓存，不动 stoken/Keystore）。
+
+**③ 触发矩阵**
+
+| 触发 | 位置 | 行为 |
+|---|---|---|
+| 冷启动同步 S0 | `SyncOrchestrator` | 每次进主界面自动同步时确保凭据新鲜 |
+| 每次 UGC 调用 | `credentialProvider` | 调用前自愈；token 失效 → 作废重签一次再重试 |
+| **后台周期保活（M7 新增）** | `KeepAliveWorker`（WorkManager，日粒度） | 用户不打开 App 也每日重签一次，把「必须重扫」窗口压到最小 |
+
+**④ stoken 边界（唯一必须重扫的场景）**
+
+- `ugc_token` 失效：全自动重签，用户无感。
+- 🔴 **`stoken` 失效**：唯一无法纯服务端恢复的凭据，**必须重新扫码**。若观测结论为绝对 TTL，则用户连续 **N 天不打开 App（且后台保活因故未跑成）后再打开需重扫**；此事实只存在于内部文档，🔴 **禁止转化为任何用户可见提示/补偿文案**——正确补偿是让重登路径本身顺滑（扫码 → 本地战绩全部保留 → 回到原页）。
+
+**⑤ 与参考工程 GIMW 的差异**
+
+GIMW 早有日粒度 `OwnRecordsSyncWorker`（WorkManager `enqueueUniquePeriodicWork(KEEP)`）；Arco 此前无任何后台调度，M7 以同款机制补齐，但 Worker 职责更窄：**只跑既有 `SyncOrchestrator` 单例**（S0 天然完成续期），不另写续期链路、不 new 第二套凭据组件（双实例会以陈旧缓存互相回退对方刚续期的凭据）。静默红线：后台失败不外抛、不重试轰炸、不写用户可见状态、不踢下线、不删数据，仅留脱敏日志。
+
 ---
 
 ## 4. 数据模型
@@ -811,6 +854,7 @@ LevelFieldMapping(
 | 手动按钮 | 我的 → 数据同步 → 立即同步 | 同上 |
 | 周期提醒 | 距上次成功 ≥ 21 天 | 🔴 **仅应用内状态条**（不做系统通知，见 §1.4） |
 | 跨设备恢复 | 新设备首次登录 / 用户手动触发 | 下行全量历史到本地（§5.6） |
+| 后台周期保活 | 登录态下每日一次（WorkManager，KEEP） | M7 新增；静默跑既有同步 S0 完成续期，用户零感知（机制见 §3.4） |
 
 🔴 用户明确要求「每次打开软件就更新」。12 小时节流是为了避免同一次会话重复拉取；若用户希望**严格每次冷启动都拉**，改该常量即可（决策点 D-09）。
 
@@ -1927,7 +1971,7 @@ GET https://hk4e-ann-static.mihoyo.com/common/hk4e_cn/announcement/api/getAnnCon
 
 | 项 | 结果 |
 |---|---|
-| 鉴权链路 | App 版扫码 → stoken → ltoken → 角色发现(261958214/Oscuro/cn_gf01) → genAuthKey(344) → ugc_token(48, TTL 43200)，**约 0.5 s，游戏零参与** |
+| 鉴权链路 | App 版扫码 → stoken → ltoken → 角色发现(261958214/Oscuro/cn_gf01) → genAuthKey(344) → ugc_token(48, TTL 43200)，**约 0.5 s，游戏零参与**。**stoken 寿命实测 ≥5 天、上限每日观测中（M7：§3.4）；无 refresh 端点，到期沿链重签；后台日粒度 WorkManager 静默保活（work-runtime-ktx 2.10.2）** |
 | `game_records(7027512957, f2=2)` | **76 条**（2026-10-01 16:27 ~ 10-07 02:46）；60 条带 kv：**`击杀` / `阵亡` / `助攻`**，`f2`=当前值，`f3` 恒 `"3"` |
 | 记录级 `f2` 枚举 | `1`:33 条 / `2`:27 条（**这两类 = 全部 60 条带 kv 的局**）/ `3`:1 条 / 缺省:15 条（均不带 kv） |
 | 记录级 `f2` 四态语义 | ✅ **用户游戏内截图 8/8 逐局核对定案**：`1` 胜利 / `2` 失败 / 缺省 = 完成；`3` = 未完成（四态枚举唯一性推定）。见 §10.1 |
