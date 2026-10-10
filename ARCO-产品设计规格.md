@@ -1673,11 +1673,16 @@ export KP="$ARCO_STORE_PASSWORD"
   -keystore arco_release.keystore -storepass:env KP | grep -i sha256
 ```
 
-| 项 | 值（生成后填写） |
+| 项 | 值 |
 |---|---|
-| 证书 SHA-256 指纹 | `<生成后填这里>` |
-| 有效期 | 生成日 → +10000 天 |
-| 备份位置 | `arco_release.keystore.bak-<YYYYMMDD>`（仓库根，已被 .gitignore 覆盖） |
+| 证书 SHA-256 指纹 | `2A:7A:0B:6E:4F:59:B5:06:5D:8F:DC:4E:E3:91:E0:A1:7A:1B:26:F3:4D:01:A8:52:71:42:EF:AA:5E:0A:9D:80` |
+| 证书 SHA-1 指纹 | `13:CD:B2:BA:00:5C:2B:D4:CA:8A:3D:06:95:14:4C:6D:7F:4F:D1:DF` |
+| 别名 / 所有者 DN | `arco_key` / `CN=Arco`（PKCS12，2048 位 RSA） |
+| 有效期 | 2026-10-07 → 2054-02-22（10000 天） |
+| 备份位置 | `arco_release.keystore.bak-20261007`（仓库根，已被 .gitignore 覆盖） |
+
+> 指纹核对记录：2026-10-11 首份 release 产物（`app-release.apk`，versionCode 1 / versionName 0.1.0）经
+> `apksigner verify --print-certs` 复核，签名证书 SHA-256 = 上表值（v2 方案）。
 
 #### 12.6.3 三个环境变量（Windows 用户级，无需管理员）
 
