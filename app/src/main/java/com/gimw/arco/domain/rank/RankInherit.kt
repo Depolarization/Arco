@@ -77,5 +77,7 @@ fun inherit(previous: Rank): Rank {
  * 继承后的赛季初分（§3.3 约定）：继承段位取区间下界。
  * 如传奇任意星 → 中坚 3 星 → 1100；巨匠 → 中坚 2 星 → 1000。
  */
-fun inheritedStartScore(previous: Rank): Long =
-    scoreOfRankLowerBound(inherit(previous))
+fun inheritedStartScore(previous: Rank): Long {
+    val inherited = inherit(previous)
+    return scoreOfRankLowerBound(inherited.tier, inherited.star)
+}

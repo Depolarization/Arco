@@ -13,6 +13,7 @@
 
 | 时间 | 主体 | 事件 | 证据 / commit |
 |---|---|---|---|
+| 2026-10-10 20:40 | 主代理 | **T11b 完成并转 T11c**：domain/rank 五文件（常量/locate/inherit 33 条/simulate/streak）+ 25 测试；闸门 **25 XML/207 用例**全绿（主代理编译时抓出 inheritedStartScore 参数接线错并修复）、lint 0/APK 24.6MB；子代理对巨匠继承矛盾的处置（巨匠→1000、传奇→1100）复核采纳；T11c（tier_scores 表+DB v4、full/info、recompute 挂载、幻演补录）派工 | 探针 T11b / `.task/dispatch/T11c.txt` |
 | 2026-10-10 20:10 | 主代理 | **T11a 交付 + P1 设计批准 + 段位施工派单**：T11a 五 commit（`696604f`→`393fc4d`），构建闸门 21 XML/**182 单测**绿/lint 0/APK 24.6MB，覆盖安装保登录态；真机取证：无变化冷启动**仅 1 探测请求**、90s 内 **0 请求**、强制全量 6 请求；🔴 CHANGED 路径（需实玩一局）与 B 切号（机内仅 1 账号）用户暂无法协助，挂起待补；P1 brainstorming 十项裁决定稿（第 4 tab「段位」/单页滚动/统一文字星数/三小卡/历届单行/0 场空态/上限/下拉刷新无横条/徽章内置/赛季剩余时间），设计文档 `143a6e7` 已批准；T11b/c/d 派单落盘，T11b 开工 | `T11-段位系统-UI设计.md` / `.task/dispatch/T11b.txt`·`T11c.txt`·`T11d.txt` / 探针 T11a |
 | 2026-10-10 | 主代理 | **进入 T11 段位系统**：官方已删猛弓段位，须用本地逐局+官方映射表自还原。数据文档已就绪（§6 四裁决完成、14 图标已取得、幻演赛季边界可人工补录）；P0 复核 §10 两问题（自动更新方案/多账户保活切号）并答复用户；🔴 P1 必须先 brainstorming 定稿段位展示方案再施工；另修详情对话框关闭按钮位置 `0bb6ca8` | `ARCO-段位系统-执行提示词.md` / `ARCO-段位系统-数据获取技术文档.md` |
 | 2026-10-10 19:05 | 主代理 | **T10 完成并真机验收**：四组串行交付 T10a `83a794d`（图表实测左距/6 锚点/卡间距）→T10c `b008152`（保存二维码+登录成功自动删除+文案）→T10b `39e4f0a`（天分界撑宽+忽略完成对局）→T10d `c9dc43a`（卡片删同玩、详情删原始字段、玩家行删结果标签）。**20 XML/172 用例全绿、lint 0 error、APK 25.7MB**；亮/暗逐条核对；R-06 两态实测 119↔162；R-07 PNG 落盘且为有效二维码；🔴 R-08 E2E 待真机扫码（删除链路代码+单测已证）；🔴 连段口径两值并列（最长连败 8↔7、当前连败 2↔无），报用户裁决 | commits 同上 / 探针 T10a–d / 设计文档 D5·§6.2·D7 |
@@ -42,12 +43,13 @@
 | 1 | `ARCO-产品设计规格.md` | 主代理 | 2026-10-07 | 🔓 （权威文档，**子代理一律只读**，不得改） |
 | 2 | `.task/**` | 主代理 | 2026-10-07 | 🔓 （子代理只写自己的 `progress/<ID>.md`） |
 | 3 | `app/**` | — | — | 🔓 |
-| 4 | `data/sync/{SyncOrchestrator.kt,SyncOutcome.kt}`、`domain/sync/**` | T11a | 2026-10-10 | �（T11a 已交付；T11c 将重新占用 SyncOrchestrator） |
-| 5 | `data/local/**`（ArcoDatabase/PlayProbe*、SeasonDao、LocalRepository） | T11a | 2026-10-10 | �（T11c 将重新占用） |
-| 6 | `ui/login/AppGate.kt` | T11a | 2026-10-10 | � |
+| 4 | `data/sync/{SyncOrchestrator.kt,SyncOutcome.kt}`、`domain/sync/**` | T11c | 2026-10-10 | 🔒（T11c：full/info 接线 + recompute 挂载） |
+| 5 | `data/local/**`（ArcoDatabase/Dao、LocalRepository） | T11c | 2026-10-10 | 🔒（tier_scores 表 + level_stat 两列 + v4 迁移） |
+| 6 | `ui/login/AppGate.kt` | T11a | 2026-10-10 | 🔓 |
 | 7 | `app/src/test/.../domain/sync/**` | T11a | 2026-10-10 | 🔓 |
-| 8 | `domain/rank/**`（新建） | T11b | 2026-10-10 | 🔒 |
-| 9 | `app/src/test/.../domain/rank/**`（新建） | T11b | 2026-10-10 | 🔒 |
+| 8 | `domain/rank/**` | T11b | 2026-10-10 | �（207 用例闸门全过） |
+| 9 | `app/src/test/.../domain/rank/**` | T11b | 2026-10-10 | 🔓 |
+| 10 | `data/gateway/LevelFullInfoClient.kt`（新）、`data/season/ManualSeasonSeed.kt`（新） | T11c | 2026-10-10 | 🔒 |
 
 > 🔴 **硬约束**：同一文件**即使改动区域不同**，也不允许两个代理并行。
 > 🔴 **权威文档与 `.document/`（含两个参考工程）为只读区**，任何代理不得写入。
