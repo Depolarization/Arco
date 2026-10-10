@@ -20,6 +20,7 @@ import com.gimw.arco.data.gateway.ProtoCodec
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.PlayProbeEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
 import com.gimw.arco.data.local.entity.SyncStateEntity
@@ -31,10 +32,14 @@ import com.gimw.arco.domain.model.LevelFieldMapping
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
 import com.gimw.arco.domain.model.mapResult
 import com.gimw.arco.domain.model.matchSemanticValue
+import com.gimw.arco.domain.sync.ProbeSnapshot
+import com.gimw.arco.domain.sync.decideFullSync
+import com.gimw.arco.domain.time.dayBoundsEpoch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONException
 import java.io.IOException
+import java.time.LocalDate
 import kotlin.random.Random
 
 class SyncOrchestrator private constructor(
@@ -94,11 +99,64 @@ class SyncOrchestrator private constructor(
         if (gameUid.isNullOrBlank()) return SyncOutcome.ReloginRequired
 
         if (!force) {
+            // ── 两段式同步 P1：廉价探测 + 纯决策（数据文档 §10.2 / §10.5.2）──
+            // 成本如实记：探测需 ugc_token；token 过期时由 GatewayClient 自愈（作废+重发，
+            // +2 请求、实测 ~0.4s）。判「无变化」跳过全量，省下的是 S1–S7（约 6–8 个请求，含上云写）。
+            // 🔴 不是「只发 1 个请求」：token 过期与全量兜底都可能放大请求数。
             val syncState = local.getSyncState(gameUid, levelId)
-            val lastSuccess = syncState?.lastSuccessAt
-            if (lastSuccess != null && (startedMs - lastSuccess) < ArcoConstants.SYNC_MIN_INTERVAL_MS) {
-                return SyncOutcome.Throttled
-            }
+            val cachedProbe = local.getPlayProbe(gameUid, levelId)
+
+            // 「今天」复用既有时间设施：Asia/Shanghai 当前自然日 [00:00:00, 23:59:59] epoch 秒。
+            val (dayStartSec, dayEndSec) = dayBoundsEpoch(LocalDate.now(ArcoConstants.ZONE), 0)
+            val covered = local.seasonCoversToday(dayStartSec, dayEndSec)
+
+            val current: ProbeSnapshot =
+                if (cachedProbe != null &&
+                    startedMs - cachedProbe.probedAtMs < ArcoConstants.PROBE_MIN_INTERVAL_MS
+                ) {
+                    // 90s 内不重复发探测请求（防前后台切来切去）；
+                    // SEASON_GAP / FORCED_12H 等强制条件仍会被本地判据抓到。
+                    cachedProbe.toSnapshot()
+                } else {
+                    val probeEntry = try {
+                        records.playTime(listOf(levelId.toLong()))
+                            .find { it.levelId.toString() == levelId }
+                    } catch (e: GatewayClient.GatewayException) {
+                        // 探测失败走 UI 既有失败态；token 失效已由 GatewayClient 自愈，本层不重复处理。
+                        return SyncOutcome.RetryableFailure(
+                            e.message ?: "probe gateway failure", null,
+                        )
+                    } catch (e: IOException) {
+                        return SyncOutcome.RetryableFailure(
+                            e.message ?: "probe network failure", null,
+                        )
+                    }
+                    local.upsertPlayProbe(
+                        PlayProbeEntity(
+                            gameUid = gameUid,
+                            levelId = levelId,
+                            lastPlayAtSec = probeEntry?.lastPlayAtUnixSec,
+                            totalPlaySeconds = probeEntry?.totalPlaySeconds,
+                            probedAtMs = startedMs,
+                        )
+                    )
+                    ProbeSnapshot(
+                        probeEntry?.lastPlayAtUnixSec,
+                        probeEntry?.totalPlaySeconds,
+                        startedMs,
+                    )
+                }
+
+            val decision = decideFullSync(
+                current,
+                cachedProbe?.toSnapshot(),
+                syncState?.lastSuccessAt,
+                startedMs,
+                covered,
+                ArcoConstants.SYNC_MIN_INTERVAL_MS,
+            )
+            if (!decision.runFull) return SyncOutcome.UpToDate
+            Log.i(TAG, "probe requests full sync: ${decision.reason}")
         }
 
         var l1Attempt = 0
@@ -155,6 +213,9 @@ class SyncOrchestrator private constructor(
         }
         return SyncOutcome.RetryableFailure("Max retries exceeded", null)
     }
+
+    private fun PlayProbeEntity.toSnapshot(): ProbeSnapshot =
+        ProbeSnapshot(lastPlayAtSec, totalPlaySeconds, probedAtMs)
 
     private suspend fun runOnce(
         gameUid: String,

@@ -154,7 +154,9 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             if (credKey != null) {
                 authManager.switchAccount(credKey)
                 refreshAccounts()
-                reloadSyncIdle()
+                // 方案 B（数据文档 §10.5.1）：切号即触发新账号自己的两段式同步。
+                // 活跃账户已切换，探测缓存按 gameUid 独立，必跑该账号的探测；不做 token 预热。
+                launchSync(force = false)
             } else {
                 reactivateUid = gameUid
                 _gateState.value = GateState.Main(true)
@@ -231,6 +233,8 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             }
             when (outcome) {
                 is SyncOutcome.Throttled -> reloadSyncIdle()
+                // 探测判「已是最新」：正常空闲，不报错、不踢登录（数据文档 §10.2）。
+                is SyncOutcome.UpToDate -> reloadSyncIdle()
                 is SyncOutcome.Success -> {
                     _syncState.value = SyncUiState.Success(
                         finishedAtMs = outcome.finishedAtMs,
