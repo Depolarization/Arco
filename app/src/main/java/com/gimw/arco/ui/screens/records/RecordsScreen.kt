@@ -355,8 +355,14 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
                     gameUid = peer.gameUid,
                 )
             }
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.records_close))
+            // M3：单一动作按钮归底部按钮行并尾部（右）对齐，不放在内容流左下角
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.records_close))
+                }
             }
         }
         }
