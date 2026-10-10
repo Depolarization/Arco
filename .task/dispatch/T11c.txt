@@ -1,0 +1,95 @@
+# 派单 T11c · 段位数据层：tier_scores 表 + full/info 同步 + 重算挂载 + 幻演补录
+
+> 你是施工子代理。前置：T11b（domain/rank 纯函数）已合入。先读再动手：
+> 1. `ARCO-段位系统-数据获取技术文档.md` §4.4（递推）、§5.1（full/info 实测字段）、§5.4（新表）、
+>    §5.3.1（幻演边界）、§6.3（补录裁决）、§10.5.2 补丁 5（重算挂载）
+> 2. `T11-段位系统-UI设计.md` §7（数据依赖）
+> 3. 本派单
+> 纪律：禁止跑 gradlew / 任何构建命令；不新增权限/receiver；探针增量写 `.task/progress/T11c.md`；
+> 完成报告 ≤200 字；commit 前缀 `T11c:`。
+
+## 施工任务
+
+### 1. tier_scores 表
+
+- 新建 `data/local/entity/TierScoreEntity.kt`：
+```kotlin
+@Entity(tableName = "tier_scores", primaryKeys = ["gameUid", "seasonKey"])
+data class TierScoreEntity(
+    val gameUid: String,
+    val seasonKey: String,
+    val startScore: Long,
+    val delta: Long,
+    val endScore: Long,
+    val computedAtMs: Long,
+)
+```
+- 新建 `data/local/dao/TierScoreDao.kt`：
+  - `@Insert(onConflict = REPLACE) suspend fun upsert(rows: List<TierScoreEntity>)`
+  - `@Query("SELECT * FROM tier_scores WHERE gameUid=:gameUid ORDER BY computedAtMs DESC")`
+    `fun observeForGame(gameUid: String): Flow<List<TierScoreEntity>>`
+  - `@Query("SELECT * FROM tier_scores WHERE gameUid=:gameUid AND seasonKey=:seasonKey")`
+    `suspend fun get(gameUid: String, seasonKey: String): TierScoreEntity?`
+- `ArcoDatabase.kt`：entities 加 TierScoreEntity；version 3→**4**；
+  新增 MIGRATION_3_4（CREATE TABLE tier_scores + 下面第 2 节的 ALTER）；builder 加迁移；
+  🔴 禁 fallbackToDestructiveMigration；abstract dao 注册。
+
+### 2. level_stat 加两列（full/info 数据落库）
+
+- `LevelStatEntity.kt` 加可空字段：`officialPlayedCnt: Long?`、`seasonLeftSeconds: Long?`
+- MIGRATION_3_4 内同时：
+  `ALTER TABLE level_stat ADD COLUMN officialPlayedCnt INTEGER`、
+  `ALTER TABLE level_stat ADD COLUMN seasonLeftSeconds INTEGER`（Room 可空列无 NOT NULL）。
+  🔴 CREATE TABLE tier_scores 的 DDL 必须与 Room 生成的 4.json 逐字一致。
+
+### 3. 米游社 level/full/info 客户端
+
+- 新建 `data/gateway/LevelFullInfoClient.kt`（OkHttp，仿工程现有 client 写法）：
+  - `POST https://bbs-api.miyoushe.com/community/ugc_community/web/api/level/full/info`
+  - Headers：`Content-Type: application/json`、🔴 `Referer: https://www.miyoushe.com/`（不带 403）、
+    `Cookie: <StoredCredential.cookieString>`（cookieString 为空则不发请求、返回 null）。
+  - Body：
+    `{"region":"cn_gf01","level_id":"7027512957","uid":"<gameUid>","agg_req_list":[{"api_name":"game_record"}]}`
+  - 解析 retcode==0 的 `data.game_record`：`played_cnt: Long?`、`season_status_left_time: Long?`、
+    `season_status: String?`（其余字段忽略）。
+  - 失败/非 0 retcode/解析异常：best-effort 返回 null，🔴 不吞成成功、不抛出打断主链路（调用方记日志）。
+- `SyncOrchestrator.create()` 构造该 client（cookie 从 `auth.loadCredential(activeKey)?.cookieString` 懒取，
+  用 provider lambda 注入，与 OwnRecordsClient 同模式）。
+
+### 4. runOnce 接线（两处）
+
+- **拉取**：在 gameRecords 落库附近调用 full/info（best-effort），把 officialPlayedCnt/seasonLeftSeconds
+  填进 `LevelStatEntity`；失败只 Log.w，不影响结果。
+- **段位重算（补丁 5）**：在 `restoreFromCloud(...)` **之后**（云恢复也会补进 matches）、
+  upsertSyncState 之前，调用新建 `recomputeRanks(gameUid)`：
+  1. 读全部 seasons（listSeasons）+ 该账号全部 matches（给 LocalRepository 加
+     `suspend fun listMatchesForGame(gameUid): List<MatchEntity>`，DAO 加对应 Query，IO 分发）；
+  2. 映射为 SeasonInput/MatchInput，调 `com.gimw.arco.domain.rank.simulate(...)`；
+  3. 结果 upsert 进 tier_scores（computedAtMs=startedMs）。
+  - 任一步异常 → Log.w 但**不改变 SyncOutcome**（段位是派生数据，主数据落库成功即成功）。
+  - 🔴 UpToDate 路径（无变化）不经过 runOnce，天然不重算；SEASON_GAP 强制全量后必经此步。
+
+### 5. 幻演赛季人工补录（§5.3.1，幂等一次性）
+
+- 新建 `data/season/ManualSeasonSeed.kt`：`suspend fun ensureHuanYan(local: LocalRepository)`
+- seasonKey 遵循 SeasonCapture 现有约定 `"$versionLabel-$seasonName"` ⇒ **`"7.0-幻演赛季"`**；
+  幂等：先查 getSeason(key)（LocalRepository/DAO 加按 key 查询），存在即返回。
+- 数据（Asia/Shanghai，epoch 秒由代码用 ZonedDateTime 常量计算，禁止手写 magic 秒数）：
+  - name「幻演赛季」、versionLabel「7.0」、annId=null、source「manual_seed」、parsedBy=0
+  - prep：2026-08-12 06:00 ~ 2026-08-13 09:59
+  - play：🔴 **2026-08-13 10:00 ~ 2026-09-22 03:59**
+  - show：2026-09-22 04:00 ~ 2026-09-23 07:00
+  - whole：2026-08-12 06:00 ~ 2026-09-23 07:00
+  - capturedAt 用固定常量（如 wholeStart*1000），保证重复执行结果逐字节一致。
+- 调用点：`SyncOrchestrator.runOnce` 开头（S6 之前）调一次（廉价主键查询）。
+  🔴 这样 S6 抓到当前赛季、seed 补前赛季，随后 recompute 两赛季都在。
+
+### 6. LocalRepository 汇总新增
+
+`listMatchesForGame(gameUid)`、`getSeason(seasonKey)`、tier_scores 的 upsert/observe/get 委托方法
+（IO 模式与现有方法一致）。
+
+## 完成定义
+
+- 迁移经主代理构建 + 真机 Room 启动校验；探针记录每个文件改动与落点；
+- 分步 commit（建议：表+迁移、full/info client、接线+recompute、seed）。

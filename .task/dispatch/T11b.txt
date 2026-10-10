@@ -1,0 +1,104 @@
+# 派单 T11b · 段位算法：常量表 + 纯函数 + 单测
+
+> 你是施工子代理。先读再动手：
+> 1. `ARCO-段位系统-数据获取技术文档.md` §3（三张权威表，逐字实现）、§4（算法）、§4.7（精度边界）、§6.1（计分裁决）
+> 2. `T11-段位系统-UI设计.md` §3（UI 需要哪些计算结果）
+> 3. 本派单
+> 纪律：禁止跑 gradlew / 任何构建命令（主代理串行构建）；不新增文案/strings/权限；
+> 不碰 `data/**`、`ui/**`、`domain/sync/**`（T11a 锁）；只在新建包 `domain/rank/` 与测试目录内作业。
+> 探针增量写 `.task/progress/T11b.md`；完成后报告 ≤200 字。commit 前缀 `T11b:`。
+
+## 现有可复用事实（不必再查）
+
+- matches 结果字符串：`"WIN" / "LOSE" / "UNFINISHED" / "FINISHED"`；未映射/未知（null 或 `"UNKNOWN"`）一律按 FINISHED（+0）。
+- 所有函数必须是**零 Android 依赖**纯 Kotlin（JVM 单测可直接跑）。
+
+## 施工任务
+
+### 1. 常量表（`domain/rank/RankTables.kt`）
+
+- `TIER_BASE = [0, 400, 800, 1300, 1800, 2400, 3000]`
+- `TIER_NAME = ["初程","新星","中坚","菁英","宗师","巨匠","传奇"]`
+- `TIER_MAX_STAR = [3, 3, 4, 4, 5, 5, 999]`
+- 英文档别 key（供资源命名对齐，UI 任务会用）：`["rookie","nova","backbone","elite","grandmaster","master","legend"]`
+- 常量 `FIRST_TRACKED_SEASON_START_SCORE = 1100`（§6.2 约定，改这一个常量即可调整初值）。
+- `data class Rank(val tier: Int, val star: Int)`
+
+### 2. locate（`domain/rank/RankLocate.kt`，§3.2）
+
+```kotlin
+fun locate(score: Long): Rank
+```
+
+- score < 0 → 钳到 0；tier = 最后一个满足 TIER_BASE[i] <= score 的 i；
+- star = (score - TIER_BASE[tier]) / 100 整除；再 coerceAtMost(TIER_MAX_STAR[tier])。
+- 🔴 全工程所有分数→段位展示只许走这一个函数。
+- `fun scoreOfRankLowerBound(tier: Int, star: Int): Long = TIER_BASE[tier] + star * 100L`
+  （继承后取区间下界，§3.3 约定）。
+
+### 3. inherit（`domain/rank/RankInherit.kt`，§3.3 三十三条）
+
+- `fun inherit(previous: Rank): Rank`
+- 用一张**穷举常量表**实现（Map<Rank, Rank>），33 条全部列出，包含区间压缩行：
+  - 巨匠 0–5 星 → Rank(2,2)；传奇任意星 → Rank(2,3)（0–49/50–99/100–999 三行同果）。
+  - 菁英行注意文档列序：菁英0星→新星2星，菁英1星→新星3星，菁英2星→新星3星，菁英3星→中坚0星，菁英4星→中坚0星。
+- `fun inheritedStartScore(previous: Rank): Long = scoreOfRankLowerBound(inherit(previous))`
+- 🔴 注释写明：继承上限=中坚3星（1100–1199），取区间下界=1100；本表是官方规则，下界取值是约定。
+
+### 4. 逐局计分与赛季模拟（`domain/rank/RankSimulation.kt`，§4/§6.1）
+
+```kotlin
+data class MatchInput(val playAtSec: Long, val result: String?)
+data class SeasonInput(val seasonKey: String, val playStartSec: Long?, val playEndSec: Long?)
+data class SeasonRankResult(
+    val seasonKey: String,
+    val startScore: Long,
+    val delta: Long,
+    val endScore: Long,
+)
+
+fun matchDelta(result: String?, currentScore: Long): Long
+fun simulate(
+    seasons: List<SeasonInput>,          // 调用方给原始顺序；函数内按 playStart 升序（null 排最前）
+    matches: List<MatchInput>,
+): List<SeasonRankResult>
+```
+
+- matchDelta：
+  - WIN → +80；LOSE → `if (currentScore < 800) 0 else -20`（新手保护，仅 LOSE）；
+  - UNFINISHED → −80（🔴 新手保护**不豁免** UNFINISHED，§6.1 约束2，写进注释）；
+  - FINISHED / null / UNKNOWN / 其他 → 0。
+- simulate：
+  1. 赛季按 playStartSec 升序（null 排最前，null 边界赛季 delta=0、仍出现在结果里）。
+  2. 最早赛季 startScore = 1100；后续赛季 startScore = inheritedStartScore(locate(上赛季 endScore))。
+  3. 每赛季：仅 playStartSec <= playAt <= playEndSec（两端闭区间、两端点齐全）的局计入；
+     按 playAt 升序**逐局模拟**：`score = score + matchDelta(result, score)`🔴 禁止计数求和（新手保护依赖当前分）。
+  4. endScore = startScore + delta；结果顺序与赛季排序一致。
+- 🔴 文件头注释写精度边界（§4.7）：30 天窗口 ⇒ delta 可能偏小；本赛季绝对分继承了有误差的初值。
+
+### 5. 连胜（`domain/rank/RankStreak.kt`，§6.4）
+
+- `fun longestWinStreak(matches: List<MatchInput>): Int`
+- matches 按 playAt 升序；仅 `"WIN"` 延续胜段，LOSE/UNFINISHED/FINISHED/未知均中断；空列表 → 0。
+
+### 6. 单测（`src/test/java/com/gimw/arco/domain/rank/`，数量自行保证覆盖）
+
+最低必须包含的断言：
+
+- locate：0/99/100、399、400、799、800、1299、1300、2399、2400、2999、3000 各边界；
+  负数→初程0星；🔴 **7360 → Rank(6,43)（传奇43星）**；102899→998星、102900→999星、103000→999星。
+- inherit：穷举表逐行断言（33 条全覆盖，可用循环）；传奇任意星→中坚3星；巨匠→中坚2星；
+  inheritedStartScore(locate(任意分)) 结果 ∈ 且上限 1100。
+- matchDelta：800 分以上 LOSE=−20；799 分 LOSE=0（边界）；799 分 UNFINISHED=−80（不豁免）；WIN/+0 各类。
+- simulate：
+  ① 首赛季 1100 起，纯 WIN/LOSE 序列逐局结果（至少 1 例穿越 800：保护消失前后 LOSE 行为不同）；
+  ② 两赛季继承链：构造上赛季 endScore 落巨匠档，下赛季 startScore=1100；
+  ③ 只统计游玩期：准备期/展示期的局不进 delta（给落在区间外的局断言）；
+  ④ endScore = startScore + delta；
+  ⑤ null 边界赛季：delta=0 且结果仍输出。
+- longestWinStreak：纯胜、被 FINISHED/UNFINISHED/LOSE 中断、空表 0。
+
+## 完成定义
+
+- 新增文件全部在 `domain/rank/` 与对应测试目录；未改任何既有文件（如确需小改，先在探针说明理由）。
+- 探针落盘改动清单与每条 §6 裁决的对应实现位置；分步 commit（建议：常量+locate、inherit、simulation+streak、测试）。

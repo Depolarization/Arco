@@ -1,0 +1,79 @@
+# 派单 T11d · 段位 UI：第 4 tab + 段位页 + 徽章内置 + 加载态改造 + 关于说明
+
+> 你是施工子代理。前置：T11b（算法）、T11c（数据层）已合入。先读再动手：
+> 1. `T11-段位系统-UI设计.md`（🔴 本文所有展示/交互以此为准，逐节实现）
+> 2. `ARCO-段位系统-数据获取技术文档.md` §3.4（色值）、§11（文案红线）
+> 3. 本派单
+> 纪律：禁止跑 gradlew / 任何构建命令；不新增权限/receiver；探针增量写 `.task/progress/T11d.md`；
+> 完成报告 ≤200 字；commit 前缀 `T11d:`。
+
+## 施工任务
+
+### 1. 徽章内置（14 PNG）
+
+- 源：`D:\Agent\session\rank-capture-20261009\段位图标_原始资源\七档徽章\`
+- 复制到 `app/src/main/res/drawable-nodpi/`（目录不存在则新建），重命名（与 domain/rank 英文 key 对齐）：
+  - 主图：`rank_badge_rookie.png` / `_nova` / `_backbone` / `_elite` / `_grandmaster` / `_master` / `_legend`
+  - 大卡图：`rank_card_rookie.png` … `rank_card_legend.png`
+  - 映射：0初程=rookie，1新星=nova，2中坚=backbone，3菁英=elite，4宗师=grandmaster，5巨匠=master，6传奇=legend。
+- 英雄区用 rank_card_*，历届行用 rank_badge_*。
+
+### 2. 段位页（新建 `ui/screens/rank/`：RankScreen.kt / RankContract.kt / RankViewModel.kt）
+
+按设计文档 §3 实现四个区块：
+
+1. **英雄区**：大卡图 +「<段位> <N> 星」+「<分> 分」+ 小字「<赛季名> · <版本> · 距赛季结束 N天/N小时」；
+   赛季剩余时间取当前账号最新 level_stat 的 seasonLeftSeconds（给 DAO/Repository 加观察方法，
+   若已存在则复用）；leftSeconds 为 null 时整句省略该片段。
+2. **距下一星分数进度**：LinearProgressIndicator（分数 UI，永久保留）+「距 <段位> <N+1> 星 还差 X 分」；
+   传奇 999 星/分≥102900 → 无进度条，居中「已达本玩法段位上限」。
+3. **三张小卡**：🔴「记录内最高」（tier_scores 全赛季 endScore 取 max → locate）、
+   「最长连胜」（对该账号全部 matches 调 longestWinStreak）、「本赛季涨跌」（tier_scores 当前赛季 delta，
+   +N 绿/−N 红，等宽数字）。
+4. **历届赛季**：标题「历届赛季」；tier_scores 按赛季时间倒序，单行
+   「<赛季名> <版本>　<段位> <N> 星 · <分> 分」；不可点击/展开。
+
+其他状态（设计 §4）：
+- 🔴 **0 场空态**：置灰星徽 +「尚无游玩记录」，不预支 1100 身份。
+- 首帧本地未到：CircularProgressIndicator + 加载文案（仿其他页面）。
+- 同步失败：不弹错，保留旧数据。
+- 任意字段 null → 「—」或片段省略，不加额外提示。
+
+交互（设计 §5）：
+- 进 tab 不主动联网，只读本地 Flow；ViewModel key=`rank_<gameUid>`，factory 模式仿 SeasonViewModel。
+- `PullToRefreshBox`：下拉 → sync(force=true)；🔴 只用下拉圆圈表示加载，不引入任何横向加载条。
+
+「当前赛季」判定：赛季 playStart<=now<=playEnd 者；否则取 playStart 最大者。段位/赛季名等全部经
+domain/rank 函数取得，禁止本文件手写分数→段位 if-else。
+
+### 3. 导航：第 4 tab（`ui/navigation/ArcoNavHost.kt`）
+
+- 加 `ROUTE_RANK = "rank"`；destinations 在 records 与 my 之间插入
+  `ArcoDestination(ROUTE_RANK, Icons.Outlined.WorkspacePremium, R.string.nav_rank)`；
+- NavHost 注册 `composable(ROUTE_RANK) { RankScreen() }`；
+- 顶栏标题 when 无需特化（走 destinations label 即可）；宽屏 Rail 自动适配。
+
+### 4. 加载态改造（`ui/screens/home/HomeScreen.kt`，设计 §5.3）
+
+- 删除 LazyColumn 内「态 2」的 `item(key="sync_progress"){ ThinSyncProgress() }` 及注释；
+- 删除私有 `ThinSyncProgress()` 函数；清理因此不再使用的 import（height 等）；
+  🔴 LinearProgressIndicator 仍被全屏首帧加载使用（约 :757），该 import 保留。
+- PullToRefreshBox.isRefreshing 已绑定 Running，圆圈自然持续到完成；不改其他逻辑。
+
+### 5. 关于页推算说明（`ui/about/AboutScreen.kt` + strings）
+
+- 加一段数据说明，含义三要素齐全（措辞可用 §6.4 参考话术）：
+  ① 段位与纪录均由**本机已记录对局**推算，**非官方历史全量数据**；
+  ② 官方逐局留存约 30 天，更早记录无法找回；
+  ③「最高」指已有记录中的最高，可能低于真实历史最高。
+- 样式遵循关于页现有分组样式。
+
+### 6. strings（`res/values/strings.xml`）
+
+- `nav_rank`＝段位；段位页全部文案（空态、上限、距下一星、三卡标题、历届标题、关于说明）。
+- 🔴 最终全工程 grep：`历史最高` 必须 0 匹配；只用「记录内最高」。
+
+## 完成定义
+
+- 探针记录每个文件改动；分步 commit（建议：徽章资源、段位页、导航、主页改造、关于+strings）。
+- 主代理将串行跑 test/lint/assemble 并做真机亮/暗验收；不采信自述。
