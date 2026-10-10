@@ -2,6 +2,8 @@ package com.gimw.arco.ui.login
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -12,6 +14,7 @@ import com.gimw.arco.data.auth.LoginResult
 import com.gimw.arco.data.auth.QrState
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,14 @@ sealed interface LoginUiState {
     data class LoggedIn(val accountKey: String) : LoginUiState
 }
 
+/**
+ * 保存动作回执（R-07）：Success 带相册相对路径（Snackbar 文案参数）；Failure 已含可展示文案。
+ */
+sealed interface QrSaveOutcome {
+    data class Success(val albumPath: String) : QrSaveOutcome
+    data class Failure(val message: String) : QrSaveOutcome
+}
+
 class LoginViewModel(
     app: Application,
     private val auth: AuthManager,
@@ -35,6 +46,14 @@ class LoginViewModel(
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
     private var flowJob: Job? = null
+
+    private val _qrSaving = MutableStateFlow(false)
+
+    /** 保存进行中：UI 据此禁用按钮并显示进度环 */
+    val qrSaving: StateFlow<Boolean> = _qrSaving.asStateFlow()
+
+    /** 相册里最后保存的那张二维码的 uri：只在登录成功这一刻删（R-08），换码/取消不动 */
+    private var lastSavedQrUri: Uri? = null
 
     init {
         begin()
@@ -65,7 +84,11 @@ class LoginViewModel(
                     },
                 )
                 when (result) {
-                    is LoginResult.Success -> _uiState.value = LoginUiState.LoggedIn(result.accountKey)
+                    is LoginResult.Success -> {
+                        // R-08：登录成功这一刻静默删除已保存二维码，置 LoggedIn 之前调
+                        deleteSavedQr()
+                        _uiState.value = LoginUiState.LoggedIn(result.accountKey)
+                    }
                     is LoginResult.Failure -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
                 }
             } catch (cancel: CancellationException) {
@@ -83,6 +106,50 @@ class LoginViewModel(
         flowJob = null
         _uiState.value = LoginUiState.Checking
     }
+
+    /**
+     * 保存当前展示的二维码到相册（R-07）：Pictures/Arco/二维码/扫码登录_yyyy-MM-dd.png，强制 PNG。
+     * 位图由 UI 按 payload 缓存的同一编码逻辑现场生成，不 recycle（UI 仍在展示同一张码）。
+     */
+    suspend fun saveQrToAlbum(): QrSaveOutcome {
+        val state = _uiState.value as? LoginUiState.Qr
+            ?: return QrSaveOutcome.Failure(saveFailedText())
+        // 防重入：UI 已按 qrSaving 禁用，这里兜住竞态
+        if (!_qrSaving.compareAndSet(expect = false, update = true)) {
+            return QrSaveOutcome.Failure(saveFailedText())
+        }
+        return try {
+            val bitmap = encodeQrBitmap(state.qrPayload)
+            val baseName = qrSaveBaseName(QR_FILE_PREFIX, qrDateText())
+            val uri = QrImageSaver(getApplication()).saveBitmap(bitmap, baseName)
+            if (uri != null) lastSavedQrUri = uri
+            QrSaveOutcome.Success(qrAlbumPath())
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            QrSaveOutcome.Failure(e.message ?: saveFailedText())
+        } finally {
+            _qrSaving.value = false
+        }
+    }
+
+    /**
+     * 登录成功后的相册清理（R-08）：只删最后保存的那一张，先取 uri 并立即清状态避免重复删。
+     * 🔴 静默容错 —— 走 IO 协程，删图失败（含返回 false / 抛异常）只记 Log.w，绝不影响登录流程。
+     */
+    private fun deleteSavedQr() {
+        val uri = lastSavedQrUri ?: return
+        lastSavedQrUri = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = QrImageSaver(getApplication()).deleteSaved(uri)
+            if (!deleted) {
+                Log.w("ArcoQr", "删除已保存二维码失败：uri=$uri")
+            }
+        }
+    }
+
+    private fun saveFailedText(): String =
+        getApplication<Application>().getString(R.string.toast_save_failed)
 
     fun encodeQrBitmap(payload: String, size: Int = QR_SIZE): Bitmap {
         val matrix = try {

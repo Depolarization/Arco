@@ -12,7 +12,7 @@
     <string name="login_qr_scanned_badge">已扫描</string>
     <string name="login_qr_scanned_confirm">请在手机上确认登录</string>
     <string name="login_status_generating">正在生成二维码…</string>
-    <string name="login_status_waiting">请使用米哈游 App 扫码登录</string>
+    <string name="login_status_waiting">请用米游社或云·原神扫码并确认登录，登录成功后会自动删除已保存的二维码</string>
     <string name="login_status_scanned">已扫描，请在手机上确认</string>
     <string name="login_status_refreshing">二维码已失效，正在刷新…</string>
     <string name="login_status_finalizing">正在登录…</string>
@@ -20,6 +20,11 @@
     <string name="login_status_failed">二维码生成失败：%1$s</string>
     <string name="login_servers_supported">仅限国服（官服）原神账号</string>
     <string name="action_regenerate">刷新二维码</string>
+
+    <!-- ── T10c · R-07~R-09 二维码保存相册 ── -->
+    <string name="login_qr_save">保存</string>
+    <string name="toast_saved_to_album_path">已保存到相册：%1$s</string>
+    <string name="toast_save_failed">保存失败，请重试</string>
     <string name="account_add">添加账号</string>
     <string name="my_section_account">账号管理</string>
     <string name="account_current">当前</string>

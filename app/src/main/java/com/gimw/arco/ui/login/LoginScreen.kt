@@ -1,5 +1,7 @@
 // 扫码登录页（规格 §8.2）：全屏 Scaffold，非弹窗。
-// 与 GIGI LoginScreen 的刻意差异：无「保存二维码」、无服务器/角色选择器、无多角色文案。
+// R-07：二维码可保存到相册（Pictures/Arco/二维码，强制 PNG），保存/刷新两个等宽 OutlinedButton；
+// R-08：登录成功后 VM 静默删除已保存二维码；R-09：说明文案参考 GIGI（尾句仍只保留国服口径）。
+// 与 GIGI LoginScreen 的刻意差异：无服务器/角色选择器、无多角色文案。
 
 package com.gimw.arco.ui.login
 
@@ -9,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,19 +35,25 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.R
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +64,13 @@ fun LoginScreen(
     onCancel: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val saving by viewModel.qrSaving.collectAsStateWithLifecycle()
+
+    // 保存二维码的反馈走本页 Scaffold 的 Snackbar；stringResource 是 @Composable，
+    // 协程内拿不到，经 LocalContext 在回调里取格式化文案。
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     // 首登墙没有上一级，不接管返回键（保持系统默认=退出应用）；叠加层返回=取消添加
     BackHandler(enabled = addAccount) { onCancel?.invoke() }
@@ -80,7 +96,20 @@ fun LoginScreen(
                     }
                 },
             )
-        }
+        },
+        snackbarHost = {
+            // 照 GIGI：Snackbar 显式传四色槽，不吃 M3 默认回落（夜间浅底浅字不可读）
+            val colorScheme = MaterialTheme.colorScheme
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = colorScheme.inverseSurface,
+                    contentColor = colorScheme.inverseOnSurface,
+                    actionContentColor = colorScheme.inversePrimary,
+                    dismissActionContentColor = colorScheme.inverseOnSurface,
+                )
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -139,15 +168,50 @@ fun LoginScreen(
                 }
             }
 
-            OutlinedButton(
-                onClick = viewModel::retry,
+            // 操作组：两个等宽 OutlinedButton 横向并列（spacedBy 12dp）。
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
-                // 二维码待扫 / 失败（含过期）态都允许点；已扫待确认、Checking/Finalizing 时禁用。
-                enabled = (qr != null && !qr.scanned) || failed != null,
             ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_regenerate))
+                // 左：保存到相册；保存中转 18dp 进度环
+                OutlinedButton(
+                    enabled = qr != null && !saving,
+                    onClick = {
+                        scope.launch {
+                            val message = when (val outcome = viewModel.saveQrToAlbum()) {
+                                is QrSaveOutcome.Success ->
+                                    context.getString(
+                                        R.string.toast_saved_to_album_path,
+                                        outcome.albumPath,
+                                    )
+                                is QrSaveOutcome.Failure -> outcome.message
+                            }
+                            snackbarHostState.showSnackbar(message)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(stringResource(R.string.login_qr_save))
+                }
+
+                // 右：刷新二维码，enabled 规则与现状一致
+                OutlinedButton(
+                    onClick = viewModel::retry,
+                    modifier = Modifier.weight(1f),
+                    // 二维码待扫 / 失败（含过期）态都允许点；已扫待确认、Checking/Finalizing 时禁用。
+                    enabled = (qr != null && !qr.scanned) || failed != null,
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_regenerate))
+                }
             }
 
             Text(
