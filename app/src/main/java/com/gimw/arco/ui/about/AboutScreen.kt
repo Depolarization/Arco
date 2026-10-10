@@ -92,6 +92,26 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                     )
                 }
             }
+
+            // 段位推算说明（§11 文案约束）：推算性质 / 官方留存约 30 天 / 「最高」的口径，缺一不可。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Column {
+                    Text(
+                        stringResource(R.string.about_rank_note_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.about_rank_note_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         SnackbarHost(

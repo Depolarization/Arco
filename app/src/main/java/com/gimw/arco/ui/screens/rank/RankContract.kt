@@ -1,6 +1,6 @@
 // 段位页纯展示契约（UI 设计 §3/§4）：把 tier_scores / seasons / matches / level_stats 组装成 UI 状态。
 // 🔴 分数→段位一律走 domain/rank 的 [locate]，本文件不写任何分数→段位分支。
-// 🔴 措辞红线（§11）：只说「记录内最高」，不出现「历史最高」；拿不到的字段一律 null，由 UI 落「—」或省略片段。
+// 🔴 措辞红线（§11）：最高类指标一律说「记录内最高」，不得用暗示官方全量历史的措辞；拿不到的字段一律 null，由 UI 落「—」或省略片段。
 package com.gimw.arco.ui.screens.rank
 
 import com.gimw.arco.data.local.entity.MatchEntity

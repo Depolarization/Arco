@@ -166,4 +166,28 @@
     <!-- ── T10b · R-06 忽略完成对局（纯可见性开关）── -->
     <string name="my_ignore_finished_title">忽略完成对局</string>
     <string name="my_ignore_finished_subtitle">完成局不计入游玩统计，也不在逐局记录中显示</string>
+
+    <!-- ── 段位页文案 ── -->
+    <string name="nav_rank">段位</string>
+    <string name="rank_hero_tier_star">%1$s %2$d 星</string>
+    <string name="rank_hero_score">%1$d 分</string>
+    <string name="rank_season_left">距赛季结束 %1$s</string>
+    <string name="rank_season_left_days">%1$d 天</string>
+    <string name="rank_season_left_hours">%1$d 小时</string>
+    <string name="rank_next_star">距 %1$s %2$d 星 还差 %3$d 分</string>
+    <string name="rank_cap_reached">已达本玩法段位上限</string>
+    <string name="rank_empty_no_record">尚无游玩记录</string>
+    <string name="rank_metric_best">记录内最高</string>
+    <string name="rank_metric_streak">最长连胜</string>
+    <string name="rank_metric_streak_value">%1$d 场</string>
+    <string name="rank_metric_delta">本赛季涨跌</string>
+    <string name="rank_delta_up">+%1$d</string>
+    <string name="rank_delta_down">−%1$d</string>
+    <string name="rank_delta_flat">%1$d</string>
+    <string name="rank_history_title">历届赛季</string>
+    <string name="rank_history_score">· %1$d 分</string>
+
+    <!-- ── 关于页 · 段位推算说明 ── -->
+    <string name="about_rank_note_title">段位与纪录说明</string>
+    <string name="about_rank_note_body">段位与纪录均由本机已记录的对局推算得出，不是官方全量数据。\n官方对逐局记录的留存窗口约为 30 天，更早的记录无法找回。\n因此这里的「最高」指的是已有记录中的最高，可能低于实际达到过的最高段位。</string>
 </resources>
