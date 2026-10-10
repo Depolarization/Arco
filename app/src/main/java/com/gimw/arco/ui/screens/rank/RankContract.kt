@@ -1,0 +1,151 @@
+// 段位页纯展示契约（UI 设计 §3/§4）：把 tier_scores / seasons / matches / level_stats 组装成 UI 状态。
+// 🔴 分数→段位一律走 domain/rank 的 [locate]，本文件不写任何分数→段位分支。
+// 🔴 措辞红线（§11）：只说「记录内最高」，不出现「历史最高」；拿不到的字段一律 null，由 UI 落「—」或省略片段。
+package com.gimw.arco.ui.screens.rank
+
+import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.data.local.entity.TierScoreEntity
+import com.gimw.arco.domain.rank.MatchInput
+import com.gimw.arco.domain.rank.Rank
+import com.gimw.arco.domain.rank.RankTables
+import com.gimw.arco.domain.rank.locate
+import com.gimw.arco.domain.rank.longestWinStreak
+import com.gimw.arco.domain.rank.scoreOfRankLowerBound
+import com.gimw.arco.domain.stats.MatchResults
+
+/** 传奇档下标（[RankTables] 七档的最后一档）。 */
+const val LEGEND_TIER: Int = 6
+
+/** 传奇 999 星的下界分 = 3000 + 999×100（§3.2），到这一步不再算「距下一星」。 */
+const val LEGEND_CAP_SCORE: Long = 102_900L
+
+/** 英雄区：当前赛季段位身份 + 赛季元信息；null 字段由 UI 落「—」或整段省略。 */
+data class RankHero(
+    val rank: Rank?,
+    val score: Long?,
+    val seasonName: String?,
+    val versionLabel: String?,
+    val seasonLeftSeconds: Long?,
+)
+
+/** 距下一星（§3.2）：[atCap] = 传奇满档，整块换成上限文案。 */
+data class RankNextStar(
+    val atCap: Boolean,
+    val tier: Int,
+    val target: Rank?,
+    val remainingScore: Long?,
+    val fraction: Float,
+)
+
+/** 历届赛季一行（设计 §3.4）：纯展示，不可点、不可展开。 */
+data class RankHistoryEntry(
+    val seasonKey: String,
+    val seasonName: String?,
+    val versionLabel: String?,
+    val rank: Rank,
+    val endScore: Long,
+)
+
+data class RankUiState(
+    val ready: Boolean = false,
+    val hasRecord: Boolean = false,
+    val hero: RankHero? = null,
+    val nextStar: RankNextStar? = null,
+    val bestRank: Rank? = null,
+    val longestWinStreak: Int? = null,
+    val seasonDelta: Long? = null,
+    val history: List<RankHistoryEntry> = emptyList(),
+)
+
+/** 赛季排序键：游玩期起点优先，缺失退到全程起点（边界缺失赛季仍可比，退到 null）。 */
+private fun seasonTimeKey(season: SeasonEntity?): Long? =
+    season?.playStart ?: season?.wholeStart
+
+/**
+ * 当前赛季判定：`playStart <= now <= playEnd` 者；都不满足则取 playStart 最大者（null 视作最小）。
+ * 无赛季 → null。
+ */
+fun currentSeasonOf(seasons: List<SeasonEntity>, nowSec: Long): SeasonEntity? {
+    if (seasons.isEmpty()) return null
+    val playing = seasons.filter { season ->
+        val start = season.playStart
+        val end = season.playEnd
+        start != null && end != null && nowSec in start..end
+    }
+    if (playing.isNotEmpty()) return playing.maxByOrNull { it.playStart ?: 0L }
+    return seasons.maxByOrNull { seasonTimeKey(it) }
+}
+
+/** 距下一星（§3.2）：进度 = (当前分 − 当前星下界分) / 100；目标 = 下界 +100 分换算出的段位星。 */
+fun nextStarOf(rank: Rank, score: Long): RankNextStar {
+    val capped = rank.tier == LEGEND_TIER &&
+        (rank.star >= RankTables.TIER_MAX_STAR[LEGEND_TIER] || score >= LEGEND_CAP_SCORE)
+    if (capped) {
+        return RankNextStar(atCap = true, tier = rank.tier, target = null, remainingScore = null, fraction = 1f)
+    }
+    val lower = scoreOfRankLowerBound(rank.tier, rank.star)
+    val targetScore = lower + 100L
+    return RankNextStar(
+        atCap = false,
+        tier = rank.tier,
+        target = locate(targetScore),
+        remainingScore = (targetScore - score).coerceAtLeast(0L),
+        fraction = ((score - lower).coerceAtLeast(0L) / 100f).coerceIn(0f, 1f),
+    )
+}
+
+/**
+ * 段位页状态组装（§3/§4）。
+ *
+ * @param ignoreFinished 「我的」页 R-06 开关：开启时 FINISHED 局不进最长连胜口径（与首页同一处理）。
+ */
+fun buildRankUiState(
+    tierScores: List<TierScoreEntity>,
+    seasons: List<SeasonEntity>,
+    matches: List<MatchEntity>,
+    seasonLeftSeconds: Long?,
+    ignoreFinished: Boolean,
+    nowSec: Long = System.currentTimeMillis() / 1000L,
+): RankUiState {
+    if (tierScores.isEmpty() && matches.isEmpty()) {
+        return RankUiState(ready = true, hasRecord = false)
+    }
+
+    val seasonByKey = seasons.associateBy { it.seasonKey }
+    val current = currentSeasonOf(seasons, nowSec)
+    val currentRow = current?.let { c -> tierScores.firstOrNull { it.seasonKey == c.seasonKey } }
+    val heroScore = currentRow?.endScore
+    val heroRank = heroScore?.let { locate(it) }
+
+    val streakMatches = (if (ignoreFinished) matches.filter { it.result != MatchResults.FINISHED } else matches)
+        .map { MatchInput(it.playAt, it.result) }
+
+    return RankUiState(
+        ready = true,
+        hasRecord = true,
+        hero = RankHero(
+            rank = heroRank,
+            score = heroScore,
+            seasonName = current?.name ?: currentRow?.seasonKey,
+            versionLabel = current?.versionLabel,
+            seasonLeftSeconds = seasonLeftSeconds,
+        ),
+        nextStar = if (heroRank != null && heroScore != null) nextStarOf(heroRank, heroScore) else null,
+        bestRank = tierScores.maxOfOrNull { it.endScore }?.let { locate(it) },
+        longestWinStreak = if (streakMatches.isEmpty()) null else longestWinStreak(streakMatches),
+        seasonDelta = currentRow?.delta,
+        history = tierScores
+            .sortedByDescending { row -> seasonTimeKey(seasonByKey[row.seasonKey]) ?: row.computedAtMs / 1000L }
+            .map { row ->
+                val season = seasonByKey[row.seasonKey]
+                RankHistoryEntry(
+                    seasonKey = row.seasonKey,
+                    seasonName = season?.name ?: row.seasonKey,
+                    versionLabel = season?.versionLabel,
+                    rank = locate(row.endScore),
+                    endScore = row.endScore,
+                )
+            },
+    )
+}

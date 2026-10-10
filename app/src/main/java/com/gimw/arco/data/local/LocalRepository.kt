@@ -11,6 +11,7 @@ import com.gimw.arco.data.local.entity.SyncStateEntity
 import com.gimw.arco.data.local.entity.TierScoreEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 class LocalRepository(context: Context) {
@@ -87,6 +88,15 @@ class LocalRepository(context: Context) {
 
     fun observeTierScores(gameUid: String): Flow<List<TierScoreEntity>> =
         database.tierScoreDao().observeForGame(gameUid)
+
+    // 段位页只读本地 Flow：该账号全部关卡的局（最长连胜）。
+    fun observeMatchesForGame(gameUid: String): Flow<List<MatchEntity>> =
+        database.matchDao().observeForGame(gameUid)
+
+    // 段位页英雄区「距赛季结束」：最新一行 level_stats 的 seasonLeftSeconds（缺失 → null）。
+    fun observeLatestLevelStat(gameUid: String, levelId: String): Flow<LevelStatEntity?> =
+        database.levelStatDao().observeLatest(gameUid, levelId)
+            .map { rows -> rows.firstOrNull() }
 
     suspend fun getTierScore(gameUid: String, seasonKey: String): TierScoreEntity? =
         withContext(Dispatchers.IO) {

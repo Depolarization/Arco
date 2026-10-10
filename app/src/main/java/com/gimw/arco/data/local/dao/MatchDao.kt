@@ -23,6 +23,10 @@ interface MatchDao {
     @Query("SELECT * FROM matches WHERE gameUid = :gameUid ORDER BY playAt ASC")
     suspend fun listForGame(gameUid: String): List<MatchEntity>
 
+    // 段位页「最长连胜」：上一条查询的 Flow 版（本地只读，进 tab 不联网）
+    @Query("SELECT * FROM matches WHERE gameUid = :gameUid ORDER BY playAt ASC")
+    fun observeForGame(gameUid: String): Flow<List<MatchEntity>>
+
     // 首页窗口条：闭区间 [fromSec, toSec]（TimeWindow 已按 Asia/Shanghai 折算到当日 00:00:00 ~ 23:59:59）
     @Query("SELECT * FROM matches WHERE gameUid=:gameUid AND levelId=:levelId AND playAt BETWEEN :fromSec AND :toSec ORDER BY playAt DESC")
     fun observeWindow(gameUid: String, levelId: String, fromSec: Long, toSec: Long): Flow<List<MatchEntity>>
