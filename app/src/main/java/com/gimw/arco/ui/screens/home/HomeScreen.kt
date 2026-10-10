@@ -172,10 +172,6 @@ private fun HomeContent(vm: HomeViewModel) {
             if (failed != null) {
                 item(key = "sync_failed") { SyncFailedCard(kind = failed.kind, onRetry = { syncActions.syncNow() }) }
             }
-            // 态 2：刷新中且已有数据 → 顶部 2dp 细条，卡片保持旧值（不清空、不转圈）
-            if (running && summary != null && summary.matchCount > 0) {
-                item(key = "sync_progress") { ThinSyncProgress() }
-            }
 
             when {
                 // 态 1：首次加载（首帧未到，或全库 0 条且正在同步）→ 全屏进度 +「正在同步…」
@@ -383,16 +379,6 @@ private fun SheetRow(label: String, subtitle: String? = null, selected: Boolean,
 }
 
 // ── 同步条件条（§8.3 状态表 2）────────────────────────────────────
-@Composable
-private fun ThinSyncProgress() {
-    LinearProgressIndicator(
-        modifier = Modifier.fillMaxWidth().height(2.dp),
-        color = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-    )
-}
-
-// ── 分区 A · 总览 ────────────────────────────────────────────────
 @Composable
 private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Unit) {
     Card(shape = RoundedCornerShape(12.dp)) {
