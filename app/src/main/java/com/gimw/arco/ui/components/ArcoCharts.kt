@@ -1,7 +1,7 @@
 // Canvas 自绘图表（规格 §8.0.4 / T9 §4–§5）：BarChart 场次趋势 / LineChart 胜率·KDA / ActivityHoursChart 活跃时段
 // / ResultFlow 对局走势色块流。🔴 全部自绘，不引第三方图表库；不做 tooltip / 缩放（v1）。
 // 🔴 哑组件：数据全靠参数（已是格式化值/计数），组件内无中文、无硬编码文案；空数据默认不画坐标轴；时间标签全由调用方传入。
-// 🔴 BarChart / LineChart 共享统一坐标骨架（ChartFrame）：左 40dp Y 轴、底 18dp X 轴、横向网格线、轴线 outlineVariant。
+// 🔴 BarChart / LineChart 共享统一坐标骨架（ChartFrame）：动态左距（Y 标签实测宽 + 6dp）、右 6dp 留白、底 18dp X 轴、横向网格线、轴线 outlineVariant。
 // 🔴 数值轴标签统一 tnum 等宽；配色仅 semantic.win/lose、primary、onSurfaceVariant、outlineVariant。
 package com.gimw.arco.ui.components
 
@@ -106,15 +106,15 @@ private fun DrawScope.drawFrame(
 ) {
     val grid = scheme.outlineVariant.copy(alpha = 0.5f)
     val axisW = with(density) { 1.dp.toPx() }
-    val barW = if (barSlots) size.width / xCount.coerceAtLeast(1) else 0f
+    val barW = if (barSlots) frame.plotW / xCount.coerceAtLeast(1) else 0f
 
-    ticks.forEach { t ->
+    ticks.forEachIndexed { idx, t ->
         val y = frame.yOf(t).coerceIn(frame.plotT, frame.plotB)
-        drawLine(grid, Offset(frame.plotL, y), Offset(frame.plotR, y), axisW)
+        if (idx > 0) drawLine(grid, Offset(frame.plotL, y), Offset(frame.plotR, y), axisW)
         val m = measurer.measure(yLabel(t), labelStyle)
         drawText(m, scheme.onSurfaceVariant, Offset(frame.plotL - m.size.width - with(density) { 6.dp.toPx() }, y - m.size.height / 2f))
     }
-    drawLine(scheme.outlineVariant, Offset(0f, frame.plotB), Offset(size.width, frame.plotB), axisW)
+    drawLine(scheme.outlineVariant, Offset(frame.plotL, frame.plotB), Offset(frame.plotR, frame.plotB), axisW)
 
     if (xLabels.isNotEmpty()) {
         val maxLabels = (frame.plotW / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
@@ -128,7 +128,6 @@ private fun DrawScope.drawFrame(
     }
 }
 
-private const val Y_AXIS_WIDTH_DP = 40f
 private val labelReserve = 18.dp
 
 // ── 1. 场次趋势（柱）────────────────────────────────────────────
@@ -152,9 +151,13 @@ fun BarChart(
         val yAxis = YAxis(0.0, ticks.last(), ticks)
 
         Canvas(Modifier.height(160.dp).fillMaxWidth()) {
+            val labelGap = with(density) { 6.dp.toPx() }
+            val yLabelWidth = yAxis.ticks.maxOf { t -> measurer.measure(fmtTick(t), labelStyle).size.width }
+            val plotLpx = yLabelWidth + labelGap
+            val plotRpx = size.width - with(density) { 6.dp.toPx() }
             val frame = ChartFrame(
-                plotL = with(density) { Y_AXIS_WIDTH_DP.dp.toPx() },
-                plotR = size.width,
+                plotL = plotLpx,
+                plotR = plotRpx,
                 plotT = with(density) { 2.dp.toPx() },
                 plotB = size.height - with(density) { labelReserve.toPx() },
                 lo = yAxis.lo,
@@ -217,9 +220,13 @@ fun LineChart(
         val axis = yAxisOf(present, fixedMin, fixedMax, yTicks)
 
         Canvas(Modifier.height(160.dp).fillMaxWidth()) {
+            val labelGap = with(density) { 6.dp.toPx() }
+            val yLabelWidth = axis.ticks.maxOf { t -> measurer.measure(yLabel(t), labelStyle).size.width }
+            val plotLpx = yLabelWidth + labelGap
+            val plotRpx = size.width - with(density) { 6.dp.toPx() }
             val frame = ChartFrame(
-                plotL = with(density) { Y_AXIS_WIDTH_DP.dp.toPx() },
-                plotR = size.width,
+                plotL = plotLpx,
+                plotR = plotRpx,
                 plotT = with(density) { 2.dp.toPx() },
                 plotB = size.height - with(density) { labelReserve.toPx() },
                 lo = axis.lo,
@@ -308,7 +315,9 @@ fun LineChart(
 
 // ── 3. 活跃时段（24 桶柱图）────────────────────────────────────
 // 高 96dp；桶宽自适应；当前小时桶 primary，其余 onSurfaceVariant 50% alpha。
-// 轴线全宽；锚点小时 0/4/8/12/16/20/24（x=slot·h，24 恰在右缘闭合，D7）；hourLabels 7 个、边缘防裁。
+// 底轴全宽；锚点小时 0/4/8/12/16/20（无 24，避免右缘竖线与标签重叠）；hourLabels 6 个、锚点居中 + 边界 coerce。
+private val HOUR_ANCHORS = intArrayOf(0, 4, 8, 12, 16, 20)
+
 @Composable
 fun ActivityHoursChart(
     counts: IntArray,
@@ -317,6 +326,9 @@ fun ActivityHoursChart(
     modifier: Modifier = Modifier,
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
+    require(hourLabels.size == HOUR_ANCHORS.size) {
+        "hourLabels.size(${hourLabels.size}) must == HOUR_ANCHORS.size(${HOUR_ANCHORS.size})"
+    }
     val isEmpty = counts.isEmpty() || counts.all { it <= 0 }
     Box(modifier = modifier.fillMaxWidth().height(96.dp)) {
         if (isEmpty) {
@@ -347,15 +359,12 @@ fun ActivityHoursChart(
 
             val axisW = with(density) { 1.dp.toPx() }
             drawLine(scheme.outlineVariant, Offset(0f, plotB), Offset(size.width, plotB), axisW)
-            intArrayOf(0, 4, 8, 12, 16, 20, 24).forEachIndexed { idx, h ->
-                if (h > counts.size) return@forEachIndexed
+            HOUR_ANCHORS.forEachIndexed { idx, h ->
                 val x = slot * h
                 if (h != 0) drawLine(scheme.outlineVariant.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, plotB), axisW)
-                if (idx < hourLabels.size) {
-                    val m = measurer.measure(hourLabels[idx], labelStyle)
-                    val left = x.coerceIn(0f, (size.width - m.size.width).coerceAtLeast(0f))
-                    drawText(m, scheme.onSurfaceVariant, Offset(left, plotB + with(density) { 2.dp.toPx() }))
-                }
+                val m = measurer.measure(hourLabels[idx], labelStyle)
+                val left = (x - m.size.width / 2f).coerceIn(0f, size.width - m.size.width)
+                drawText(m, scheme.onSurfaceVariant, Offset(left, plotB + with(density) { 2.dp.toPx() }))
             }
         }
     }

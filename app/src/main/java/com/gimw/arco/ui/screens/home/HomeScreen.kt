@@ -575,33 +575,35 @@ private fun metricLabelRes(metric: TrendMetric): Int = when (metric) {
 // ── 分区 C · 节奏（T9 §5：拆两张卡）────────────────────────────
 @Composable
 private fun RhythmSection(summary: MatchStatsSummary, currentHour: Int, timelineResults: List<String?>) {
-    val hourAnchors = intArrayOf(0, 4, 8, 12, 16, 20, 24)
-    SectionCard(R.string.home_active_hours) {
-        ActivityHoursChart(
-            counts = summary.hourCounts.toIntArray(),
-            currentHour = currentHour,
-            hourLabels = hourAnchors.map { stringResource(R.string.home_hour_label, it) },
-            emptyContent = ChartEmpty(),
-        )
-    }
-    SectionCard(R.string.home_result_flow) {
-        ResultFlow(
-            results = timelineResults,
-            contentDescription = stringResource(R.string.home_timeline_desc, summary.matchCount),
-        )
-        Spacer(Modifier.height(ArcoSpacing.md))
-        Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-            FlowLegend(R.string.result_win, "WIN")
-            FlowLegend(R.string.result_lose, "LOSE")
-            FlowLegend(R.string.result_finished, "FINISHED")
-            FlowLegend(R.string.result_unfinished, "UNFINISHED")
+    val hourAnchors = intArrayOf(0, 4, 8, 12, 16, 20)
+    Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+        SectionCard(R.string.home_active_hours) {
+            ActivityHoursChart(
+                counts = summary.hourCounts.toIntArray(),
+                currentHour = currentHour,
+                hourLabels = hourAnchors.map { stringResource(R.string.home_hour_label, it) },
+                emptyContent = ChartEmpty(),
+            )
         }
-        Spacer(Modifier.height(ArcoSpacing.sm))
-        Text(
-            stringResource(R.string.home_timeline_desc, summary.matchCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SectionCard(R.string.home_result_flow) {
+            ResultFlow(
+                results = timelineResults,
+                contentDescription = stringResource(R.string.home_timeline_desc, summary.matchCount),
+            )
+            Spacer(Modifier.height(ArcoSpacing.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+                FlowLegend(R.string.result_win, "WIN")
+                FlowLegend(R.string.result_lose, "LOSE")
+                FlowLegend(R.string.result_finished, "FINISHED")
+                FlowLegend(R.string.result_unfinished, "UNFINISHED")
+            }
+            Spacer(Modifier.height(ArcoSpacing.sm))
+            Text(
+                stringResource(R.string.home_timeline_desc, summary.matchCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
