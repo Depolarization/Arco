@@ -1,5 +1,5 @@
 // 导航骨架（规格 §8.1，照抄 GIGI）：Scaffold + CenterAlignedTopAppBar（居中标题）+ NavigationBar，
-// 宽屏 ≥840dp 换 NavigationRail。本期 2 个 destination，加页只改 destinations 这一处（拓展位）。
+// 宽屏 ≥840dp 换 NavigationRail。一级页由下面的 destinations 表驱动，加页只改那一张表（拓展位）。
 //
 // 🔴 V39-C 教训（GIGI 实证，原样保留）：`NavHost(startDestination=…)` 必须在**一张图的生命周期内恒定**，
 // 只有换账号（key 变）才允许换新起点。navigation-compose 2.9.8 的 NavHostKt 里图是
@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -62,10 +63,12 @@ import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
 import com.gimw.arco.ui.screens.my.MyScreen
 import com.gimw.arco.ui.about.AboutScreen
+import com.gimw.arco.ui.screens.rank.RankScreen
 import com.gimw.arco.ui.screens.season.SeasonScreen
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_RECORDS = "records"
+private const val ROUTE_RANK = "rank"
 private const val ROUTE_MY = "my"
 
 /** 二级页路由（§8.5.1）：🔴 不进 destinations，也因此永远不可能成为 startDestination。 */
@@ -82,6 +85,7 @@ private data class ArcoDestination(
 private val destinations = listOf(
     ArcoDestination(ROUTE_HOME, Icons.Outlined.QueryStats, R.string.nav_home),
     ArcoDestination(ROUTE_RECORDS, Icons.Outlined.ReceiptLong, R.string.nav_records),
+    ArcoDestination(ROUTE_RANK, Icons.Outlined.WorkspacePremium, R.string.nav_rank),
     ArcoDestination(ROUTE_MY, Icons.Outlined.Person, R.string.nav_my),
 )
 
@@ -224,6 +228,7 @@ fun ArcoNavHost() {
                     ) {
                         composable(ROUTE_HOME) { HomeScreen() }
                         composable(ROUTE_RECORDS) { RecordsScreen() }
+                        composable(ROUTE_RANK) { RankScreen() }
                         composable(ROUTE_MY) {
                             MyScreen(
                                 onAbout = { navController.navigate(ROUTE_ABOUT) },
