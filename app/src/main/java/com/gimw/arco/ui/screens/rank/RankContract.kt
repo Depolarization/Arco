@@ -6,6 +6,7 @@ package com.gimw.arco.ui.screens.rank
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.local.entity.TierScoreEntity
+import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.rank.MatchInput
 import com.gimw.arco.domain.rank.Rank
 import com.gimw.arco.domain.rank.RankTables
@@ -99,6 +100,8 @@ fun nextStarOf(rank: Rank, score: Long): RankNextStar {
 /**
  * 段位页状态组装（§3/§4）。
  *
+ * @param window 「最长连胜」小卡的口径窗口：与首页总览同一 [window]（同一生效窗口），
+ *   使两处数字由构造一致（设计 §3.3 卡 2「与我的页同口径」）。段位/历届等其它区块不受窗口影响。
  * @param ignoreFinished 「忽略完成对局」开关：开启时 FINISHED 局不进最长连胜口径（与首页同一处理）。
  */
 fun buildRankUiState(
@@ -106,6 +109,7 @@ fun buildRankUiState(
     seasons: List<SeasonEntity>,
     matches: List<MatchEntity>,
     seasonLeftSeconds: Long?,
+    window: TimeWindow,
     ignoreFinished: Boolean,
     nowSec: Long = System.currentTimeMillis() / 1000L,
 ): RankUiState {
@@ -119,8 +123,15 @@ fun buildRankUiState(
     val heroScore = currentRow?.endScore
     val heroRank = heroScore?.let { locate(it) }
 
-    val streakMatches = (if (ignoreFinished) matches.filter { it.result != MatchResults.FINISHED } else matches)
+    // 与首页总览同口径（§3.3 卡 2）：先取窗口内的局，再按「忽略完成对局」开关滤掉 FINISHED，
+    // 最后取最长连胜；窗口内无胜负局 → null（UI 落「—」，与首页一致）。
+    val streakMatches = matches
+        .filter { window.contains(it.playAt) }
+        .filter { !ignoreFinished || it.result != MatchResults.FINISHED }
         .map { MatchInput(it.playAt, it.result) }
+    val decidedInWindow = streakMatches.count {
+        it.result == MatchResults.WIN || it.result == MatchResults.LOSE
+    }
 
     return RankUiState(
         ready = true,
@@ -134,7 +145,7 @@ fun buildRankUiState(
         ),
         nextStar = if (heroRank != null && heroScore != null) nextStarOf(heroRank, heroScore) else null,
         bestRank = tierScores.maxOfOrNull { it.endScore }?.let { locate(it) },
-        longestWinStreak = if (streakMatches.isEmpty()) null else longestWinStreak(streakMatches),
+        longestWinStreak = if (decidedInWindow == 0) null else longestWinStreak(streakMatches),
         seasonDelta = currentRow?.delta,
         history = tierScores
             .sortedByDescending { row -> seasonTimeKey(seasonByKey[row.seasonKey]) ?: row.computedAtMs / 1000L }

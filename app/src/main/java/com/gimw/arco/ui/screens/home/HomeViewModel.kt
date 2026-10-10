@@ -15,7 +15,7 @@ import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.settings.DEFAULT_BOUNDARY_HOUR
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.window.DEFAULT_WINDOW_SELECTION
-import com.gimw.arco.data.window.SeasonShape
+import com.gimw.arco.data.window.toSeasonShape
 import com.gimw.arco.data.window.WindowPreferences
 import com.gimw.arco.data.window.WindowSelection
 import com.gimw.arco.data.window.effectiveSelection
@@ -74,7 +74,7 @@ class HomeViewModel(
         settings.dayBoundaryHour,
         settings.ignoreFinished,
     ) { explicit, seasons, earliest, boundary, ignoreFinished ->
-        val shapes = seasons.map { it.toShape() }
+        val shapes = seasons.map { it.toSeasonShape() }
         val today = today(boundary)
         val selection = effectiveSelection(explicit, shapes, today, boundary)
         // 只把「这次选择真正指向的那个赛季」交给纯函数，其它赛季一概不参与窗口计算
@@ -171,6 +171,3 @@ class HomeViewModel(
     }
 }
 
-/** 实体 → 纯函数入参（赛季窗口只关心这四个端点 + key，Room 类型到此为止）。 */
-private fun SeasonEntity.toShape(): SeasonShape =
-    SeasonShape(seasonKey, wholeStart, wholeEnd, playStart, playEnd)
