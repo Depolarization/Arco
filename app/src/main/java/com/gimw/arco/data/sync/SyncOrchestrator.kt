@@ -26,6 +26,7 @@ import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
 import com.gimw.arco.data.local.entity.SyncStateEntity
 import com.gimw.arco.data.local.entity.TierScoreEntity
+import com.gimw.arco.data.season.ManualSeasonSeed
 import com.gimw.arco.data.season.OkHttpAnnouncementHttp
 import com.gimw.arco.data.season.SeasonCapture
 import com.gimw.arco.data.season.SeasonCaptureResult
@@ -242,6 +243,16 @@ class SyncOrchestrator private constructor(
         nowSec: Long,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
     ): SyncOutcome {
+        // 幻演赛季人工补录（§5.3.1/§6.3）：runOnce 开头、S6 之前。廉价主键查询，幂等；
+        // S6 抓当前赛季、seed 补前赛季，随后 recompute 两赛季都在。best-effort：异常只 Log.w。
+        try {
+            ManualSeasonSeed.ensureHuanYan(local)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Manual season seed failed", e)
+        }
+
         val token = auth.ensureFreshToken()
         if (token == null) {
             val accountKey = auth.activeAccountKey()
