@@ -53,6 +53,8 @@
 | B31 | 协程/普通 lambda 里调 `stringResource(...)` 编译失败 | `stringResource` 是 @Composable 函数，只能在组合上下文用；Arco 无 GIGI 的 LocaleStrings 设施 | 2026-10-10 T10c Snackbar 回调 | 非组合回调要文案：组合期先 `val ctx = LocalContext.current`，回调里 `ctx.getString(R.string.x, args…)`；派单写「toast 文案」时要注明取字符串的通道 |
 | B32 | 截图连续得到 10KB 纯白 PNG，一度误判为 App 白屏故障 | 设备已休眠锁屏（`mWakefulness=Asleep`，Activity `hasBeenVisible=false`）；另：PowerShell 的 `>`/`Out-File` 按文本编码写管道，会损坏 PNG 二进制 | 2026-10-10 T10 真机验收 | 截图流程固定：① 开工先 `su -c 'svc power stayon true'` + `settings put system screen_off_timeout 600000`；② 截前查 `dumpsys power | grep mWakefulness`；③ `screencap -p /sdcard/s.png` 落设备再 `adb pull`，禁止 PowerShell 重定向接二进制 |
 | B33 | 派单要求往「HomeUiState」加字段，实际该类定义在 HomeContract.kt（不在允许改动清单） | 数据类归属与派单假设不符；子代理若按字面改就越权 | 2026-10-10 T10b | 派单涉及「给某 state 加字段」时，先 grep 出类型定义文件并列入白名单；白名单与需求冲突时子代理不得静默改文件，改用等价结构（独立 StateFlow）并上报主代理 |
+| B34 | 🔴 **给 `debug` 加 `isMinifyEnabled = true` 后，"真机冒烟通过"，但实际根本没混淆**（`mapping.txt` 全是 `X -> X`，dex 里 `SyncOrchestrator` 原类名 41 处）⇒ **一次无效验收** | **AGP 8.4.0 起**：buildType 同时 `debuggable = true` **且** `isMinifyEnabled = true` 时，AGP **静默禁用**压缩/优化/混淆（只给一条警告）。**即使显式挂 `proguardFiles` 也一样** | 2026-10-11 T12 实测（`minifyDebugWithR8` 任务确实执行、`-printconfiguration` 转储里也没有 `-dontobfuscate`，但产物就是没改名） | 🔴 **混淆是否生效，唯一可信判据是"查产物"**：① `mapping.txt` 里目标类是否真的改成了短名；② dex 里原类名字串是否真的消失。**"配置写了 / 任务执行了 / 构建成功" 三个都不是判据。** 要在 debuggable 变体上验混淆，必须**同时** `isDebuggable = false`（仅冒烟用） |
+| B35 | 🔴 以为开了 R8 就"防外传"了，实际 **`ARCO_CLOUD_SALT`（64 字符）在 release dex 里明文可搜到**，连同云环境 ID / 网关域名 / 表名 | **R8 只改名，不改字符串常量**（`-adaptclassstrings` 只处理类名相关串，普通字符串原样保留） | 2026-10-11 T12 实测（Python 扫 dex 字节命中） | 🔴 **混淆 ≠ 保密**。凡是"写死在客户端且需要保密"的值（盐、密钥、API token），混淆**一律保护不了**；必须在设计阶段就判断该值能否放客户端，不能放就得挪到服务端（规格 §12.6.4.4 方案 B/C） |
 
 ## C. 待观察（还没踩，但风险明确）
 

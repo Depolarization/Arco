@@ -84,7 +84,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | 期 | 内容 | 状态 | 证据 / 备注 |
 |---|---|---|---|
 | — | **git 基线** | ✅ 已建立 | 基线 `1d0f480`；**当前 HEAD 见 `git log`**（M0 收尾时更新）；开工前发现工作区规格被旧草稿覆盖，已 `git stash` 备份（stash@{0}）并恢复定稿 v1.7；**每个任务区块一个/多个 commit** |
-| — | 产品设计规格（权威文档） | ✅ **v1.7 定稿** | `ARCO-产品设计规格.md`（2098 行） |
+| — | 产品设计规格（权威文档） | ✅ **v1.8**（2026-10-11 加「R8 混淆 + 盐明文残余风险」） | `ARCO-产品设计规格.md` |
 | — | 数据能力取证（接口 / KV / 头像） | ✅ 完成 | `.document/evidence/kv_capture/`（90 个文件 + README 索引） |
 | — | 决策点 | ✅ **18/18 闭合**（9 已裁决 + 9 默认生效） | 规格 §10 |
 | **M0** | 工程骨架 + 主题 + 导航（2 项）+ 登录墙 UI + 多账号 UI + **生成 keystore** | ✅ **已完成（2026-10-07）** | T1a 骨架/T1c 导航账号UI/T1d 登录墙 + T1-smoke 13 项全过；debug+release 清构建成功；release 经 root 装机；详见各探针 |
@@ -100,7 +100,15 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | **T10** | 追加体验优化 **R-01～R-12**（图表粘连/锚点/坐标框架、天分界撑宽、忽略完成对局、二维码保存与登录后删除、逐局卡片/详情/玩家行精简） | ✅ **完成（2026-10-10 真机亮/暗验收）**；🔴 两项待用户 | commits `83a794d`（T10a）·`b008152`（T10c）·`39e4f0a`（T10b）·`c9dc43a`（T10d）。**20 XML/172 单测全绿、lint 0 error、debug APK 25.7MB**。遗留：① R-08 扫码 E2E（删除链路代码+单测已证）；② 连段口径并列裁决（忽略 ON：连败 8/当前连败 2；OFF：连败 7/当前无；场次 119↔162）。T9 设计 D5/§6.2 已显式作废、D7 标注取代 |
 | **T11** | **段位系统**（官方已删猛弓段位，用本地逐局 + 官方映射表自还原同构段位） | ✅ **完成（2026-10-11 真机复验）**；🔴 仅余 B 切号待用户 | **T11a** 两段式同步+切号同步 `393fc4d`；**T11b** domain/rank（常量/locate/inherit 33 条/simulate/streak）+25 单测 `f2cfd39`；**T11c** tier_scores+DB v4 迁移+`level/full/info`+recompute+幻演补录 `7ce2718`；**T11d** 段位页+第 4 tab+14 徽章+主页加载态改造+关于说明 `ba9c907`→`60e1de0` + 闸门修复 `efde385`；**T11e** 段位页「最长连胜」统一为首页总览同口径（共享窗口解析 `WindowResolve`）+4 单测 `a7c9f50`。闸门 **211 用例全绿、lint 0 error、APK 26.2MB**；T11d 真机亮/暗段位页数值与 `locate`/继承表复算自洽、下拉圆圈、主页无横向条、关于页三要素。设计 `T11-段位系统-UI设计.md`（已批准 `143a6e7`）。**T11e 真机复验（2026-10-11）**：① CHANGED 真机路径 ✅（冷启动 `probe→CHANGED→全量同步`，177→179 局新增用户 23:55/00:02 两局）；③ 段位页「最长连胜」= 首页总览 = **6 场** ✅（修复前段位页 7 / 首页 6）；④ 0 场空态以纯函数单测证明（无空态账号）。🔴 仅余 ② B 切号（需第二账号） |
 
+| **T12** | **R8 混淆 + 正式版打包**（用户裁决：小圈子 200–300 人 + 云端隐私数据，须提高逆向门槛） | ✅ **完成（2026-10-11）** | ① `release` 开 `isMinifyEnabled`+`isShrinkResources`，重写 `app/proguard-rules.pro`（serialization / Room / WorkManager / 枚举 / Kotlin 元数据）；② **实测 APK 17.7 MB → 4.28 MB**，`SyncOrchestrator -> h3.n`，业务类全改名，`KeepAliveWorker`/`ArcoApp`/`MainActivity`/`ArcoDatabase_Impl` 按原名保留；③ 14 个 `@Serializable` 的 `$$serializer` 全在；④ **混淆真机冒烟**：token 续期成功（序列化+网络+派生）+ `probe→CHANGED→全量同步`，matches 193→196 落库，WorkManager 按原 FQN 解析到 Worker，**零崩溃**；⑤ mapping 归档 `.agent_work/mapping/`（永不入库）；⑥ 规格升 v1.8 并**作废**「不设防逆向」「v1 不开混淆」两条旧决策。交付 `C:\Users\oscur\Desktop\Arco-v0.1.0-release.apk`（MD5 `429fc37b782a5e3e7e2d6c2d3ad85c14`） |
+
 **v1 范围 = M0–M6 全部**（规格 §11.1）。**「完成」的定义 = 规格 §11.2 全表通过 + 真机（Redmi K30 5G）证据齐备 + 与设计稿无可见差异。**
+
+> 🔴 **T12 的两个必须记住的结论**：
+> 1. **AGP 8.4+ 不混淆 debuggable 变体** —— 给 `debug` 加 `isMinifyEnabled = true` 是**无效**的（AGP 静默禁用，只给警告）。
+>    本次因此发生过一次**无效验收**（在未混淆的 debug 包上"冒烟通过"）。判据只能是**查产物**（mapping 是否真改名 / dex 里原类名是否消失），不是看任务执行。
+> 2. **R8 不改字符串常量** ⇒ `ARCO_CLOUD_SALT`（64 字符）在 release dex 里**明文可搜到**。
+>    ⇒ 用户要的「防外传导致数据库被攻击」**单靠混淆达不到**；根治方案见规格 §12.6.4.4（A 接受 / B 服务端保管盐 / **C 换 CloudBase RLS 鉴权**）。
 
 ---
 

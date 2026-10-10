@@ -1,10 +1,21 @@
 # Arco · 产品设计规格（权威文档）
 
-> 版本：**v1.7（待评审）** ｜ 2026-10-07
+> 版本：**v1.8** ｜ 2026-10-11
 > 定位：**《原神》千星奇域 · 关卡「元素战争：猛弓」的端外战绩与数据分析平台**（Android）
 > 🔴 **本文档将直接交给另一个 agent 施工**。执行者请先读 **§0（权威层级）** → **§12（施工准备）** → **§10.0（决策状态分类）**，再动手。
 
 ### 版本变更
+
+**v1.8（2026-10-11）—— 开启 R8 混淆 + 作废「不设防逆向」的旧决策 + 登记盐明文残余风险**
+
+| # | 变更 | 为什么必须改 |
+|---|---|---|
+| 1 | 🔴 **作废 §3.1 的「不设防逆向」**：原文写「不做代码混淆以外的反调试 …… 收益低而维护成本高」。**用户 2026-10-11 明确裁决：小圈子 200–300 人 + 云端含隐私数据，必须混淆后发版**。现改为「混淆已开启，但不做混淆以外的加固」 | 旧结论**直接指导执行者关掉混淆**，与用户最新指令冲突 |
+| 2 | 🔴 **作废 §12.6.4 的「Arco v1 不开混淆」**（含 `isMinifyEnabled = false` 的 gradle 原文）。现给出**已实机验证**的开启配置 + 实测体积（17.7 MB → 4.28 MB） | 同上；且原 gradle 片段可被直接粘贴，会造成"照文档做 ⇒ 不混淆" |
+| 3 | ★ **新增 §12.6.4.1 keep 规则要点表**：逐条说明「哪个框架、为什么要 keep、用哪条规则」 | 混淆的失败**只在运行期**暴露（序列化/Room/Worker），没有对照表会漏 keep |
+| 4 | ★ **新增 §12.6.4.2 发版纪律三条**：归档 `mapping.txt`（永不入库）+ 真机全链路冒烟 + 正负向签名自检 | 原文档无"混淆后怎么验收" |
+| 5 | 🔴 **新增 §12.6.4.3「AGP 8.4+ 不混淆 debuggable 变体」坑**（**本工程实测踩中**：给 debug 加 `isMinifyEnabled = true` 后 `mapping.txt` 全是 `X -> X`，dex 里原类名一个不少）⇒ 明确「唯一可信判据是查产物，不是看任务执行/看配置」 | 否则下一位执行者会**用未混淆的包冒烟，误判为通过**（本次即发生了无效验收） |
+| 6 | 🔴 **新增 §12.6.4.4「残余风险与可选加固」**：实测 **`ARCO_CLOUD_SALT` 明文存在于 release dex**（连同环境 ID / 网关域名 / 表名）。⇒ 明确「**防外传**这个目标单靠混淆达不到」，给出 A 接受 / B 服务端保管盐 / C 换 RLS 鉴权（根治）三档 | 这是本次任务的**核心结论**：用户要的是"防数据库被攻击"，而混淆**解决不了**它；不写清会给出虚假的安全感 |
 
 **v1.7（2026-10-07）—— 「可交付施工」通审：补 §12 施工准备（含打包签名）+ 修 13 处会挡住执行的缺陷 + D-10 裁决**
 
@@ -493,7 +504,11 @@ val fullUrl  = "$AVATAR_CDN/${avatar.f4}"   // 例：.../d7d4e8...764_i_12
 **明确不需要做的**（避免过度设计）：
 - ❌ 不做多用户权限隔离、不做文件级 ACL、不做应用锁 / 生物识别门禁 —— 用户已明确「小圈子、彼此认识、没必要强隔离」。
 - ❌ 不做端到端加密 / 云端密文存储 —— 云端存的就是玩家游玩数据，**拿不到凭据就冒充不了用户**（§3.1.1）。
-- ❌ 不做代码混淆以外的反调试 —— 应用不开源，但**不设防逆向**，收益低而维护成本高。
+- ❌ **不做混淆以外的反调试**（不加固、不做 root 检测、不做完整性校验）。
+- ✅ **代码混淆（R8）已开启** —— 2026-10-11 用户裁决：小圈子 200–300 人 + 云端含隐私数据，须提高逆向门槛。
+  ⚠️ **但必须认清边界**：R8 **不改字符串常量** ⇒ `ARCO_CLOUD_SALT` / 云环境 ID / 网关域名 / 表名
+  在 DEX 里**仍是明文**，混淆**不能**阻止「提取盐 + 复现派生算法 ⇒ 冒充任意用户」（见 §3.1.1、§4.2、§12.6.4 的残余风险登记）。
+  ⇒ 混淆是**提高成本**，不是**消除风险**；真正的解法在 §12.6.4「残余风险与可选加固」。
 
 ### 3.2 分层
 
@@ -1741,16 +1756,74 @@ android {
     }
     buildTypes {
         release {
-            // v1 先不开混淆/裁剪：本工程无第三方 SDK 面、体积不敏感，
-            // 开着会让首次排障（堆栈反解、反射、Compose 元数据）成本陡增。
-            isMinifyEnabled = false
+            // 2026-10-11 起开启 R8 混淆 + 资源裁剪（用户裁决：小圈子 200-300 人 + 云端隐私数据）。
+            // 🔴 配套 keep 规则见 app/proguard-rules.pro；每次发版必须归档 mapping.txt 并做 release 真机冒烟。
+            // ⚠️ R8 不改字符串常量：BuildConfig.ARCO_CLOUD_SALT 仍是明文，混淆 ≠「盐不可提取」。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.getByName("release")
         }
     }
 }
 ```
-🔴 **与 GIGI 的唯一差异**：GIGI 开 `isMinifyEnabled = true`（它的体量与 SDK 面需要）；**Arco v1 不开**。
-若日后要开，**必须先补一套混淆规则并做 release 真机冒烟**（尤其 Retrofit/OkHttp 无关，但 Compose + kotlinx-serialization 需要保留 `@Serializable`）。
+
+**实测效果（v0.1.0）**：APK **17.7 MB → 4.28 MB**；`SyncOrchestrator -> h3.n`、`MatchDao_Impl -> d3.e`
+（业务类全部改名）；`KeepAliveWorker` / `ArcoApp` / `MainActivity` / `ArcoDatabase_Impl` **按原名保留**（见下）。
+
+##### 🔴 12.6.4.1 keep 规则要点（`app/proguard-rules.pro`）
+
+只加**反射/按名实例化**必需的，每加一条都在削弱混淆：
+
+| 目标 | 为什么必须 keep | 规则 |
+|---|---|---|
+| kotlinx.serialization | 编译器生成的 `$$serializer` / `Companion.serializer()` 被反射取用；名字被改 ⇒ **运行期** `SerializationException`（只在走到该 DTO 时炸） | 官方三件套 + `-keep,includedescriptorclasses class com.gimw.arco.**$$serializer { *; }` |
+| Room `RoomDatabase` 子类 | Room 用 `Class.forName(包名 + "_Impl")` **按名**加载 | `-keep class * extends androidx.room.RoomDatabase` |
+| Room `_Impl` | 同上（**注意**：DAO 的 `*_Impl` 可改名，`ArcoDatabase_Impl` **不可**） | 由 Room AAR 自带 consumer 规则保证，勿再手写 |
+| WorkManager Worker | `KeepAliveWorker` 由类名字符串反射实例化 | `-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }` |
+| 枚举 | `values()` / `valueOf()` 反射 | `-keepclassmembers enum * { ... }` |
+| Kotlin 元数据 | 默认参数 / 协程 / data class 反射读 `@Metadata` | `-keep class kotlin.Metadata { *; }` + `**$WhenMappings` |
+
+##### 🔴 12.6.4.2 发版纪律（三条，缺一即视为未验收）
+
+1. **归档 `mapping.txt`**：`.agent_work/mapping/arco-v<版本>-release-mapping.txt`（含全部原类名 ⇒ **永不入库**，`.gitignore` 已排除）。
+   没有它，线上崩溃堆栈**无法反解**。
+2. **真机冒烟**（混淆后的包必须跑一遍全链路，不能只看"能装"）：
+   启动 → 登录态可用 → 概览/段位/记录/我的四页渲染 → **同步落库** → WorkManager 能解析到 Worker。
+3. **正/负向签名自检**（§12.6.5）照旧。
+
+##### 🔴 12.6.4.3 坑：AGP 8.4+ **不会**混淆 debuggable 变体（本工程踩过）
+
+AGP **8.4.0 起**：某 buildType 同时 `debuggable = true` **且** `isMinifyEnabled = true` 时，
+AGP **静默禁用**压缩/优化/混淆（只给一条警告）。⇒ **给 `debug` 加 `isMinifyEnabled = true` 是无效的**：
+`mapping.txt` 里全是 `X -> X`，dex 里原类名一个不少。
+要在 debuggable 变体上验证混淆，必须**同时** `isDebuggable = false`（仅冒烟用，验完回滚）。
+
+> **教训**：只看「`minifyDebugWithR8` 任务执行了 / `isMinifyEnabled = true` 写进去了」**不能**断定混淆生效。
+> 唯一可信的判据是**查产物**：`mapping.txt` 是否真改名 + dex 里原类名是否真的消失。
+
+##### 🔴 12.6.4.4 残余风险与可选加固（**必读**）
+
+R8 混淆**保护不了盐**。已实测：release dex 里 **`ARCO_CLOUD_SALT`（64 字符）明文可搜到**，
+连同云环境 ID、网关域名、`arco_matches` 等表名。攻击者拿到 APK 后：
+
+```
+提取盐 + 读 gameUid（半公开）  ⇒  复现 cloudPassword(salt, gameUid) = "Aa1" + base32(HmacSHA256(salt, gameUid)).take(29)
+                              ⇒  直接以任意用户身份访问 CloudBase/PostgREST
+```
+
+即「**防外传**」这个目标，**单靠混淆达不到**。可选加固（按代价升序）：
+
+| 方案 | 做法 | 代价 / 局限 |
+|---|---|---|
+| A. 接受风险 | 小圈子、彼此认识；混淆把门槛从"分钟级"抬到"小时级" | 盐仍可被有耐心的逆向者提取 |
+| B. 服务端保管盐 | 加一层极薄的转发（CloudBase 云函数 / 任意 serverless），App 不持有盐 | 多一个部署面；云函数本身要防滥用 |
+| C. 换鉴权模型（**根治**） | 弃用"派生密码"，改 CloudBase 内置鉴权（匿名/自定义登录）+ **行级安全（RLS）**，由服务端判定"谁能读写谁的行" | 要改云端表策略与客户端鉴权链，改动最大，但**客户端不再持有万能密钥** |
+
+⇒ 用户若把「防数据库被攻击」当硬指标，**应选 C**；A 只是把成本抬高，B 是折中。
 
 #### 12.6.5 构建命令与环境
 

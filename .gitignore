@@ -39,6 +39,14 @@ __pycache__/
 # 真机截图等可再生产物（验收证据按需另存 .document/evidence/）
 .task/shots/
 
+# 🔴🔴 反混淆密钥：mapping.txt 含全部原始类名/方法名，拿到即可还原混淆 ⇒ 绝不入库。
+# 每次发版归档到 .agent_work/mapping/（另需离线备份），仅用于反解线上崩溃堆栈。
+.agent_work/mapping/
+
+# APK 解包检查目录（可再生产物，含大量库文件）与设备数据备份（含 UID/PII）
+.agent_work/r8check/
+.agent_work/**/*.tgz
+
 # 🔴🔴 签名资产：绝不入库（规格 §12.6）
 arco_release.keystore
 arco_release.keystore.bak-*

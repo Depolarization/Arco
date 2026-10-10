@@ -73,9 +73,11 @@ android {
             manifestPlaceholders["appLabel"] = "Arco.debug"
         }
         release {
-            // v1 先不开混淆/裁剪：本工程无第三方 SDK 面、体积不敏感，
-            // 开着会让首次排障（堆栈反解、反射、Compose 元数据）成本陡增。
-            isMinifyEnabled = false
+            // 2026-10-11 起开启 R8 混淆 + 资源裁剪（用户裁决：小圈子 200-300 人 + 云端隐私数据，须提高逆向门槛）。
+            // 🔴 配套 keep 规则见 app/proguard-rules.pro；每次发版必须归档 mapping.txt 并做 release 真机冒烟。
+            // ⚠️ R8 不改字符串常量：BuildConfig.ARCO_CLOUD_SALT 仍是明文，混淆 ≠「盐不可提取」（见规格 §3.1/§4.2）。
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
