@@ -98,7 +98,7 @@ fun nextStarOf(rank: Rank, score: Long): RankNextStar {
 /**
  * 段位页状态组装（§3/§4）。
  *
- * @param ignoreFinished 「我的」页 R-06 开关：开启时 FINISHED 局不进最长连胜口径（与首页同一处理）。
+ * @param ignoreFinished 「忽略完成对局」开关：开启时 FINISHED 局不进最长连胜口径（与首页同一处理）。
  */
 fun buildRankUiState(
     tierScores: List<TierScoreEntity>,
@@ -127,7 +127,7 @@ fun buildRankUiState(
         hero = RankHero(
             rank = heroRank,
             score = heroScore,
-            seasonName = current?.name ?: currentRow?.seasonKey,
+            seasonName = current?.name,
             versionLabel = current?.versionLabel,
             seasonLeftSeconds = seasonLeftSeconds,
         ),
@@ -141,7 +141,7 @@ fun buildRankUiState(
                 val season = seasonByKey[row.seasonKey]
                 RankHistoryEntry(
                     seasonKey = row.seasonKey,
-                    seasonName = season?.name ?: row.seasonKey,
+                    seasonName = season?.name,
                     versionLabel = season?.versionLabel,
                     rank = locate(row.endScore),
                     endScore = row.endScore,

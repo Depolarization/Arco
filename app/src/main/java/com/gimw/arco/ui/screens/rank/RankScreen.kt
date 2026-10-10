@@ -169,7 +169,7 @@ private fun HeroCard(hero: RankHero?) {
     }
 }
 
-/** 小字「赛季名 · 版本 · 距赛季结束 N 天」：缺失片段整段省略，三段全无则整行不出现（§3.1/§4）。 */
+/** 小字「赛季名 · 版本 · 距赛季结束 N 天」：缺失片段整段省略，全无则整行不出现（§3.1/§4）。 */
 @Composable
 private fun heroMetaText(hero: RankHero?): String? {
     val parts = buildList {
@@ -177,7 +177,7 @@ private fun heroMetaText(hero: RankHero?): String? {
         hero?.versionLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
         hero?.seasonLeftSeconds?.let { add(stringResource(R.string.rank_season_left, seasonLeftValueText(it))) }
     }
-    return parts.ifEmpty { null }.joinToString(separator = " · ")
+    return if (parts.isEmpty()) null else parts.joinToString(separator = " · ")
 }
 
 // ≥1 天显示「N 天」，不足 1 天显示「N 小时」（§3.1）；过期/异常值钳到 0，不编造。
@@ -390,7 +390,7 @@ private fun LoadingBody() {
     }
 }
 
-// ── 徽章资源（14 张 PNG，英雄区用大卡图、历届行用主图；tier 由 locate 产出，0..6 全覆盖）──
+// ── 徽章资源映射：英雄区用大卡图、历届行用主图；tier 由 locate 产出（0..6 全覆盖）──
 private fun heroBadgeResOf(tier: Int): Int = when (RankTables.TIER_KEY_EN.getOrNull(tier)) {
     "nova" -> R.drawable.rank_card_nova
     "backbone" -> R.drawable.rank_card_backbone
