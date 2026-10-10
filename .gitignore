@@ -69,3 +69,8 @@ captures/
 .DS_Store
 *.log
 .task/events/
+
+# 云侧管理员级凭据（2026-10-11）：自定义登录私钥 / 任何 *_login*.json
+# 参见 ARCO-云侧安全加固方案.md §7-2 —— 该私钥只放本机，永不入库、永不进云
+tcb_custom_login.json
+*_custom_login*.json

@@ -110,3 +110,34 @@ Python 读字节 + `bytes.count()`；Windows 原生 Python 不认 MSYS `/tmp` �
 - **会赔上核心价值的缺口必须显式写死**，例如：**登出只删凭据、必须保留本地战绩**（§8.4.0）。
 - 交付前必做**验收基准表**（用证据 `.bin` 重算的精确数字），让下游能写成纯函数单测（§8.3）。
 - 🔴 **不确定的外部依赖不写进规格**（如 CloudBase SDK 坐标）⇒ 写「以官方文档为准 + 必须现场验证的 N 件事」。
+
+## 八、云侧安全加固（T13 起，2026-10-11）
+
+**权威文档链**（动云侧任何东西前必读）：
+`ARCO-云侧安全加固方案.md`（v1.1，方案/威胁模型/分期）→ **`ARCO-云侧P0加固-执行清单.md`**（P0 手工执行说明）
+→ `.agent_work/p0-hardening.sql`（可执行 SQL，幂等·可回滚·自带正负向测试）。
+
+**两个目标**：G1 别让人翻别人的战绩（= T1 越权）／ G2 别让数据库被打挂（= T2 资源耗尽）。
+🔴 **P0 只治 T2，不治 T1** —— 盐（`ARCO_CLOUD_SALT`）仍在 release dex 明文可搜；**T1 只能靠 P1**（云函数验证米哈游身份 + 签发 ticket + 删盐）。
+
+**P0 = 纯 SQL 三档闸**（不依赖云函数，可立刻做）：
+单次批量 ≤ 500 · 每用户行数 ≤ 50000 · 全表硬闸 5,000,000 · `raw_kv` ≤ 4096 B · `cloud_uid` 复合索引。
+🔴 **故意不加「每分钟速率限流」** —— 用户明确要求「**正常使用绝不能触发限流**」；总量由配额 + 全表硬闸兜住。
+阈值一律按**实测数据 × 大余量**定（实测：198 行 / raw_kv max 93B / 单批 1–5 行 / 35 条 level_stats）。
+
+🔴 **写 PG 触发器守卫的三条铁律**：
+1. **函数必须 `SECURITY DEFINER`** —— 否则函数里的 `count(*)` 受调用者 RLS 限制，只看得到自己那几行，**全表闸形同虚设**。
+   且要求函数属主 = 表属主（或 `BYPASSRLS`）、表未 `FORCE ROW LEVEL SECURITY`（落地前查 `relowner`/`relforcerowsecurity`）。
+2. **空批必须放行**（`IF v_incoming = 0 THEN RETURN NULL`）—— PostgREST 的 `resolution=ignore-duplicates` 全落空时转换表为空。
+3. **`cloud_uid` 必须建索引** —— RLS 每条 SELECT/INSERT 都落在 `WHERE cloud_uid = ?` 上，没索引既慢又是 T2a 放大器。
+
+🔴 **SQL 类交付必须在真 PG 上跑过再交**。本机无 `psql`/`docker`；用 PyPI **`embedded-postgres`**（PG 18.6）+ `psycopg[binary]`，
+脚本 `.agent_work/cloud_probe/validate_p0_sql_locally.py`（含 `SET ROLE authenticated` + `request.jwt.claims` 模拟真路径，可复算）。
+
+**已验证的云侧事实（可直接用）**：
+- 本环境**自定义登录已启用**（`provider_id:"custom"` 会校验 ticket，报「无效的自定义登录token」；不存在的 provider 报 `provider X not found`）。
+- 旧账号 `u261958214` 的 `sub = 2108002008697171969`，且 **JWT 载荷 `sub == user_id`** ⇒ **`sub` 就是 CloudBase 内部 uid**。
+- 自定义登录 ticket 载荷 = `{env, iat, exp, uid:<customUserId>, refresh, expire}`，形如 `<private_key_id>/@@/<JWT>` ⇒ **票据把 customUserId 断言成 `uid`**。
+- 🔴 **旧「用户名 + 密码」登录目前仍是活的** ⇒ **P1 必须去控制台关掉该登录方式**，否则 T1 未关。
+- 🔴 `arco_matches` **没有 DELETE 策略** ⇒ 客户端删不掉自己的云端行；控制台测试的哨兵行只能靠控制台 SQL 清理。
+
