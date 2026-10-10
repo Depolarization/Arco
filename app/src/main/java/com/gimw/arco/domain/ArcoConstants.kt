@@ -16,7 +16,10 @@ object ArcoConstants {
 
     // ── 时间 ──
     val ZONE: ZoneId = ZoneId.of("Asia/Shanghai")     // 🔴 全工程唯一时区（§6）
-    const val SYNC_MIN_INTERVAL_MS = 12 * 60 * 60 * 1000L   // 冷启动节流 12h（D-05）
+    const val SYNC_MIN_INTERVAL_MS = 12 * 60 * 60 * 1000L   // 全量兜底间隔 12h（D-05）
+    // 探测自身最小间隔（数据文档 §10.2）：防前后台切来切去造成探测风暴；只挡探测，
+    // 不挡 force=true 的手动同步，也不挡本地判据（90s 内强制条件仍由缓存快照抓到）。
+    const val PROBE_MIN_INTERVAL_MS = 90_000L
     const val STALE_REMIND_DAYS = 21                  // ≥21 天未同步 → 应用内状态条（自检 D-06）
     const val WINDOW_ENGINEERING_DAYS = 30            // 官方留存窗口工程取值（§2.2）
     const val UNKNOWN_STATUS_WARN_DAYS = 31           // 状态条判"可能过期"的上限
