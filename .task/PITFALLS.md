@@ -50,6 +50,9 @@
 | B28 | lint 首跑报 118 个 NewApi（java.time，minSdk24），工程此前从未 lint | 核心库脱糖从未启用；真机 API29 运行不触发，问题被高版本设备掩盖 | 2026-10-08 T9 P8 | 🔴 工程脚手架阶段就该 `isCoreLibraryDesugaringEnabled=true` + desugar_jdk_libs，并把 lint 纳入每个阶段闸门；只在目标高版本真机验证 ≠ minSdk 可运行 |
 | B29 | `adb install -r` 报 INSTALL_FAILED_USER_RESTRICTED（MIUI 拦 USB 安装） | MIUI「USB 安装」需交互确认/受开发者选项限制；但 **root shell 执行 `pm install -r` 绕过该拦截** | 2026-10-08 T9 P8 | root 真机标准安装法：push APK 到 `/data/local/tmp/`，`su -c 'pm install -r /data/local/tmp/x.apk'`；不必翻开发者选项 |
 | B30 | B26 对策更新：root 身份执行 `su -c 'cmd uimode night yes/no'` 在 K30 MIUI **实测生效** | 普通 shell 的 UiModeManager 调用被 MIUI 忽略，root/system 身份调用被接受 | 2026-10-08 T9 暗色截图 | 暗色切换优先试 root `cmd uimode`；失败再走 B26 的显示设置 UI 路径 |
+| B31 | 协程/普通 lambda 里调 `stringResource(...)` 编译失败 | `stringResource` 是 @Composable 函数，只能在组合上下文用；Arco 无 GIGI 的 LocaleStrings 设施 | 2026-10-10 T10c Snackbar 回调 | 非组合回调要文案：组合期先 `val ctx = LocalContext.current`，回调里 `ctx.getString(R.string.x, args…)`；派单写「toast 文案」时要注明取字符串的通道 |
+| B32 | 截图连续得到 10KB 纯白 PNG，一度误判为 App 白屏故障 | 设备已休眠锁屏（`mWakefulness=Asleep`，Activity `hasBeenVisible=false`）；另：PowerShell 的 `>`/`Out-File` 按文本编码写管道，会损坏 PNG 二进制 | 2026-10-10 T10 真机验收 | 截图流程固定：① 开工先 `su -c 'svc power stayon true'` + `settings put system screen_off_timeout 600000`；② 截前查 `dumpsys power | grep mWakefulness`；③ `screencap -p /sdcard/s.png` 落设备再 `adb pull`，禁止 PowerShell 重定向接二进制 |
+| B33 | 派单要求往「HomeUiState」加字段，实际该类定义在 HomeContract.kt（不在允许改动清单） | 数据类归属与派单假设不符；子代理若按字面改就越权 | 2026-10-10 T10b | 派单涉及「给某 state 加字段」时，先 grep 出类型定义文件并列入白名单；白名单与需求冲突时子代理不得静默改文件，改用等价结构（独立 StateFlow）并上报主代理 |
 
 ## C. 待观察（还没踩，但风险明确）
 

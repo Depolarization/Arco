@@ -1,0 +1,82 @@
+# T10a 派单 · R-01～R-04：图表坐标框架修复（卡片间距 / 去 24 时 / 动态左距 / 右留白对齐）
+
+工程根：d:\AndroidStudioProjects\Arco。包 com.gimw.arco。
+🔴 禁止运行任何 gradlew / gradle / 构建命令（构建由主代理串行执行）；禁止改本派单列出之外的文件。
+完成标准：代码写完，自行 git commit（消息：`T10: R-01~R-04 图表坐标框架修复`），报告写入 `.task/progress/T10a.md`（≤200 字：commit hash、改动点）。
+
+## 允许改动的文件（仅两个）
+1. `app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt`
+2. `app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt` —— **只允许改 `RhythmSection`**。
+
+## R-01：活跃时段卡与对局走势卡粘连
+现状：`RhythmSection` 是 LazyColumn 的一个 item，内部连续两个 `SectionCard`，无容器间距。
+改法：用 Column 包住两张卡：
+```kotlin
+Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+    SectionCard(R.string.home_active_hours) { …（原内容不动） }
+    SectionCard(R.string.home_result_flow) { …（原内容不动） }
+}
+```
+（Column、Arrangement、ArcoSpacing 在 HomeScreen 均已 import。）
+
+## R-02：活跃时段图去掉 24 时
+已确认事实：`counts` 是 **24 桶（小时 0–23）**；现状锚点 `intArrayOf(0,4,8,12,16,20,24)`，
+`24` 的 x = `slot*24 = size.width`，标签 coerce 后与「20时」重叠，还多一条右缘竖线。
+
+`ActivityHoursChart` 改动：
+- 锚点改为私有常量：`private val HOUR_ANCHORS = intArrayOf(0, 4, 8, 12, 16, 20)`（6 个）。
+- 要求 `require(hourLabels.size == HOUR_ANCHORS.size)`。
+- 竖网格线：对每个锚点，`h == 0` 不画（保持原语义），其余画 `outlineVariant.copy(alpha=0.5f)`；
+  **不再有 h=24 的右缘竖线**。
+- 标签定位改为「锚点居中 + 边界 coerce」：
+```kotlin
+val left = (x - m.size.width / 2f).coerceIn(0f, size.width - m.size.width)
+drawText(m, scheme.onSurfaceVariant, Offset(left, plotB + with(density) { 2.dp.toPx() }))
+```
+- 底轴保持全宽（0 → size.width）不动。
+
+HomeScreen `RhythmSection` 同步：
+```kotlin
+private val hourAnchors = intArrayOf(0, 4, 8, 12, 16, 20)
+// hourLabels = hourAnchors.map { stringResource(R.string.home_hour_label, it) }（6 个）
+```
+
+## R-03 + R-04：BarChart / LineChart 共用框架一次改对
+🔴 只改共用骨架，不逐图各改。
+
+1. 删除常量 `Y_AXIS_WIDTH_DP`（不再使用）。
+2. **plotL 动态化**（BarChart、LineChart 各自的 Canvas 内，创建 frame 之前）：
+```kotlin
+val labelGap = with(density) { 6.dp.toPx() }
+val yLabelWidth = yAxis.ticks.maxOf { t -> measurer.measure(yLabel(t), labelStyle).size.width }
+val plotLpx = yLabelWidth + labelGap
+val plotRpx = size.width - with(density) { 6.dp.toPx() }
+```
+- BarChart：其 yLabel 即 `::fmtTick`（drawFrame 默认值），量宽用 `measurer.measure(fmtTick(t), labelStyle)`。
+- LineChart：用它自己的 `yLabel`（实参可能是百分号/两位小数格式），量宽必须用同一个 `yLabel`。
+- frame 用新左右：`ChartFrame(plotL = plotLpx, plotR = plotRpx, plotT = 同原 2.dp, plotB = 同原, lo, hi)`。
+3. `drawFrame` 改动三处：
+- bar 槽宽改为按绘图区：`val barW = frame.plotW / xCount.coerceAtLeast(1)`（原来误用 size.width）。
+- **最低（第一个）tick 不画网格线**，y 标签照常画：
+```kotlin
+ticks.forEachIndexed { idx, t ->
+    val y = frame.yOf(t).coerceIn(frame.plotT, frame.plotB)
+    if (idx > 0) drawLine(grid, Offset(frame.plotL, y), Offset(frame.plotR, y), axisW)
+    val m = measurer.measure(yLabel(t), labelStyle)
+    drawText(m, scheme.onSurfaceVariant,
+        Offset(frame.plotL - m.size.width - with(density) { 6.dp.toPx() }, y - m.size.height / 2f))
+}
+```
+- 底轴改为绘图区对齐：`drawLine(scheme.outlineVariant, Offset(frame.plotL, frame.plotB), Offset(frame.plotR, frame.plotB), axisW)`。
+4. 其余一律不动（X 标签抽样、置信带、基准虚线、折线、3dp 圆点、柱体 8dp/4dp 圆角等）。
+
+## 验收要点（主代理真机做，你只保证代码）
+- 两卡间距正常；活跃时段 6 个标签、20 时不与任何元素相连；
+- 三图左距收紧；底轴与最低网格线不再重合；底轴左右端 = 绘图区左右端；
+- 最右折线点/柱体完整不裁。
+
+## 易错点
+- DrawScope 内 dp 转换一律 `with(density) { … }`。
+- `measurer.measure(text, style)` 的现有重载直接可用，不要新造 MeasuredText 链。
+- 不要动文件头以外的注释风格；文件头骨架注释可顺手更新（40dp→动态左距、右留白）。
+- 不要声称编译通过——你无法编译，报告只陈述改动事实。

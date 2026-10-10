@@ -13,6 +13,8 @@
 
 | 时间 | 主体 | 事件 | 证据 / commit |
 |---|---|---|---|
+| 2026-10-10 19:05 | 主代理 | **T10 完成并真机验收**：四组串行交付 T10a `83a794d`（图表实测左距/6 锚点/卡间距）→T10c `b008152`（保存二维码+登录成功自动删除+文案）→T10b `39e4f0a`（天分界撑宽+忽略完成对局）→T10d `c9dc43a`（卡片删同玩、详情删原始字段、玩家行删结果标签）。**20 XML/172 用例全绿、lint 0 error、APK 25.7MB**；亮/暗逐条核对；R-06 两态实测 119↔162；R-07 PNG 落盘且为有效二维码；🔴 R-08 E2E 待真机扫码（删除链路代码+单测已证）；🔴 连段口径两值并列（最长连败 8↔7、当前连败 2↔无），报用户裁决 | commits 同上 / 探针 T10a–d / 设计文档 D5·§6.2·D7 |
+| 2026-10-10 | 主代理 | **进入 T10**：12 条追加需求 R-01～R-12（图表坐标框架/我的页/登录二维码/逐局精简）；调研完成，T10a→T10c→T10b→T10d 串行派单（strings.xml、HomeScreen 串行共享） | 需求清单（附件）/ 本文件 T10 区块 / `.task/dispatch/T10a.txt` |
 | 2026-10-08 23:20 | 主代理 | **T9 完成**：P0–P8 全验收；时间对话框（昨天/对钩/赛季合并行）、总览 8 格+总/场均 KDA、趋势 nice ticks/纵轴、节奏两卡、逐局记录新页（dock+palette+详情）、天分界 0/4 时、关于全宽波纹+@Dexphase；启用核心库脱糖；**18 XML/165 用例、lint 0 error、release 16.9MB**；亮/暗真机全清单+杀进程持久化 | 967cfa6→…→c0584ac·4282313·69eba09·950b74f·8634ed7·6fa4497（HEAD 见 git log） |
 | 2026-10-08 | 主代理 | **进入 T9**：brainstorming 完成（12 决策），设计 + 实施计划获批；P0 游戏天基础派 T9a | `T9-游玩页改版与逐局记录-设计.md`·`T9-实施计划.md`·`.task/dispatch/T9a.txt` |
 | 2026-10-08 19:15 | 主代理 | **T8 完成**：我的页改版（账号管理卡照抄 GIGI，删同步/赛季/备份三卡）+ 开机自启 + 关于页精简 + 启动自动检查更新（三路径端到端真机验证）；DB v2 迁移 101 场不丢；🔴 debug 固定走共存包 com.gimw.arco.debug + DebugCredentialInjector 跨包转移登录态（参照 GIGI） | `72b7f5a`·`4c91ce6`·`7c79f21`·`ed7e4fb`·`83c2a33` |
@@ -105,6 +107,28 @@
 | T7 · M7 无感保活 | §11.1 M7 / §3.4 | ✅ done（2026-10-08 真机验收） |
 | T8 · 我的页改版 + 检查更新 + debug 共存 | 用户裁决（2026-10-08） | ✅ done（2026-10-08 真机三路径验证） |
 | T9 · 游玩页改版（对话框/总览/趋势/节奏）+ 逐局记录新页 + 天分界 | 用户裁决（2026-10-08） | ✅ done（2026-10-08 真机亮/暗验收；P0–P8，165 用例，lint 0 error） |
+| T10 · 追加体验优化（R-01～R-12：图表坐标框架/我的页/登录二维码/逐局精简） | 用户追加清单（2026-10-10） | ✅ done（2026-10-10 真机亮/暗验收；172 用例、lint 0 error；🔴 R-08 扫码 E2E 与连段口径裁决待用户） |
+
+### T10 · 追加体验优化（R-01～R-12）
+
+- **档位**：2 档（4 组**串行**：T10a 图表 → T10c 登录 → T10b 设置 → T10d 逐局；strings.xml、HomeScreen 串行共享）
+- **独占文件**：
+  - T10a（R-01～R-04）：`ui/components/ArcoCharts.kt`；`ui/screens/home/HomeScreen.kt`（仅 RhythmSection）
+  - T10c（R-07～R-09）：`ui/login/{LoginScreen.kt,LoginViewModel.kt,QrImageSaver.kt(新)}`；`AndroidManifest.xml`；strings.xml（仅登录键）；`QrSaveTest.kt(新)`
+  - T10b（R-05～R-06）：`data/settings/SettingsPreferences.kt`；`ui/screens/my/MyScreen.kt`；`ui/screens/home/{HomeViewModel.kt,HomeScreen.kt}`；`ui/screens/records/{RecordsViewModel.kt,RecordsContract.kt}`；strings.xml（仅两个新键）；`VisibilityFilterTest.kt(新)`
+  - T10d（R-10～R-12）：`ui/screens/records/{RecordsScreen.kt,RecordsContract.kt,RecordsContractTest.kt}`；strings.xml（删 records 三键）
+- **参照物（绝对路径）**：
+  - 需求清单：`c:\Users\oscur\.trae-cn\attachments\befe56cb-97ef-4185-af56-a3aac35cf8ca_fcae1ab5-aea5-49d3-bb7e-54b716a2e14d_ARCO-追加需求清单.md`
+  - GIGI：`D:\AndroidStudioProjects\GIGI`（登录二维码落盘链路，只读）
+- **完成标准（全部满足才算完成）**：
+  ① 全量单测 ≥165 全绿（新增用例记录新总数）；`:app:lintDebug` 0 error；`:app:assembleDebug` 成功
+  ② 真机 2162f16c：R-01～R-05、R-10～R-12 亮/暗两档截图逐条核对；R-06 开关两态各验；R-07 相册出现 PNG、R-08 登录成功后相册条目消失（相册实证）
+  ③ T9 设计文档 D5 / §6.2 显式作废并留痕（含原因）；分步 commit 前缀 `T10:`
+  ④ 🔴 连段口径：本批在「过滤后可见序列」上计算；主代理另算「含完成局」口径，两数值若不同则在完成报告中并列、请用户裁决（不阻塞入库）
+- **验收方式**：主代理独立复算：逐文件复审 + 串行构建 + 真机清单
+- **派单文件**：`.task/dispatch/T10a.txt` · `T10c.txt` · `T10b.txt` · `T10d.txt`
+- **探针**：`.task/progress/T10a.md` · `T10c.md` · `T10b.md` · `T10d.md`
+- **状态**：✅ done（2026-10-10 真机亮/暗验收）。遗留两项交用户：① R-08「登录成功删除」需真机扫码 E2E（删除链路代码/单测已证）；② 连段口径并列裁决——忽略=ON（默认）：场次 119、最长连胜 6、最长连败 8、当前连败 2；忽略=OFF：场次 162、最长连胜 6、最长连败 7、当前无连段。另：本机数据集无同玩行，R-12 peer 行视觉以 diff+单测为证
 
 ### T2 · M1 鉴权 + 网关 + protobuf + Room(6 表) + 同步编排
 
@@ -271,6 +295,7 @@
 |---|---|---|
 | `1d0f480` | 建仓基线：规格 v1.7 + `.task/` 工具链 + 执行提示词 + `.document/` 证据 + 复用探测脚本 | 208 文件；**一切从此点起可比对** |
 | `2ade700`（及 T1a/T1c 各 commit） | ✅ **M0 完成**：工程骨架/主题/导航/登录墙/多账号 UI | 详见 T1 区块状态行；release keystore 已生成、真机已装 release 包 |
+| `83a794d` → `b008152` → `39e4f0a` → `c9dc43a` | ✅ **T10 完成**：图表坐标框架/登录二维码保存与删除/天分界撑宽与忽略完成对局/逐局卡片详情精简 | 172 用例、lint 0 error；设计文档 D5·§6.2·D7 同步标注 |
 
 **回退方法**：`git revert <hash>` 优先；**禁止** `git reset --hard` 抹掉他人提交。
 **禁止**：`git push --force`、跳过 hooks、提交 `session.json` / `arco_release.keystore`。

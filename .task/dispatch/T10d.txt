@@ -1,0 +1,39 @@
+# T10d 派单 · R-10～R-12：逐局卡片/对话框精简
+
+工程根：d:\AndroidStudioProjects\Arco。包 com.gimw.arco。
+🔴 禁止运行任何 gradlew / gradle / 构建命令；禁止改本派单列出之外的文件。
+完成标准：代码改完，自行 git commit（消息：`T10: R-10~R-12 逐局卡片与对话框精简`），报告写入 `.task/progress/T10d.md`（≤200 字：commit hash、删除项清单）。
+
+## 允许改动的文件
+- `app/src/main/java/com/gimw/arco/ui/screens/records/RecordsScreen.kt`
+- `app/src/main/java/com/gimw/arco/ui/screens/records/RecordsContract.kt`
+- `app/src/test/java/com/gimw/arco/ui/screens/records/RecordsContractTest.kt`
+- `app/src/main/res/values/strings.xml`（仅删三个键）
+
+## R-10：GameCard 整块移除同玩玩家信息
+- 删除 GameCard 中 `namedPeers` 起的整段（含 records_play_with 文本）。
+- 卡片保留：首行（时间图标 + HH:mm + 自己 ResultTag）、KdaLine。
+- 检查 `TextOverflow` import 是否还有其他用处（应无）⇒ 一并删。
+- 🔴 详情对话框中的同玩玩家信息（peers 列表）保留不动。
+
+## R-11：详情对话框移除「查看原始字段」，只留「关闭」
+- 删除 `var rawOpen` 状态。
+- 删除 raw 的 TextButton（records_raw_toggle / records_raw_collapse）和 raw 展开 Text 区块。
+- 对话框按钮只保留「关闭」。
+- 清理因此失用的 import：`FontFamily`、`horizontalScroll`（rememberScrollState 仍被 RecordsBody 使用，保留）。
+- `RecordsContract.kt`：删除 `prettyRaw()`；删除因此失用的 `Json` / `JsonElement` import（prettyJson 私有 val 一并删）。
+- `RecordsContractTest.kt`：删除 prettyRaw 用例；注释 `// ── weekdayLabel / prettyRaw` 改为 `// ── weekdayLabel`。
+- 完工后 grep 全 src 确认：`prettyRaw`、`records_raw_toggle`、`records_raw_collapse`、`records_play_with` 零引用。
+- strings.xml 删除：`records_play_with`、`records_raw_toggle`、`records_raw_collapse` 三行。
+- 🔴 不动数据层（rawKv 字段照常存储）。
+
+## R-12：详情玩家列表不显示本局胜负
+- `DetailPlayerRow` 删除参数 `result: String?`，删除行尾 `ResultTagForResult(result)`。
+- 两个调用点（自己一行、peers 循环）同步去掉实参。
+- 🔴 适用于所有玩家行，包括自己。
+- 自己的本局结果仍保留在对话框顶部（标题下那行 ResultTagForResult(group.own.result) + KDA），不要动。
+
+## 易错点
+- ResultTagForResult 仍被卡片首行与对话框顶部使用，不要误删该组件。
+- import 清理以编译期未使用为准，宁可保留也别删错（主代理会编译验证）。
+- 不要声称编译通过——报告只陈述事实。

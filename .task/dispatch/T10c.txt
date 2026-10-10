@@ -1,0 +1,92 @@
+# T10c 派单 · R-07～R-09：二维码保存相册 + 登录成功自动删除 + 说明文案
+
+工程根：d:\AndroidStudioProjects\Arco。包 com.gimw.arco。
+🔴 禁止运行任何 gradlew / gradle / 构建命令；禁止改本派单列出之外的文件。
+完成标准：代码 + 单测写完，自行 git commit（消息：`T10: R-07~R-09 二维码保存相册与登录后自动删除`），报告写入 `.task/progress/T10c.md`（≤200 字：commit hash、新建/改动文件、新增用例数）。
+
+## 允许改动的文件
+- 新建：`app/src/main/java/com/gimw/arco/ui/login/QrImageSaver.kt`
+- 改：`app/src/main/java/com/gimw/arco/ui/login/LoginViewModel.kt`
+- 改：`app/src/main/java/com/gimw/arco/ui/login/LoginScreen.kt`
+- 改：`app/src/main/AndroidManifest.xml`
+- 改：`app/src/main/res/values/strings.xml`（仅本派单列出的键）
+- 新建测试：`app/src/test/java/com/gimw/arco/ui/login/QrSaveTest.kt`
+
+## 参照工程（只读，先读再写）
+GIGI（D:\AndroidStudioProjects\GIGI）：
+- `app/src/main/java/com/gigi/tcg/ui/dialogs/cardcover/CardImageSaver.kt` —— MediaStore IS_PENDING 落盘 + <Q File/MediaScanner 双路径，照其结构精简（不要下载相关代码）。
+- `app/src/main/java/com/gigi/tcg/ui/login/LoginViewModel.kt` —— `saveQrToAlbum()`、`lastSavedQrUri`、登录成功 `deleteSavedQrImage()` 编排。
+- `app/src/main/java/com/gigi/tcg/ui/login/LoginScreen.kt` —— 两个等宽 OutlinedButton + Snackbar 反馈。
+
+## 1) 新建 QrImageSaver.kt
+要点（GIGI 同款机制，常量换 Arco）：
+- `const val ARCO_ALBUM_NAME = "Arco"`；二维码子目录直接用常量 `"二维码"`（Arco 仅中文，不做 i18n）。
+- 落盘位置：`Pictures/Arco/二维码/`；文件名 `扫码登录_yyyy-MM-dd.png`；**强制 PNG**。
+- `class QrImageSaver(private val context: Context)`：
+  - `suspend fun saveBitmap(bitmap: Bitmap, baseName: String): Uri?`（withContext(Dispatchers.IO)）：
+    ByteArrayOutputStream 编码 PNG（compress 返回 false 抛 IOException）→ persist。
+  - persist：`Build.VERSION.SDK_INT >= Q` 走 MediaStore：
+    ContentValues 放 DISPLAY_NAME=`$baseName.png`、MIME_TYPE=`image/png`、
+    RELATIVE_PATH=`${Environment.DIRECTORY_PICTURES}/Arco/二维码`、IS_PENDING=1；
+    insert → openOutputStream 写流 → IS_PENDING=0 转正；任何异常 `resolver.delete(uri,…)` 回滚后抛出；返回 uri。
+    API 24–28 走公共目录：先校验 `WRITE_EXTERNAL_STORAGE` 已授予，否则抛 IOException；
+    `Pictures/Arco/二维码` mkdirs → writeBytes → `MediaScannerConnection.scanFile`；返回 null。
+  - `fun deleteSaved(uri: Uri)`：`runCatching { context.contentResolver.delete(uri, null, null) }`，返回 Boolean。
+- 纯函数：`internal fun qrDateText(nowMillis: Long = System.currentTimeMillis()): String`
+  = SimpleDateFormat("yyyy-MM-dd", Locale.US)；`internal fun qrSaveBaseName(prefix: String, date: String) = "${prefix}_$date"`。
+
+## 2) AndroidManifest.xml
+INTERNET 行下方加（Q+ 完全不申请）：
+```xml
+<uses-permission
+    android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+    android:maxSdkVersion="28" />
+```
+
+## 3) LoginViewModel.kt
+- 新增：`sealed interface QrSaveOutcome { data class Success(val albumPath: String); data class Failure(val message: String) }`
+- 新增字段：`private val _qrSaving = MutableStateFlow(false)`；`val qrSaving: StateFlow<Boolean> = _qrSaving.asStateFlow()`。
+- 新增：`private var lastSavedQrUri: Uri? = null`。
+- 新增 `suspend fun saveQrToAlbum(): QrSaveOutcome`：
+  - 取当前 `_uiState.value as? LoginUiState.Qr`，非 Qr 返回 Failure（文案 R.string.toast_save_failed）。
+  - `_qrSaving.compareAndSet(false, true)` 防重入。
+  - bitmap = `encodeQrBitmap(state.qrPayload)`（复用现有函数）；
+    baseName = qrSaveBaseName(stringResource 不可用⇒直接用前缀字面量 `"扫码登录"`, qrDateText())。
+  - `QrImageSaver(getApplication()).saveBitmap(bitmap, baseName)` → 非空 uri 存入 lastSavedQrUri；
+    Success.albumPath = `Pictures/Arco/二维码`；异常（CancellationException 单独 rethrow）→ Failure(e.message ?: toast_save_failed)。
+  - finally `_qrSaving.value = false`。
+- 登录成功自动删除（R-08）：在 begin() 的结果分支 `is LoginResult.Success` 内、置 LoggedIn 前后调用
+  `private fun deleteSavedQr()`：取 uri、立即把 lastSavedQrUri=null，
+  `viewModelScope.launch(Dispatchers.IO) { QrImageSaver(getApplication()).deleteSaved(uri) }`，
+  失败时 `Log.w("ArcoQr", "删除已保存二维码失败：…")`。🔴 静默，绝不影响登录流程。
+- retry/begin 换码不动已存图（保存会另存，日期同名由 MediaStore 自动加序号）。
+
+## 4) LoginScreen.kt
+- 新增 `val saving by viewModel.qrSaving.collectAsStateWithLifecycle()`。
+- Scaffold 加 snackbarHost（照 GIGI：Snackbar 显式传 inverseSurface/inverseOnSurface/inversePrimary 四色槽）；
+  `val snackbarHostState = remember { SnackbarHostState() }`、`val scope = rememberCoroutineScope()`。
+- 把现单个全宽「刷新二维码」OutlinedButton 替换为一行两个等宽按钮（Row fillMaxWidth，spacedBy 12dp）：
+  - 左「保存」OutlinedButton，weight(1f)，`enabled = qr != null && !saving`：
+    saving 时 CircularProgressIndicator(size 18dp, strokeWidth 2dp)；文本 R.string.login_qr_save。
+    onClick：`scope.launch { val o = viewModel.saveQrToAlbum(); snackbarHostState.showSnackbar(when(o){ is Success -> stringResource(R.string.toast_saved_to_album_path, o.albumPath); is Failure -> o.message }) }`。
+  - 右「刷新二维码」OutlinedButton，weight(1f)，enabled 规则与现状一致（qr 待扫或 failed），图标+文本同现状。
+- 其余（卡片、statusBlockText 结构）不动。
+
+## 5) strings.xml
+- 改 `login_status_waiting` 文案为：`请用米游社或云·原神扫码并确认登录，登录成功后会自动删除已保存的二维码`
+- 新增：`<string name="login_qr_save">保存</string>`
+- 新增：`<string name="toast_saved_to_album_path">已保存到相册：%1$s</string>`
+- 新增：`<string name="toast_save_failed">保存失败，请重试</string>`
+🔴 不改 login_servers_supported（「仅限国服（官服）原神账号」是我们自己的尾句，保留）。
+🔴 不抄 GIGI 的尾句（其含渠道服/世界树）。
+
+## 6) QrSaveTest.kt（纯 JVM 单测，2–3 例）
+- qrSaveBaseName：`扫码登录_2026-10-10`。
+- qrDateText：固定 millis（如 1760044800000）格式化为 `2026-10-10`（注意该毫秒对应的 UTC 日期，用一个你自己换算确认过的值；拿不准就只断言长度=10 且含两个 `-`）。
+- 文件名后缀 `.png` 由 saver 内部拼，不入测。
+
+## 易错点
+- MediaStore 插入失败/写流失败必须回滚删条目。
+- 不要给 Q+ 申请任何存储权限；不要加运行时权限申请流程。
+- 不要动 QrState/AuthManager 等数据层。
+- 不要声称编译通过——报告只陈述事实。

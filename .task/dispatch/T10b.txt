@@ -1,0 +1,166 @@
+# T10b 派单 · R-05 + R-06：天分界 toggle 撑满 + 「忽略完成对局」开关（默认打开，纯可见性）
+
+工程根：d:\AndroidStudioProjects\Arco。包 com.gimw.arco。
+🔴 禁止运行任何 gradlew / gradle / 构建命令；禁止改本派单列出之外的文件。
+完成标准：代码 + 单测写完，自行 git commit（消息：`T10: R-05/R-06 天分界撑宽与忽略完成对局`），报告写入 `.task/progress/T10b.md`（≤200 字：commit hash、改动文件、新增用例数）。
+
+## 允许改动的文件
+- `app/src/main/java/com/gimw/arco/data/settings/SettingsPreferences.kt`
+- `app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt`
+- `app/src/main/java/com/gimw/arco/ui/screens/home/HomeViewModel.kt`
+- `app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt`
+- `app/src/main/java/com/gimw/arco/ui/screens/records/RecordsViewModel.kt`
+- `app/src/main/java/com/gimw/arco/ui/screens/records/RecordsContract.kt`
+- `app/src/main/res/values/strings.xml`（仅新增两个键）
+- 新建：`app/src/test/java/com/gimw/arco/ui/screens/records/VisibilityFilterTest.kt`
+
+🔴 R-06 语义（逐字照办）：本地/云端照常存储、照常上传；**只影响可见性，不改数据性质**。
+打开（默认）：逐局列表不显示 FINISHED；游玩统计不显示/不计入 FINISHED；只关注 胜/负/未完成。
+关闭：全部重新可见。
+
+## 1) SettingsPreferences.kt
+- import `booleanPreferencesKey`。
+- 新增：
+```kotlin
+val ignoreFinished: Flow<Boolean> = store.data.map { it[Keys.IGNORE_FINISHED] ?: DEFAULT_IGNORE_FINISHED }
+suspend fun setIgnoreFinished(value: Boolean) {
+    store.edit { it[Keys.IGNORE_FINISHED] = value }
+}
+```
+- 常量 `const val DEFAULT_IGNORE_FINISHED = true`；key `val IGNORE_FINISHED = booleanPreferencesKey("ignore_finished")`。
+
+## 2) RecordsContract.kt（新增一个纯函数，其余不动）
+```kotlin
+import com.gimw.arco.domain.stats.MatchResults
+/**
+ * R-06 可见性过滤：忽略完成对局时，只移除「自己的 FINISHED 行」（整卡随之消失）；
+ * 他人（peer）任何结果一律保留（完成局仍上云，他人侧不受影响）。
+ */
+fun filterVisibleRows(
+    allRowsDesc: List<MatchEntity>,
+    selfUid: String,
+    ignoreFinished: Boolean,
+): List<MatchEntity> =
+    if (!ignoreFinished) allRowsDesc
+    else allRowsDesc.filterNot { it.gameUid == selfUid && it.result == MatchResults.FINISHED }
+```
+
+## 3) RecordsViewModel.kt
+combine 加入第四个流 `settings.ignoreFinished`：
+```kotlin
+combine(
+    localRepo.observeAllForLevel(ArcoConstants.LEVEL_ID),
+    settings.dayBoundaryHour,
+    heldDay,
+    settings.ignoreFinished,
+) { rows, boundary, held, ignoreFinished ->
+    val visibleRows = filterVisibleRows(rows, selfGameUid, ignoreFinished)
+    val own = visibleRows.filter { it.gameUid == selfGameUid }
+    val days = dayEntries(own, boundary)
+    val selected = held?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
+    val profiles = localRepo.listProfiles()
+    val groups = selected?.let { day ->
+        groupGames(day, boundary, selfGameUid, visibleRows) { uid ->
+            profiles.firstOrNull { it.gameUid == uid }
+        }
+    }.orEmpty()
+    RecordsUiState(ready = true, days = days, selectedDay = selected, groups = groups, boundaryHour = boundary)
+}
+```
+其余不动。
+
+## 4) HomeViewModel.kt
+- import `com.gimw.arco.domain.stats.MatchResults`。
+- WindowPlan 增加字段 `ignoreFinished: Boolean`；windowFlow 的 combine 加第 5 个参数 `settings.ignoreFinished`：
+```kotlin
+combine(
+    windowPrefs.explicitSelection, seasonFlow, earliestFlow,
+    settings.dayBoundaryHour, settings.ignoreFinished,
+) { explicit, seasons, earliest, boundary, ignoreFinished ->
+    …（原有逻辑）
+    WindowPlan(selection, resolveWindow(…), seasons, ignoreFinished)
+}
+```
+- buildState：
+```kotlin
+val visibleRecords = if (plan.ignoreFinished)
+    records.filter { it.result != MatchResults.FINISHED } else records
+val matches = visibleRecords.map { it.toDomainMatch() }
+…
+summary = summarize(matches, plan.window),
+records = visibleRecords,
+buckets = buildTrendBuckets(matches, …),
+…
+```
+- HomeUiState 增加字段 `ignoreFinished: Boolean` 并在 buildState 中赋值；初始 state 补 `ignoreFinished = true`。
+🔴 这样连段在「可见序列」上计算（隐藏的完成局不再打断连段）；两口径差异由主代理真机取证后报用户。
+
+## 5) HomeScreen.kt
+- `HomeUiState` 用法处：
+  - `item(key = "section_a") { OverviewSection(summary, state.ignoreFinished) }`
+  - `item(key = "section_c") { RhythmSection(summary, state.currentHour, state.timelineResults, state.ignoreFinished) }`
+- `OverviewSection(summary, ignoreFinished: Boolean)`：
+  - SegmentedBar：`SegmentedBar(summary.win, summary.lose, if (ignoreFinished) 0 else summary.finished, summary.unfinished)`。
+  - 图例列表改为动态：
+```kotlin
+val legend = buildList {
+    add(stringResource(R.string.result_win) to summary.win)
+    add(stringResource(R.string.result_lose) to summary.lose)
+    if (!ignoreFinished) add(stringResource(R.string.result_finished) to summary.finished)
+    add(stringResource(R.string.result_unfinished) to summary.unfinished)
+}
+```
+（chunked(2) 布局逻辑不动，自然重排。）
+- `RhythmSection(…, ignoreFinished: Boolean)`：FlowLegend 行：
+```kotlin
+FlowLegend(R.string.result_win, "WIN")
+FlowLegend(R.string.result_lose, "LOSE")
+if (!ignoreFinished) FlowLegend(R.string.result_finished, "FINISHED")
+FlowLegend(R.string.result_unfinished, "UNFINISHED")
+```
+🔴 ResultFlow 收到的 timelineResults 已被 VM 过滤，不要在 Screen 再过滤。
+
+## 6) MyScreen.kt
+- R-05：`SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))`，
+  两个 SegmentedButton 各加 `modifier = Modifier.weight(1f)`。
+- R-06：general 卡内在天分界 Column 之后加：
+```kotlin
+HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+val ignoreFinished by prefs.ignoreFinished.collectAsStateWithLifecycle(initialValue = true)
+Row(
+    Modifier.fillMaxWidth()
+        .clickable { scope.launch { prefs.setIgnoreFinished(!ignoreFinished) } }
+        .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(R.string.my_ignore_finished_title), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(R.string.my_ignore_finished_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Switch(checked = ignoreFinished, onCheckedChange = null)
+}
+```
+（prefs、scope 在 general item 内已存在；clickable/Switch/Alignment 均已 import。）
+
+## 7) strings.xml 新增
+```xml
+<string name="my_ignore_finished_title">忽略完成对局</string>
+<string name="my_ignore_finished_subtitle">完成局不计入游玩统计，也不在逐局记录中显示</string>
+```
+
+## 8) VisibilityFilterTest.kt（纯 JVM，5 例左右）
+照 RecordsContractTest 的 match() helper 在本文件自建一个（必填字段给全，rawKv=""）：
+- ignoreFinished=false → 列表原样。
+- true：自己的 FINISHED 被移除；peer 的 FINISHED 保留；自己的 WIN / UNFINISHED 保留。
+- 空列表 → 空。
+- 混合：同秒 own FINISHED + peer 行 ⇒ 只剩 peer 行。
+
+## 易错点
+- 不要碰数据层 / 上传链路 / 云端代码。
+- Switch 的 onCheckedChange 传 null，整行点击切换（防两处触发）。
+- HomeUiState 新字段两处构造（buildState + 初始值）都要补。
+- 不要声称编译通过——报告只陈述事实。
