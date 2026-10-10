@@ -31,6 +31,10 @@ __pycache__/
 
 # 其他工具目录
 .trae/
+.qoder/
+
+# 真机截图等可再生产物（验收证据按需另存 .document/evidence/）
+.task/shots/
 
 # 🔴🔴 签名资产：绝不入库（规格 §12.6）
 arco_release.keystore

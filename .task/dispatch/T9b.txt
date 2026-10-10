@@ -1,0 +1,104 @@
+任务 T9b（P1 · 天分界设置 + 窗口枚举重构；为保可编译，将设计 §2 时间对话框改动一并完成）。工程根：d:\AndroidStudioProjects\Arco。先读：T9-游玩页改版与逐局记录-设计.md（§2、§7、D1、D8、D10 除外）、T9-实施计划.md（P1、P3 中 WindowSheet 部分）。
+
+【改前闸门】git status --short 确认无陌生改动后开工。禁止跑任何 gradlew/构建命令。只允许改动下列文件，其他文件（尤其 OverviewSection/RhythmSection/section_d 逐局区、ArcoCharts.kt）一律不碰。
+
+一、新建 app/src/main/java/com/gimw/arco/data/settings/SettingsPreferences.kt
+package com.gimw.arco.data.settings
+- private val Context.settingsDataStore by preferencesDataStore(name = "arco_settings.preferences_pb")
+- class SettingsPreferences(context: Context)：
+  · private val store = context.applicationContext.settingsDataStore
+  · val dayBoundaryHour: Flow<Int> = store.data.map { prefs -> prefs[Keys.DAY_BOUNDARY_HOUR] ?: DEFAULT_BOUNDARY_HOUR }
+  · suspend fun setDayBoundaryHour(hour: Int)：store.edit { it[Keys.DAY_BOUNDARY_HOUR] = hour }
+- private object Keys { val DAY_BOUNDARY_HOUR = intPreferencesKey("day_boundary_hour") }
+- const val DEFAULT_BOUNDARY_HOUR = 4（顶层 val，供全工程引用）
+
+二、改 app/src/main/java/com/gimw/arco/data/window/WindowPreferences.kt
+1) enum class WindowPreset { TODAY, YESTERDAY, LAST_7, LAST_30, ALL, SEASON }
+2) val WindowPreset.isSeasonPreset: Boolean get() = this == WindowPreset.SEASON
+3) data class WindowSelection 删除 customFrom/customTo，只保留 preset 与 seasonKey:
+   data class WindowSelection(val preset: WindowPreset, val seasonKey: String? = null)
+4) 新增纯函数 fun mapPresetOrNull(raw: String): WindowPreset? =
+   runCatching { WindowPreset.valueOf(raw) }.getOrNull()
+   —— 旧值 CUSTOM/SEASON_WHOLE/SEASON_PLAY 及任何脏串自动返回 null。
+5) explicitSelection 改用 mapPresetOrNull；删除 CUSTOM_FROM/CUSTOM_TO 读取与 isoDateOrNull；
+   WindowSelection(preset = preset, seasonKey = prefs[Keys.SEASON_KEY])。
+6) set(selection)：PRESET 写名；CUSTOM 键整体从 Keys 删除（window_custom_from/window_custom_to 不再读写，历史残键留在 pb 文件中无害）；SEASON_KEY 仅 preset.isSeasonPreset 时写、否则 remove。
+7) fun resolveWindow(selection, today: LocalDate, earliestEpochSecond: Long?, season: SeasonShape? = null, boundaryHour: Int): TimeWindow =
+   when (selection.preset) {
+     TODAY -> TimeWindow(today, today, boundaryHour)
+     YESTERDAY -> TimeWindow(today.minusDays(1), today.minusDays(1), boundaryHour)
+     LAST_7 -> TimeWindow(today.minusDays(6), today, boundaryHour)
+     LAST_30 -> TimeWindow(today.minusDays(29), today, boundaryHour)
+     ALL -> TimeWindow(earliestEpochSecond?.let { gameDay(it, boundaryHour) } ?: today, today, boundaryHour)
+     SEASON -> season?.let { s ->
+         if (s.wholeStart != null && s.wholeEnd != null) windowOfEndpoints(s.wholeStart, s.wholeEnd, boundaryHour) else null
+     } ?: TimeWindow(today.minusDays(29), today, boundaryHour)
+   }
+   import com.gimw.arco.domain.time.gameDay / windowOfEndpoints；删除旧 endpointWindow、epochToLocalDate 私有件（被 gameDay 取代）。
+8) fun effectiveSelection(explicit: WindowSelection?, seasons: List<SeasonShape>, today: LocalDate, boundaryHour: Int): WindowSelection {
+   val stillValid = explicit?.takeIf { saved -> !saved.preset.isSeasonPreset || seasons.any { it.seasonKey == saved.seasonKey } }
+   return stillValid
+       ?: seasons.firstOrNull { seasonCoversToday(it.wholeStart, it.wholeEnd, today, boundaryHour) }
+           ?.let { WindowSelection(WindowPreset.SEASON, seasonKey = it.seasonKey) }
+       ?: DEFAULT_WINDOW_SELECTION
+}
+9) fun seasonCoversToday(wholeStart: Long?, wholeEnd: Long?, today: LocalDate, boundaryHour: Int): Boolean {
+   val s = wholeStart ?: return false; val e = wholeEnd ?: return false
+   val from = gameDay(s, boundaryHour); val to = gameDay(e, boundaryHour)
+   return !today.isBefore(from) && !today.isAfter(to)
+}
+10) SeasonShape 删除 playStart/playEnd？——保留（不碍事，避免无谓改动映射层），仅 wholeStart/wholeEnd 被使用。
+
+三、改 app/src/main/java/com/gimw/arco/ui/screens/home/HomeViewModel.kt
+1) 新增 private val settings = SettingsPreferences(app)（import com.gimw.arco.data.settings.SettingsPreferences / DEFAULT_BOUNDARY_HOUR）。
+2) private fun today(boundaryHour: Int): LocalDate = gameDay(clock.instant().epochSecond, boundaryHour)
+   （import com.gimw.arco.domain.time.gameDay；旧无参 today() 删除）。
+3) windowFlow 的 combine 增加 settings.dayBoundaryHour（四参）：
+   combine(windowPrefs.explicitSelection, seasonFlow, earliestFlow, settings.dayBoundaryHour) { explicit, seasons, earliest, boundary ->
+     val shapes = seasons.map { it.toShape() }
+     val selection = effectiveSelection(explicit, shapes, today(boundary), boundary)
+     val picked = shapes.firstOrNull { it.seasonKey == selection.seasonKey }
+     WindowPlan(selection, resolveWindow(selection, today(boundary), earliest, picked, boundary), seasons)
+   }
+4) buildState 中 buildTrendBuckets 本阶段不动（boundary 透传属 P3，探针登记即可）；summarize 不动。
+5) 初始 state 的 window 改为 resolveWindow(DEFAULT_WINDOW_SELECTION, gameDay(clock.instant().epochSecond, DEFAULT_BOUNDARY_HOUR), null, boundaryHour = DEFAULT_BOUNDARY_HOUR)。
+6) 其余（requestedCount/loadMore/currentHour）一律保留，P3 再处理。
+
+四、改 app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt（只动窗口对话框相关）
+1) 删除 customPickerOpen 状态、CustomRangeDialog 调用块（277-287 行）与 WindowSheet 的 onRequestCustom 参数/实参（274 行）；
+   删除 CustomRangeDialog 函数本体；grep toUtcDayMillis / utcDayMillisToDate：若仅 CustomRangeDialog 使用则一并删除其定义，若别处仍用则保留。
+2) fixedPresets 改为 listOf(TODAY, YESTERDAY, LAST_7, LAST_30, ALL)（顺序！昨天在今天之下）。
+3) presetLabelRes：删 CUSTOM 分支，增 WindowPreset.YESTERDAY -> R.string.home_preset_yesterday；删 SEASON_WHOLE/SEASON_PLAY 分支，增 WindowPreset.SEASON -> R.string.home_preset_season。
+4) 删除 seasonOptionLabelRes / seasonOptionLabel 与 strings home_season_option_* 相关调用。
+5) selectionLabel：isSeasonPreset 判定保留（现 = ==SEASON）；赛季分支的标题直接用 season.name（不再拼「·全程」）；取不到 name 时回落 home_preset_season。
+6) WindowSheet 增加参数 boundaryHour: Int（调用处传 state.window.boundaryHour）。
+   固定区 onClick 不再有 when：一律 onPick(WindowSelection(preset))。
+7) 赛季区每赛季只渲染一行，SheetRow 升级为支持副文本：
+   fun SheetRow(label: String, subtitle: String? = null, selected: Boolean, onClick: () -> Unit)
+   - label bodyLarge 占满；subtitle 非 null 时在其下一行 bodySmall + onSurfaceVariant + tnum；
+   - 选中尾标改为 Icon(Icons.Outlined.Check, contentDescription=null, tint=primary)；删除「当前」文字（account_current 引用从本文件移除，string 本身保留，别删 key）。
+   赛季行：label = season.name；subtitle = 仅当 wholeStart/wholeEnd 均非 null 时
+   stringResource(R.string.home_window_range,
+       gameDay(season.wholeStart, boundaryHour).format(rangeDateFormatter),
+       gameDay(season.wholeEnd, boundaryHour).format(rangeDateFormatter))
+   （import com.gimw.arco.domain.time.gameDay）；selected = current.preset == SEASON && current.seasonKey == season.seasonKey；
+   onClick = onPick(WindowSelection(WindowPreset.SEASON, seasonKey = season.seasonKey))。
+8) 删除已无用 import：isSeasonPreset（若 selectionLabel 仍用则保留——本文件内 selectionLabel 仍调用，保留）、seasonOption 相关；新增 Icons.Outlined.Check import 与 gameDay import。
+
+五、strings.xml（app/src/main/res/values/strings.xml）
+- 新增 <string name="home_preset_yesterday">昨天</string>（紧挨 home_preset_today）。
+- 删除 home_preset_custom、home_season_option_whole、home_season_option_play 三个 key（改完后 grep 确认全工程无引用再删）。
+- 其余 key 一律不动。
+
+六、新建测试 app/src/test/java/com/gimw/arco/data/window/WindowResolveTest.kt
+纯 JVM（JUnit4），用 LocalDate.of(2026,3,2) 作为 today，时区无关（全部走 LocalDate 与 gameDay）。
+覆盖：
+1) mapPresetOrNull：6 个新名逐一命中；"CUSTOM"/"SEASON_WHOLE"/"SEASON_PLAY"/""/"XXX" → null。
+2) resolveWindow b=0：TODAY 端点为当天 00:00–23:59:59；YESTERDAY 端点为前一天；LAST_7 from=today−6；LAST_30 from=today−29。
+3) resolveWindow b=4：TODAY 端点 = 当天 04:00 至次日 03:59:59（用 LocalDateTime + ZONE 换 epoch 断言）；YESTERDAY = 昨天 04:00 至今天 03:59:59。
+4) ALL：earliestEpochSecond 给值时下界=gameDay(值,b)；null 时下界=today。
+5) SEASON：SeasonShape wholeStart/wholeEnd 给 2026-02-01 04:00 / 2026-03-10 03:59:59（b=4 断言 from/to）；端点为 null → 回退近 30 天。
+6) effectiveSelection：显式 LAST_7 保留；显式 SEASON 但 key 不在 seasons → 被覆盖今天的赛季接管（返回 SEASON + 该 key）；无赛季覆盖 → LAST_30。
+7) seasonCoversToday：b=4 时，今天凌晨 2 点的端点按游戏天仍可能覆盖今天（构造 wholeStart=今天02:00 点的 epoch → 游戏天为昨天，断言 today 不被覆盖；wholeStart=今天05:00 → 覆盖）。
+
+【收尾】分步 commit（逻辑/UI/测试可分 2–3 个），前缀 T9:。探针 .task/progress/T9b.md 增量写 doing→完成项→done（commit hash、遗留项）。最终报告 ≤200 字。

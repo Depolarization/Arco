@@ -1,0 +1,106 @@
+任务 T9c（图表数学重设计 P2 + 游玩页趋势/节奏改造 P3 的前半）。工程根：d:\AndroidStudioProjects\Arco。先读：T9-游玩页改版与逐局记录-设计.md（§4、§5、D2、D6、D7）、T9-实施计划.md（P2、P3 趋势/节奏部分）。
+
+【改前闸门】git status --short 确认无陌生改动。禁止跑 gradlew。只允许改动下列文件；OverviewSection、section_d 逐局区、AboutScreen、MyScreen 一律不碰。
+
+一、新建 app/src/main/java/com/gimw/arco/domain/util/ChartMath.kt（纯函数）
+package com.gimw.arco.domain.util
+1) fun niceTicks(min: Double, max: Double, targetCount: Int = 4): List<Double>
+   标准 nice-number：max<=min 返回 listOf(min)；
+   rawStep=(max-min)/targetCount；mag=10^floor(log10(rawStep))；f=rawStep/mag；
+   step=mag×(f<=1?1: f<=2?2: f<=5?5:10)；
+   从 floor(min/step)*step 到 ceil(max/step)*step 逐 step 出刻度（修正浮点：用 round 后取整控制，不得出现 0.30000000004）。
+2) fun wilsonBounds(wins: Int, losses: Int): ClosedFloatingPointRange<Double>?
+   n=wins+losses；n==0 → null；z=1.959964；p=wins/n；
+   denom=1+z*z/n；center=(p+z*z/(2*n))/denom；
+   half=(z*sqrt(p*(1-p)/n + z*z/(4*n*n)))/denom；
+   返回 center-half..center+half。
+3) 新建测试 app/src/test/java/com/gimw/arco/domain/util/ChartMathTest.kt：
+   - niceTicks：(0,4)=[0,1,2,3,4]；(0,10)=[0,5,10]；(0,7)=[0,2,4,6,8]；(0,1.5)=[0,0.5,1,1.5]；min=max 返回单值；min 非 0：(-3,3) 含对称刻度。
+   - wilsonBounds：n=1 胜：下界≈0.207、上界≈0.992（1e-3）；n=1 负：下界≈0.008、上界≈0.793；
+     n=100、50 胜：≈[0.404,0.596]（1e-3）；n=0 → null；区间始终在 [0,1]（端点不越界）。
+
+二、改 app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt（Canvas 自绘哑组件；组件内仍禁止中文，时间标签全由参数传入）
+1) 统一骨架：左 Y 轴列 40dp（刻度 labelSmall + tnum）；底 X 轴轴线 + 标签 reserve 18dp；横向网格线 outlineVariant alpha 0.5 贯穿绘图区；轴线 outlineVariant。
+2) BarChart（签名不变 data: List<Pair<String,Double>> + emptyContent）：
+   ticks=niceTicks(0.0, data.maxOf{it.second}.coerceAtLeast(1.0))；Y 域 [0,ticks.last]；
+   柱 8dp 宽、4dp 顶圆角、primary；空桶 0 高；X 标签沿用 sampleLabelIndices 抽样。
+3) LineChart 改为：
+   fun LineChart(
+     data: List<Double?>,
+     xLabels: List<String>,
+     modifier: Modifier = Modifier,
+     fixedMin: Double? = null,
+     fixedMax: Double? = null,
+     yTicks: List<Double>? = null,
+     yLabel: (Double) -> String = { String.format(Locale.US,"%.2f",it) },
+     confidence: List<ClosedFloatingPointRange<Double>?> = List(data.size){null},
+     baseline: Double? = null,
+     emptyContent: (@Composable () -> Unit)? = null,
+   )
+   - lo/hi = fixedMin/fixedMax ?: (yTicks 边界) ?: present 的 niceTicks(0?… ) —— 实际由调用方传 yTicks；组件内若都没给则 niceTicks(present.min(), present.max())。
+   - 逐 yTicks 出网格线与左轴标签（yLabel(it)）。
+   - confidence：每桶 i 若 data[i]!=null 且区间非空，primary 12% alpha 多边形带（沿上界正向、下界反向闭合）；n=0 桶无带。
+   - baseline：outlineVariant 1dp 虚线保留。
+   - 折线 2dp 圆角；每个非空点画 3dp primary 实心圆。
+   - X：xLabels.size 必须 == data.size；sampleLabelIndices 抽样后画在底部。
+   import kotlin.math 与 java.util.Locale。
+4) ActivityHoursChart 增加参数 hourLabels: List<String>（size 固定 7）：
+   - 轴线全宽；锚点小时 0/4/8/12/16/20/24，x=slot*h（h=24 恰在右缘）；
+   - 标签按锚点定位但做边缘防裁（标签左边距 coerceIn 0..width-labelW）；
+   - 24 桶柱体与当前小时高亮不变。
+5) 删除 ResultTimeline，新增 ResultFlow：
+   fun ResultFlow(results: List<String?>, modifier=Modifier, contentDescription: String?=null)
+   - results 空直接 return；BoxWithConstraints 取可用宽；
+     N=floor(widthPx/(6dp+2dp)).coerceAtLeast(1)；rows=ceil(size/N)；
+     块高 10dp、行间距 2dp；组件高=rows×10dp+(rows−1)×2dp；
+     blockW=(widthPx−(N−1)×2dp)/N（每行铺满；最后一行同样块宽、左对齐）；
+     顺序：行=i/N、列=i%N；2dp 圆角；颜色走 resultColor。
+   - resultColor：WIN/LOSE/FINISHED/UNFINISHED 映射不变；null（理论上不再有）走 hairline 50% alpha。
+   - contentDescription semantics 保留。
+
+三、改 app/src/main/java/com/gimw/arco/ui/screens/home/HomeContract.kt
+1) TrendBucket 增加 winCount: Int, loseCount: Int（放末尾）。
+2) buildTrendBuckets 增加参数 boundaryHour: Int；addBucket 的 TimeWindow 改为
+   TimeWindow(maxOf(bucketStart, window.from), bucketEnd, boundaryHour)；
+   TrendBucket 末两参填 summary.win/summary.lose。
+   （周/月锚点仍按日历周/月——游戏天换日不改变周一定义；只是桶端点带 boundaryHour。）
+3) 新建测试 app/src/test/java/com/gimw/arco/ui/screens/home/TrendBucketsTest.kt：
+   - b=0 与 b=4 各一组：在分界两侧布两局（3:59:59 与 4:00:00），断言日桶归属随 boundaryHour 翻转（matchCount 分布）；
+   - 空桶照铺（近 7 天 0 局 → 7 桶、winRate=null、winCount=0）；
+   - winCount/loseCount：3 胜 2 负桶数值正确；
+   - 粒度：窗口 30 天 DAY、100 天 WEEK、400 天 MONTH（断言桶数大致与 label 非空，周桶从周一开始）。
+
+四、改 app/src/main/java/com/gimw/arco/ui/screens/home/HomeViewModel.kt
+- buildState 中 buildTrendBuckets(matches, plan.window, today(plan.window.boundaryHour), plan.window.boundaryHour)。其余不动。
+
+五、改 app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt（只改 TrendSection 与 RhythmSection）
+1) TrendSection 三处调用：
+   - COUNTS：BarChart(data=buckets.map{it.label to it.matchCount.toDouble()}, emptyContent=empty)
+   - WIN_RATE：LineChart(
+       data=buckets.map{it.winRate},
+       xLabels=buckets.map{it.label},
+       fixedMin=0.0, fixedMax=1.0,
+       yTicks=listOf(0.0,.25,.5,.75,1.0),
+       yLabel={ String.format(Locale.US,"%.0f%%",it*100) },
+       confidence=buckets.map{ b -> if (b.winCount+b.loseCount>0) wilsonBounds(b.winCount,b.loseCount) else null },
+       baseline=0.5, emptyContent=empty)
+   - KDA：val kmax=buckets.mapNotNull{it.kda}.maxOrNull();
+       val kt=if(kmax!=null) niceTicks(0.0,kmax) else listOf(0.0)
+       LineChart(data=buckets.map{it.kda}, xLabels=buckets.map{it.label},
+         fixedMin=0.0, fixedMax=kt.last(), yTicks=kt,
+         yLabel={ if(kt[1]-kt[0]<1) String.format(Locale.US,"%.1f",it) else String.format(Locale.US,"%.0f",it) },
+         emptyContent=empty)
+   import com.gimw.arco.domain.util.*。
+2) RhythmSection 拆成两个独立 SectionCard：
+   - 卡一「活跃时段」：标题 + ActivityHoursChart(counts, currentHour, hourLabels=7 个 stringResource(R.string.home_hour_label, h)，h=[0,4,8,12,16,20,24]) + ChartEmpty 不变。
+   - 卡二「对局走势」：标题 + ResultFlow(results=timelineResults, contentDescription=stringResource(R.string.home_timeline_desc, summary.matchCount))；
+     下方图例 Row：result_win/result_lose/result_finished/result_unfinished 各配一个 10dp 色块（用 resultColor 同源色即可，简单 Canvas/drawCircle/Box 背景）；
+     底部小字 stringResource(home_timeline_desc, matchCount)。
+   - StreakCell ×3 本阶段保留在卡二最下方（T9d 再迁入总览，勿删）。
+3) 删除 ResultTimeline 相关 import。
+
+六、strings.xml
+- 新增 <string name="home_hour_label">%1$d 时</string>。
+- 其余不动（孤儿键 home_window_confirm 留待 P8）。
+
+【收尾】分 2–3 commit（ChartMath / 图表+契约+UI），前缀 T9:。探针 T9c.md 增量 doing→完成→done（hash、遗留）。报告 ≤200 字。

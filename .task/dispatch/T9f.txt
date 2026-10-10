@@ -1,0 +1,129 @@
+# T9f 派单 · P5：新增「逐局记录」一级页（UI + VM + 纯函数 + 单测）
+
+工程根：d:\AndroidStudioProjects\Arco。包 com.gimw.arco。禁止运行任何 gradlew / gradle 命令（构建由主代理串行执行）。
+完成标准：代码 + 单测写完，自行 git commit（消息前缀「T9: P5」，可拆 1-2 个 commit），报告写入 .task/progress/T9f.md（≤200 字：commit hash、新建/改动文件、新增用例数）。
+不要修改本派单列出之外的既有文件。导航接入是 P6（由主代理处理），你**不要改 ArcoNavHost.kt**。
+
+## 必读参照（先读再写）
+- 设计：T9-游玩页改版与逐局记录-设计.md §6（6.1 骨架 / 6.2 卡片与详情 / 6.3 聚合）。
+- BottomSheetScaffold 参照（只读工程）：D:\AndroidStudioProjects\GIGI\app\src\main\java\com\gigi\tcg\ui\screens\my\MyChallengePage.kt
+  重点：L194-245（rememberBottomSheetScaffoldState + rememberStandardBottomSheetState、sheetPeekHeight、sheetContent/content、
+  0.6 屏展开高的 BoxWithConstraints 高度算法、skipHiddenState 语义）。
+- 现有可直接用的件（签名先读）：
+  - ui/components：ResultTag(result, label)、ArcoAvatar(avatarType, avatarThumbKey, modifier, size)
+  - data/peers/PeerRepository.kt：createPeerRepository(context): PeerRepository；
+    fetchAndStore(selfGameUid, fromSec, toSec)（suspend，失败静默）
+  - data/local/LocalRepository.kt：observeAllForLevel(levelId): Flow<List<MatchEntity>>（本关卡所有人的局，playAt DESC）
+  - data/settings/SettingsPreferences.kt：dayBoundaryHour: Flow<Int>（默认 4）
+  - domain/time/GameDay.kt：dayBoundsEpoch(day, boundaryHour): Pair<Long,Long>（起 epoch 含、止 epoch 含）；gameDay(epoch, b)
+  - ui/login/LocalAccounts.kt：LocalAccounts.current 取当前账号（gameUid、isCurrent）
+- 实体：MatchEntity(gameUid, levelId, playAt, kill, death, assist, result, resultRaw, rawKv, schemaVersion, syncedAt, cloudSynced)；
+  ProfileEntity(gameUid, nickname, avatarType, avatarFullKey, avatarThumbKey, fetchedAt)。
+- VM factory 模式照 HomeViewModel.companion.factory。
+
+## 新建文件（包 app/src/main/java/com/gimw/arco/ui/screens/records/）
+
+### RecordsContract.kt —— 纯函数 + 类型，不碰 Android/Room/Context
+```
+data class DayEntry(val day: LocalDate, val count: Int)
+data class PeerPlayer(val gameUid: String, val nickname: String?,
+                      val avatarType: Int?, val avatarThumbKey: String?, val result: String?)
+data class GameGroup(val playAt: Long, val own: MatchEntity, val peers: List<PeerPlayer>)
+```
+- `fun dayEntries(ownMatchesDesc: List<MatchEntity>, boundaryHour: Int): List<DayEntry>`
+  按 gameDay(playAt, boundaryHour) 去重，计该天自己（仅自己）的局数，按天倒序。
+- `fun groupGames(selectedDay: LocalDate, boundaryHour: Int, allRowsDesc: List<MatchEntity>): List<GameGroup>`
+  先用 dayBoundsEpoch 取当天 [from,to]，过滤 allRowsDesc 中 playAt 在区间内的行（own+peer 都在）；
+  按 playAt 精确秒分组（无容差）；每组自己的行（gameUid=self 的那条）为 own；
+  同秒其他 uid → PeerPlayer（资料从行本身可得的字段构造；nickname 不在 MatchEntity 里⇒
+  PeerPlayer 的昵称/头像由调用方另行注入——见下方 VM 组装说明）；
+  产出按 playAt 倒序。没有 own 行的同秒组不产出（防御，理论不会发生）。
+- `fun weekdayLabel(day: LocalDate): String`：周一…周日（中文集中此处）。
+- VM 组装说明：PeerPlayer 的昵称/头像来自 LocalRepository.getProfile(gameUid)（suspend，VM 里查），
+  groupGames 先用 `fun peerPlayer(gameUid, result)` 或让 groupGames 收一个
+  `profileOf: (String) -> ProfileEntity?` 形参（推荐后者，纯函数可测）：
+  `groupGames(day, boundaryHour, selfUid, rows, profileOf)`。profileOf 返回 null 时昵称/头像字段全 null。
+- prettyRawKv：home 包那份跨包不可见。在本文件实现一个本包用的 raw 美化（kotlinx.serialization，
+  runCatching 解析成功 pretty print、失败原样），命名 prettyRaw。
+
+### RecordsViewModel.kt
+- 构造收 Application + selfGameUid；持有 LocalRepository、SettingsPreferences、
+  createPeerRepository(app)。
+- uiState：data class RecordsUiState(
+  val ready: Boolean, val days: List<DayEntry>, val selectedDay: LocalDate?,
+  val groups: List<GameGroup>, val boundaryHour: Int)
+- 流：combine(localRepo.observeAllForLevel(ArcoConstants.LEVEL_ID), settings.dayBoundaryHour){ rows, b -> … }
+  own = rows.filter { it.gameUid == selfGameUid }；days = dayEntries(own, b)；
+  selectedDay 维持规则：上次选中仍在 days ⇒ 保持，否则 days.firstOrNull()?.day；
+  groups = selectedDay 用 groupGames(…){ uid -> runBlocking? 不行 } ——
+  ⚠️ profiles 是 suspend 查询：state 组装时先取 `val profiles = localRepo.listProfiles()`（一次拿全，内存映射），
+  profileOf = { uid -> profiles.firstOrNull { it.gameUid == uid } }。
+- 触发同玩拉取（best-effort）：选中天/b 变化时用 viewModelScope.launch：
+  dayBoundsEpoch(selectedDay, b) → peerRepo.fetchAndStore(selfGameUid, from, to)。异常不向上抛。
+- fun selectDay(day)；fun prevDay()/nextDay()：只在 days 列表内移动，边界不动作（返回 Boolean 或由 UI 禁用均可）。
+- companion factory(app, selfGameUid) 照 HomeViewModel。
+
+### RecordsScreen.kt
+顶层 `@Composable fun RecordsScreen()`：LocalAccounts.current 取 isCurrent 账号，null 则 Box 留白（照 HomeScreen 态 6）；
+viewModel(key="records_$uid", factory=RecordsViewModel.factory(app, uid))。
+- BottomSheetScaffold（参数严格照 GIGI 参照）：
+  - rememberBottomSheetScaffoldState(bottomSheetState = rememberStandardBottomSheetState())；
+  - sheetPeekHeight = 96.dp（手柄 48 + 标题栏 48）；
+  - containerColor = MaterialTheme.colorScheme.surface（本页要底色，与 GIGI 透明场景不同）；
+  - sheetContent：BoxWithConstraints { Column(Modifier.fillMaxWidth().height(maxHeight*0.6f)) {
+      RecordsDockTitleBar(...)；RecordsPalette(...) } }
+    （0.6 系数照 GIGI dockExpandedContentHeightDp 的 BoxWithConstraints 做法；*0.6f 是 Dp 乘 Float，合法。）
+  - content = { pad -> RecordsBody(state, Modifier.fillMaxSize().padding(pad), onOpenDetail = …) }
+  - 🔴 绝不以代码改 sheetState（不调 expand/partialExpand/animateTo），档位用户手势独占。
+- RecordsDockTitleBar：Row 高 48dp：左 IconButton(Icons.Outlined.ChevronLeft)（首日 disabled）、
+  中 Text(selectedDay 格式 records_dock_date「M月d日」，titleMedium)、
+  右 IconButton(Icons.Outlined.ChevronRight)（末日 disabled）。
+- RecordsPalette：LazyColumn：days 每行
+  Column(Modifier.fillMaxWidth().clickable{selectDay}.then(选中→background(secondaryContainer)).padding(ArcoSpacing.lg))：
+  Text(records_palette_day「yyyy年M月d日」)；
+  Text(records_palette_sub「周X · N 局」，onSurfaceVariant)。
+- RecordsBody：切天时滚动归零（rememberScrollState/LaunchedEffect key=selectedDay）；
+  state.groups 每张 Card（12dp 圆角/16dp 内边距，Modifier.fillMaxWidth().clickable 打开详情）：
+  1. 首行 Row：Icon(Icons.Outlined.Schedule, null, 16dp) + Text(HH:mm，tnum) + Spacer(weight 1) +
+     ResultTag(own.result, label=四态中文 result_win/…)；
+  2. own.kill 非 null（三值任一）⇒ Text(records_match_kda「K x / D y / A z」，tnum)；无战绩不渲染任何替代文本；
+  3. 同玩仅昵称：peers 里 nickname 非空的取前 3，Text(records_play_with，bodySmall/onSurfaceVariant/maxLines=1/ellipsis)；
+     超出部分格式「A、B、C +N」（N=剩余人数，N>0 才加）；peers 为空或昵称全缺⇒整行不渲染。
+- 详情对话框：var detail by remember { mutableStateOf<GameGroup?>(null) }；
+  BasicAlertDialog(onDismissRequest={detail=null})：
+  - 标题 Text(records_detail_title：「M月d日 HH:mm」)；
+  - 自己结果 ResultTag + 自己 KDA（有战绩才显，口径同卡片）；
+  - 玩家列表：自己 + peers，每行 Row：ArcoAvatar(size=40.dp) + Column{
+      Text(昵称 ?: gameUid，titleSmall；昵称缺失用 UID)；Text(gameUid，bodySmall/onSurfaceVariant)} +
+      结果标签（ResultTag，label 四态中文；result 为 null ⇒ 不渲染标签）；
+  - 原始字段：TextButton 切换展开（records_raw_toggle 文案），展开显 prettyRaw(own.rawKv)（Monospace、可横向滚）；
+  - TextButton(records_close){detail=null}。
+
+## strings.xml（app/src/main/res/values/strings.xml）新增（只增不删，注意格式化参数索引写法）
+建议键（你可微调命名，但保持语义齐全）：
+- records_dock_date：%1$d月%2$d日
+- records_palette_day：%1$d年%2$d月%3$d日
+- records_palette_sub：周%1$s · %2$d 局
+- records_match_kda：K %1$s / D %2$s / A %3$s
+- records_play_with：与 %1$s 同玩%2$s   （%2$s 传「 +N」串或空串）
+- records_detail_title：%1$d月%2$d日 %3$s
+- records_raw_toggle：查看原始字段；records_raw_collapse：收起原始字段
+- records_close：关闭
+result_win/result_lose/result_finished/result_unfinished 已存在，直接复用。
+时间 HH:mm 格式化沿用 DateTimeFormatter（参照 HomeContract 的 labelClock 模式，本文件自带 formatter）。
+
+## 必须的单测（新建 app/src/test/java/com/gimw/arco/ui/screens/records/RecordsContractTest.kt）
+全部纯函数、无 Android：
+1. dayEntries：同游戏天去重计数（b=0 与 b=4 各构造：凌晨对局归天翻转）；倒序；空列表→空。
+2. groupGames：同秒 own+2 peers 合为一组（peers 数正确、按 playAt 倒序）；
+   不同秒分两组；profileOf 返回带昵称的 profile → PeerPlayer 昵称正确；
+   profileOf 返回 null → 昵称/头像 null 但组仍成立；无 own 的纯 peer 秒组不产出。
+3. weekdayLabel：周一…周日抽查 2 个。
+目标 8-10 用例。基线当前 154 用例/17 XML。
+
+## 易错点（务必照做）
+- JUnit `assertNotNull(x)` 返回 Unit，不能 `val r = assertNotNull(...)`；先赋值再断言。
+- 构造 MatchEntity 时所有必填字段都要给（rawKv 给 ""）；PeerPlayer 不要塞 kill/death。
+- 不要在 ViewModel 里 runBlocking 查 profile；用 listProfiles 预取映射。
+- 不要「再派核验代理」声称编译通过——你无法编译，报告只陈述事实。
+- Compose 里 Dp 不能直接与 Int 相乘；`maxHeight * 0.6f` 合法（Dp.times(Float)）。

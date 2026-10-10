@@ -1,0 +1,47 @@
+任务 T9a（P0 · domain 游戏天基础）。工程根：d:\AndroidStudioProjects\Arco。先读：T9-游玩页改版与逐局记录-设计.md（§7、D9、D12）、T9-实施计划.md（P0）。
+
+【改前闸门】开工先跑 git status --short：除已存在的 T9 文档与 .task 文件外不得有陌生改动；确认后开工。禁止跑任何 gradlew/构建命令（构建由主代理统一执行）。只允许改动下列文件，其他文件一律不碰。
+
+一、新建 app/src/main/java/com/gimw/arco/domain/time/GameDay.kt（纯函数，时区固定用 com.gimw.arco.domain.ArcoConstants.ZONE）：
+1) fun gameDay(epochSecond: Long, boundaryHour: Int): LocalDate
+   = Instant.ofEpochSecond(epochSecond).atZone(ZONE).minusHours(boundaryHour.toLong()).toLocalDate()
+2) fun dayBoundsEpoch(day: LocalDate, boundaryHour: Int): Pair<Long, Long>
+   起 = day.atStartOfDay(ZONE).plusHours(boundaryHour.toLong()).toEpochSecond()
+   止 = day.atStartOfDay(ZONE).plusHours(boundaryHour.toLong()).plusDays(1).minusSeconds(1).toEpochSecond()
+
+二、改 app/src/main/java/com/gimw/arco/domain/model/TimeWindow.kt：
+1) data class TimeWindow 增加构造参数 val boundaryHour: Int = 0（放在 from/to 之后）。
+2) fromEpochSecond = from.atStartOfDay(zone).plusHours(boundaryHour.toLong()).toEpochSecond()
+3) toEpochSecond = to.atStartOfDay(zone).plusHours(boundaryHour.toLong()).plusDays(1).minusSeconds(1).toEpochSecond()
+   （days/contains/fromEpochMilli/toEpochMilli 复用上述端点，口径自然正确）
+4) 新增顶层工厂 fun windowOfEndpoints(fromSec: Long, toSec: Long, boundaryHour: Int = 0): TimeWindow
+   = TimeWindow(gameDay(fromSec, boundaryHour), gameDay(toSec, boundaryHour), boundaryHour)
+   放在 domain/time/GameDay.kt 中（需 import TimeWindow），供后续赛季/ALL 分支使用。
+
+三、改 app/src/main/java/com/gimw/arco/domain/stats/MatchStats.kt：
+1) enum class MatchOutcome 删除 UNKNOWN，只留 WIN, LOSE, FINISHED, UNFINISHED；更新类注释。
+2) fun Match.outcome() 的 else 分支返回 MatchOutcome.FINISHED（用户裁决 D9：未识别 resultRaw 归入「完成」）；更新 KDoc（不再有未知）。
+3) MatchStatsSummary 删除 unknown 字段；summarize 内删除 unknown 计数；构造调用同步。
+4) activeDays 改为：localTimes.map { gameDay(it.toEpochSecond(), window.boundaryHour) }.distinct().size
+   （import com.gimw.arco.domain.time.gameDay）。其余口径一律不动。
+
+四、新建测试 app/src/test/java/com/gimw/arco/domain/time/GameDayTest.kt：
+- boundaryHour=0：与 Asia/Shanghai 自然日一致。
+- boundaryHour=4：03:59:59 归前一天、04:00:00 归当天；23:59:59 归当天。
+- dayBoundsEpoch：b=0 时起点 00:00:00、终点 23:59:59；b=4 时起点当天 04:00:00、终点次日 03:59:59（用 Pair 端点 epoch 断言）。
+- windowOfEndpoints：用 b=4 的一对端点构造，from/to LocalDate 正确、boundaryHour 透传、contains 端点命中。
+
+五、改 app/src/test/java/com/gimw/arco/domain/stats/MatchStatsEdgeCasesTest.kt：
+1) 用例 unknownResultEntersNoDenominatorAndBreaksStreak 改写并改名为 unmappedResultTreatedAsFinished：
+   中间局 result=null（映射未命中）现归入 FINISHED：stats.finished=1；win=2/lose=0；胜率 1.0；
+   statsMatchCount=2；totalKill=7（该局 KDA 不进 Σ）；最长连胜=1（FINISHED 中断连段）；currentStreak=1。
+   删除全部 stats.unknown 断言。
+2) 新增用例 timeWindowBoundaryHour4：TimeWindow(LocalDate.of(2026,3,1), LocalDate.of(2026,3,1), boundaryHour=4)，
+   断言 fromEpochSecond = 2026-03-01 04:00:00 的 epoch、toEpochSecond = 2026-03-02 03:59:59 的 epoch、
+   days=1；contains 对 03:59:59（出窗）与 04:00:00（入窗）的判定。
+3) 全文件搜索 unknown/UNKNOWN：除改名后的用例外不得残留对 stats.unknown 或 MatchOutcome.UNKNOWN 的引用。
+
+六、检查 app/src/test/java/com/gimw/arco/domain/stats/GameRecordsAcceptanceTest.kt：
+若引用 MatchOutcome.UNKNOWN 或 summary.unknown，同步改写；该验收用例的窗口 boundaryHour 默认 0，现有数值断言应保持不变（核对即可，不要改数值）。
+
+【收尾】分步 commit，前缀 T9:（实现一个 commit、测试一个 commit 即可）。探针 .task/progress/T9a.md 增量更新：开工 doing → 完成项 → 收工 done（含 commit hash）。最终报告 ≤200 字：改动文件清单 + commit hash + 一句遗留问题（或「无」）。

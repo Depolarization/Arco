@@ -1,0 +1,106 @@
+# T9e 派单 · P4：云端公开对局拉取 + 落库（代码部分；控制台视图由主代理另行创建）
+
+工程根：d:\AndroidStudioProjects\Arco。包 com.gimw.arco。禁止运行任何 gradlew / gradle 命令（构建由主代理串行执行）。
+完成标准：代码 + 单测写完，自行 git commit（消息前缀「T9: P4」，可拆 1-2 个 commit），报告写入 .task/progress/T9e.md（≤200 字：commit hash、新增/改动文件、新增用例数）。
+不要修改本派单列出之外的文件。不要碰 strings.xml（本任务无新文案）。
+
+## 背景事实（直接采信，勿重新设计）
+- 云端已改 PostgreSQL + PostgREST。网关三硬约束：盐未配零请求；写唯一出口白名单；每行 cloud_uid。
+- pagedSelect(accessToken, table){offset -> query} 已存在（PAGE_SIZE=200，MAX_PAGES=1000）。pgRowToMap 把数字行解析成 Map<String,Any?>（整数→Long、小数→Double、null→null、字符串→String）。
+- 会话 ensureSession(gameUid)：用「自己的」gameUid 登录。CloudException.Disabled = 盐未配，属正常态。
+- MatchEntity 复合主键 (gameUid, levelId, playAt)，rawKv 列 NOT NULL。
+- ArcoConstants.LEVEL_ID="7027512957"、ArcoConstants.MAPPING_SCHEMA_VERSION=2。
+- 云端视图列：play_at(bigint) / game_uid(text) / result(text) / nickname(text, 可空) / avatar_type(int, 可空) / avatar_thumb_key(text, 可空)。
+
+## 改动清单
+
+### 1. CloudBaseHttp.kt
+ALLOWED_TABLES 增加 "arco_public_games"。
+
+### 2. CloudGateway.kt（接口同文件新增 DTO）
+```
+data class PublicGameRow(
+    val playAt: Long, val gameUid: String, val result: String?,
+    val nickname: String?, val avatarType: Int?, val avatarThumbKey: String?,
+)
+data class PublicGamesResult(
+    val ok: Boolean, val message: String? = null, val rows: List<PublicGameRow> = emptyList(),
+) { companion object { val DISABLED = PublicGamesResult(false, CloudBaseGateway.MESSAGE_DISABLED) } }
+```
+接口新增：`suspend fun fetchPublicGames(gameUid: String, fromSec: Long, toSec: Long): PublicGamesResult`
+
+### 3. CloudBaseGateway.kt
+- companion 增 `const val TABLE_PUBLIC_GAMES = "arco_public_games"`。
+- 实现 fetchPublicGames：ensureSession(gameUid)（Disabled→PublicGamesResult.DISABLED，其它 CloudException→ok=false+message）；
+  然后 pagedSelect 查视图，查询串（offset 形参照 pagedSelect 约定）：
+  `play_at=gte.${enc(fromSec.toString())}&play_at=lte.${enc(toSec.toString())}&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset`
+  （enc 是文件里已有的 URLEncoder 封装；Long 直接拼字符串。）
+- 映射纯函数（internal，供单测）：`internal fun mapPublicGameRow(m: Map<String,Any?>): PublicGameRow?`，
+  playAt = (m["play_at"] as? Number)?.toLong()，gameUid = m["game_uid"]?.toString()；两者任一缺失→返回 null（该行跳过）。
+  result/nickname 取字符串（Number 之外类型用 toString 兜底，null 透传）；
+  avatarType = (m["avatar_type"] as? Number)?.toInt()；avatarThumbKey 同 result 口径。
+
+### 4. NoopCloudGateway.kt
+override fetchPublicGames = PublicGamesResult.DISABLED。
+
+### 5. MatchDao.kt
+新增：
+`@Query("SELECT * FROM matches WHERE levelId=:levelId ORDER BY playAt DESC") fun observeAllForLevel(levelId: String): Flow<List<MatchEntity>>`
+
+### 6. ProfileDao.kt
+新增：`@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertIgnore(profiles: List<ProfileEntity>)`
+（⚠️ 不得用现有 REPLACE upsert：peer 资料缺 avatar_full_key，REPLACE 会覆盖本机自己的完整资料。）
+
+### 7. LocalRepository.kt
+新增三方法（风格照现有，IO 分发）：
+- `fun observeAllForLevel(levelId: String): Flow<List<MatchEntity>>` → dao 同名
+- `suspend fun appendPeerMatches(matches: List<MatchEntity>)` → matchDao.insertAll（IGNORE）
+- `suspend fun insertPeerProfiles(profiles: List<ProfileEntity>)` → profileDao.insertIgnore
+
+### 8. 新增 app/src/main/java/com/gimw/arco/data/peers/PeerRepository.kt
+职责：拉公开对局 → 映射成本地实体 → IGNORE 落库。失败静默（调用方不关心错误）。
+为可单测，结构如下：
+```
+interface PeerStore {
+    suspend fun saveMatches(rows: List<MatchEntity>)
+    suspend fun saveProfiles(rows: List<ProfileEntity>)
+}
+class PeerRepository(private val gateway: CloudGateway, private val store: PeerStore) {
+    suspend fun fetchAndStore(selfGameUid: String, fromSec: Long, toSec: Long) {
+        val result = gateway.fetchPublicGames(selfGameUid, fromSec, toSec)
+        if (!result.ok) return
+        val peers = result.rows.filter { it.gameUid != selfGameUid }
+        val now = System.currentTimeMillis() / 1000L
+        store.saveMatches(peers.map { publicRowToMatchEntity(it, now) })
+        store.saveProfiles(peers.mapNotNull { publicRowToProfile(it, now) }) // 昵称/头像全 null 的行→null 跳过
+    }
+}
+```
+- publicRowToMatchEntity（internal 纯函数）：
+  MatchEntity(gameUid=r.gameUid, levelId=ArcoConstants.LEVEL_ID, playAt=r.playAt,
+  kill=null, death=null, assist=null, result=r.result, resultRaw=null, rawKv="",
+  schemaVersion=ArcoConstants.MAPPING_SCHEMA_VERSION, syncedAt=now, cloudSynced=true)
+- publicRowToProfile（internal 纯函数）：nickname/avatarType/avatarThumbKey 全 null → null；
+  否则 ProfileEntity(gameUid, nickname, avatarType, avatarFullKey=null, avatarThumbKey, fetchedAt=now)
+- 另在同文件提供 Android 接线工厂（照 SyncOrchestrator 的模式：BuildConfigSaltProvider，available 才 CloudBaseGateway(CloudBaseHttpImpl(), salt)，否则 NoopCloudGateway()）：
+  `fun createPeerRepository(context: Context): PeerRepository`，store 的 Android 实现拿 ArcoDatabase.getInstance(context) 直接调 matchDao.insertAll / profileDao.insertIgnore。
+  （不要在此文件里 new LocalRepository 也可；二选一，保持简单。）
+
+## 必须的单测（全部 fake，不碰网络/DB）
+1. 在 CloudBaseGatewayTest（其 FakeHttp 已支持分页/记录 query）或新建 PublicGamesGatewayTest：
+   - 查询串包含 play_at=gte./play_at=lte.、order=play_at.asc、limit=200；
+   - 两页分页（201 行）正常拼接；
+   - 空盐→DISABLED 且 signinCalls=0；
+   - mapPublicGameRow：数字/字符串/null 各字段映射，缺 playAt 或 gameUid→null；
+   - pgSelect 抛 CloudException → ok=false 不抛出。
+2. 新建 PeerRepositoryTest：fake gateway + fake PeerStore（记录调用）：
+   - 正常落库：match 数与 profile 数正确；selfGameUid 行被过滤；
+   - 全 null 资料的 peer 不进 profiles；
+   - gateway 返回 DISABLED/ok=false：一次 store 调用都没有、不抛异常；
+   - 断言落库 MatchEntity：K/D/A=null、rawKv=""、cloudSynced=true、levelId 正确。
+新增用例目标 9-12 个。基线当前 141 用例/16 XML。
+
+## 易错点（前序任务教训，务必照做）
+- JUnit `assertNotNull(x)` 返回 Unit，不能 `val r = assertNotNull(...)`；要先赋值再断言。
+- 数字类型一律先 `as? Number` 再 toLong()/toInt()（pgRowToMap 产出 Long 或 Double）。
+- 不要「再派核验代理」声称编译通过——你无法编译。报告只陈述事实。
