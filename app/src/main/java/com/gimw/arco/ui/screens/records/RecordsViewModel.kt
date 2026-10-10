@@ -49,13 +49,15 @@ class RecordsViewModel(
         localRepo.observeAllForLevel(ArcoConstants.LEVEL_ID),
         settings.dayBoundaryHour,
         heldDay,
-    ) { rows, boundary, held ->
-        val own = rows.filter { it.gameUid == selfGameUid }
+        settings.ignoreFinished,
+    ) { rows, boundary, held, ignoreFinished ->
+        val visibleRows = filterVisibleRows(rows, selfGameUid, ignoreFinished)
+        val own = visibleRows.filter { it.gameUid == selfGameUid }
         val days = dayEntries(own, boundary)
         val selected = held?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
         val profiles = localRepo.listProfiles()
         val groups = selected?.let { day ->
-            groupGames(day, boundary, selfGameUid, rows) { uid ->
+            groupGames(day, boundary, selfGameUid, visibleRows) { uid ->
                 profiles.firstOrNull { it.gameUid == uid }
             }
         }.orEmpty()

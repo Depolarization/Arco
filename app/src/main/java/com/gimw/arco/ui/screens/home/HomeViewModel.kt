@@ -22,6 +22,7 @@ import com.gimw.arco.data.window.effectiveSelection
 import com.gimw.arco.data.window.resolveWindow
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
+import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.domain.stats.summarize
 import com.gimw.arco.domain.time.gameDay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -63,6 +64,7 @@ class HomeViewModel(
         val selection: WindowSelection,
         val window: TimeWindow,
         val seasons: List<SeasonEntity>,
+        val ignoreFinished: Boolean,
     )
 
     private val windowFlow = combine(
@@ -70,13 +72,19 @@ class HomeViewModel(
         seasonFlow,
         earliestFlow,
         settings.dayBoundaryHour,
-    ) { explicit, seasons, earliest, boundary ->
+        settings.ignoreFinished,
+    ) { explicit, seasons, earliest, boundary, ignoreFinished ->
         val shapes = seasons.map { it.toShape() }
         val today = today(boundary)
         val selection = effectiveSelection(explicit, shapes, today, boundary)
         // 只把「这次选择真正指向的那个赛季」交给纯函数，其它赛季一概不参与窗口计算
         val picked = shapes.firstOrNull { it.seasonKey == selection.seasonKey }
-        WindowPlan(selection, resolveWindow(selection, today, earliest, picked, boundary), seasons)
+        WindowPlan(
+            selection,
+            resolveWindow(selection, today, earliest, picked, boundary),
+            seasons,
+            ignoreFinished,
+        )
     }
 
     private fun buildState(
@@ -84,19 +92,35 @@ class HomeViewModel(
         records: List<MatchEntity>,
         earliest: Long?,
     ): HomeUiState {
-        val matches = records.map { it.toDomainMatch() }
+        // R-06：在「可见序列」上做统计——隐藏的 FINISHED 不打断连段，也不进任何口径；数据本身照存照传。
+        val visibleRecords = if (plan.ignoreFinished) {
+            records.filter { it.result != MatchResults.FINISHED }
+        } else {
+            records
+        }
+        val matches = visibleRecords.map { it.toDomainMatch() }
         return HomeUiState(
             selection = plan.selection,
             window = plan.window,
             ready = true,
             summary = summarize(matches, plan.window),
-            records = records,
+            records = visibleRecords,
             buckets = buildTrendBuckets(matches, plan.window, today(plan.window.boundaryHour), plan.window.boundaryHour),
             hasAnyLocalRecord = earliest != null,
             currentHour = currentHour(),
             seasons = plan.seasons,
         )
     }
+
+    /**
+     * R-06 开关当前值，供 Screen 控制 FINISHED 图例/段位的可见性。
+     * （HomeUiState 位于 HomeContract.kt，本单不允许改动该文件，故 flag 以独立流暴露。）
+     */
+    val ignoreFinished: StateFlow<Boolean> = settings.ignoreFinished.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        initialValue = true,
+    )
 
     val uiState: StateFlow<HomeUiState> = windowFlow
         .flatMapLatest { plan ->

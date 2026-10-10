@@ -6,6 +6,7 @@ package com.gimw.arco.ui.screens.records
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import com.gimw.arco.domain.time.gameDay
 import kotlinx.serialization.json.Json
@@ -40,6 +41,18 @@ fun dayEntries(ownMatchesDesc: List<MatchEntity>, boundaryHour: Int): List<DayEn
     ownMatchesDesc.groupBy { gameDay(it.playAt, boundaryHour) }
         .map { (day, rows) -> DayEntry(day, rows.size) }
         .sortedByDescending { it.day }
+
+/**
+ * R-06 可见性过滤：忽略完成对局时，只移除「自己的 FINISHED 行」（整卡随之消失）；
+ * 他人（peer）任何结果一律保留（完成局仍上云，他人侧不受影响）。
+ */
+fun filterVisibleRows(
+    allRowsDesc: List<MatchEntity>,
+    selfUid: String,
+    ignoreFinished: Boolean,
+): List<MatchEntity> =
+    if (!ignoreFinished) allRowsDesc
+    else allRowsDesc.filterNot { it.gameUid == selfUid && it.result == MatchResults.FINISHED }
 
 /**
  * 选定天的对局分组（§6.3 精确秒、无容差）：先按 dayBoundsEpoch 闭区间裁行，再按 playAt 相等聚合。

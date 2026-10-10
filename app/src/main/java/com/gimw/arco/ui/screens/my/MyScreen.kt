@@ -115,18 +115,45 @@ fun MyScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.padding(top = 8.dp)) {
+                    // R-05：toggle group 撑满可用宽度，两按钮等权平分。
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) {
                         val options = listOf(0 to R.string.my_boundary_0, 4 to R.string.my_boundary_4)
                         options.forEachIndexed { index, (hour, labelRes) ->
                             SegmentedButton(
                                 selected = boundaryHour == hour,
                                 onClick = { scope.launch { prefs.setDayBoundaryHour(hour) } },
                                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                                modifier = Modifier.weight(1f),
                             ) {
                                 Text(stringResource(labelRes))
                             }
                         }
                     }
+                }
+                // R-06：「忽略完成对局」纯可见性开关；整行点击切换，Switch 自身不接收点击。
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                val ignoreFinished by prefs.ignoreFinished
+                    .collectAsStateWithLifecycle(initialValue = true)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { scope.launch { prefs.setIgnoreFinished(!ignoreFinished) } }
+                        .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.my_ignore_finished_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            stringResource(R.string.my_ignore_finished_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = ignoreFinished, onCheckedChange = null)
                 }
             }
         }

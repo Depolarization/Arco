@@ -120,6 +120,7 @@ fun HomeScreen() {
 @Composable
 private fun HomeContent(vm: HomeViewModel) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val ignoreFinished by vm.ignoreFinished.collectAsStateWithLifecycle()
     val syncState = LocalSyncState.current
     val syncActions = LocalSyncActions.current
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -193,10 +194,10 @@ private fun HomeContent(vm: HomeViewModel) {
                 }
 
                 summary != null -> {
-                    item(key = "section_a") { OverviewSection(summary) }
+                    item(key = "section_a") { OverviewSection(summary, ignoreFinished) }
                     item(key = "section_b") { TrendSection(state.buckets) }
                     item(key = "section_c") {
-                        RhythmSection(summary, state.currentHour, state.timelineResults)
+                        RhythmSection(summary, state.currentHour, state.timelineResults, ignoreFinished)
                     }
                 }
             }
@@ -422,7 +423,7 @@ private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Uni
 }
 
 @Composable
-private fun OverviewSection(summary: MatchStatsSummary) {
+private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean) {
     SectionCard(R.string.home_section_overview) {
         Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
             // T9 §3：8 格 2 列；最长连胜/连败、当前连胜由节奏区迁入
@@ -465,15 +466,21 @@ private fun OverviewSection(summary: MatchStatsSummary) {
             )
         }
         HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))
-        SegmentedBar(summary.win, summary.lose, summary.finished, summary.unfinished)
-        Spacer(Modifier.height(ArcoSpacing.sm))
-        // 图例：标签 + 计数 + 百分比（分母 = N，0% 照出）
-        val legend = listOf(
-            stringResource(R.string.result_win) to summary.win,
-            stringResource(R.string.result_lose) to summary.lose,
-            stringResource(R.string.result_finished) to summary.finished,
-            stringResource(R.string.result_unfinished) to summary.unfinished,
+        // R-06：忽略完成对局时，完成段传 0（条上不出现）；统计 summary 已是过滤后口径。
+        SegmentedBar(
+            summary.win,
+            summary.lose,
+            if (ignoreFinished) 0 else summary.finished,
+            summary.unfinished,
         )
+        Spacer(Modifier.height(ArcoSpacing.sm))
+        // 图例：标签 + 计数 + 百分比（分母 = N，0% 照出）；忽略完成对局时整行不渲染，chunked(2) 自然重排。
+        val legend = buildList {
+            add(stringResource(R.string.result_win) to summary.win)
+            add(stringResource(R.string.result_lose) to summary.lose)
+            if (!ignoreFinished) add(stringResource(R.string.result_finished) to summary.finished)
+            add(stringResource(R.string.result_unfinished) to summary.unfinished)
+        }
         legend.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.lg)) {
                 row.forEach { (label, count) ->
@@ -574,7 +581,12 @@ private fun metricLabelRes(metric: TrendMetric): Int = when (metric) {
 
 // ── 分区 C · 节奏（T9 §5：拆两张卡）────────────────────────────
 @Composable
-private fun RhythmSection(summary: MatchStatsSummary, currentHour: Int, timelineResults: List<String?>) {
+private fun RhythmSection(
+    summary: MatchStatsSummary,
+    currentHour: Int,
+    timelineResults: List<String?>,
+    ignoreFinished: Boolean,
+) {
     val hourAnchors = intArrayOf(0, 4, 8, 12, 16, 20)
     Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
         SectionCard(R.string.home_active_hours) {
@@ -591,10 +603,11 @@ private fun RhythmSection(summary: MatchStatsSummary, currentHour: Int, timeline
                 contentDescription = stringResource(R.string.home_timeline_desc, summary.matchCount),
             )
             Spacer(Modifier.height(ArcoSpacing.md))
+            // R-06：FINISHED 图例随开关隐藏；timelineResults 已由 VM 过滤，此处不再过滤。
             Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
                 FlowLegend(R.string.result_win, "WIN")
                 FlowLegend(R.string.result_lose, "LOSE")
-                FlowLegend(R.string.result_finished, "FINISHED")
+                if (!ignoreFinished) FlowLegend(R.string.result_finished, "FINISHED")
                 FlowLegend(R.string.result_unfinished, "UNFINISHED")
             }
             Spacer(Modifier.height(ArcoSpacing.sm))

@@ -165,4 +165,8 @@
     <string name="records_raw_toggle">查看原始字段</string>
     <string name="records_raw_collapse">收起原始字段</string>
     <string name="records_close">关闭</string>
+
+    <!-- ── T10b · R-06 忽略完成对局（纯可见性开关）── -->
+    <string name="my_ignore_finished_title">忽略完成对局</string>
+    <string name="my_ignore_finished_subtitle">完成局不计入游玩统计，也不在逐局记录中显示</string>
 </resources>
