@@ -21,4 +21,15 @@ interface SeasonDao {
 
     @Query("SELECT * FROM seasons")
     suspend fun listAll(): List<SeasonEntity>
+
+    // 数据文档 §10.5.2 补丁 3（修法 a）：本地赛季表是否有任一行覆盖给定自然日。
+    // 任一端点缺失的行不参与计数；两端点齐全且与 [dayStartSec, dayEndSec] 有交集即覆盖。
+    @Query(
+        """SELECT COUNT(*) FROM seasons
+          WHERE COALESCE(playStart, wholeStart) IS NOT NULL
+            AND COALESCE(playEnd, wholeEnd) IS NOT NULL
+            AND COALESCE(playStart, wholeStart) <= :dayEndSec
+            AND COALESCE(playEnd, wholeEnd) >= :dayStartSec"""
+    )
+    suspend fun countCoveringDay(dayStartSec: Long, dayEndSec: Long): Int
 }

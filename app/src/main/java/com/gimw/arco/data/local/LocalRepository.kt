@@ -3,6 +3,7 @@ package com.gimw.arco.data.local
 import android.content.Context
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.PlayProbeEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
@@ -65,6 +66,22 @@ class LocalRepository(context: Context) {
 
     suspend fun listSeasons(): List<SeasonEntity> = withContext(Dispatchers.IO) {
         database.seasonDao().listAll()
+    }
+
+    // 数据文档 §10.5.2 补丁 3（修法 a）：本地赛季表是否覆盖给定自然日。
+    suspend fun seasonCoversToday(dayStartSec: Long, dayEndSec: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            database.seasonDao().countCoveringDay(dayStartSec, dayEndSec) > 0
+        }
+
+    // 探测快照按账号读写（数据文档 §10.5.2 补丁 1）。
+    suspend fun getPlayProbe(gameUid: String, levelId: String): PlayProbeEntity? =
+        withContext(Dispatchers.IO) {
+            database.playProbeDao().get(gameUid, levelId)
+        }
+
+    suspend fun upsertPlayProbe(row: PlayProbeEntity) = withContext(Dispatchers.IO) {
+        database.playProbeDao().upsert(row)
     }
 
     suspend fun upsertProfile(profile: ProfileEntity) = withContext(Dispatchers.IO) {

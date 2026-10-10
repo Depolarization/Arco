@@ -1,0 +1,156 @@
+# 派单 T11a · 两段式同步（方案 A）+ 切号自动同步（方案 B，无 token 预热）
+
+> 你是施工子代理。先读三份文件再动手：
+> 1. `ARCO-段位系统-数据获取技术文档.md` §10.5（🔴 五条派单补丁，逐条落实）、§10.1/§10.2
+> 2. `ARCO-段位系统-执行提示词.md`
+> 3. 本派单
+> 纪律：禁止跑 gradlew / 任何构建命令（主代理串行构建）；不新增任何文案/strings/权限/receiver；
+> 探针增量写 `.task/progress/T11a.md`；完成后报告 ≤200 字。commit 前缀 `T11a:`。
+
+## 背景（已实测，不必再验证）
+
+- 冷启动 `AppGate.kt:381 LaunchedEffect(Unit){vm.autoSync()}` → `sync(force=false)`；
+  12h 节流在 `SyncOrchestrator.kt:96-102` 提前 return `Throttled`，整次同步（含 S6 赛季抓取）被吞。
+- `sync_state` 以 `(gameUid, levelId)` 为键，已按账户隔离。
+- 单关 `levels/play_time` 实测：请求 20B / 响应 **290B**（Content-Length 同值，200 success），调用 ~0.14s。
+- `KeepAliveWorker` 已复用同一 `SyncOrchestrator.sync(force=false)`，本任务改造后它自动变成「先探测再决定」。
+  🔴 不许新增第二个定时任务。
+
+## 施工任务
+
+### 1. 新增探测快照表（按账号存，补丁 1）
+
+- 新建 entity `data/local/entity/PlayProbeEntity.kt`：
+  `@Entity(tableName="play_probe", primaryKeys=["gameUid","levelId"])`
+  字段：`gameUid: String, levelId: String, lastPlayAtSec: Long?, totalPlaySeconds: Long?, probedAtMs: Long`
+- 新建 `data/local/dao/PlayProbeDao.kt`：`@Insert(onConflict=REPLACE) suspend fun upsert(row)`；
+  `@Query("SELECT * FROM play_probe WHERE gameUid=:gameUid AND levelId=:levelId") suspend fun get(...)`
+- `ArcoDatabase.kt`：entities 加 `PlayProbeEntity::class`；`version = 3`；
+  新增 `MIGRATION_2_3`：`CREATE TABLE IF NOT EXISTS play_probe (...)`（与 Room 生成 DDL 完全一致）；
+  builder 改 `.addMigrations(MIGRATION_1_2, MIGRATION_2_3)`。🔴 禁 fallbackToDestructiveMigration。
+- `LocalRepository.kt`：加 `getPlayProbe(gameUid, levelId)`、`upsertPlayProbe(row)`（Dispatchers.IO）。
+
+### 2. 赛季覆盖今天的判据（补丁 3，采用修法 a）
+
+- `SeasonDao.kt` 加：
+```kotlin
+@Query("""SELECT COUNT(*) FROM seasons
+  WHERE COALESCE(playStart, wholeStart) IS NOT NULL
+    AND COALESCE(playEnd, wholeEnd) IS NOT NULL
+    AND COALESCE(playStart, wholeStart) <= :dayEndSec
+    AND COALESCE(playEnd, wholeEnd) >= :dayStartSec""")
+suspend fun countCoveringDay(dayStartSec: Long, dayEndSec: Long): Int
+```
+- `LocalRepository.kt` 加 `suspend fun seasonCoversToday(dayStartSec, dayEndSec): Boolean = countCoveringDay(...) > 0`。
+- 「今天」= Asia/Shanghai 时区当前自然日 [00:00:00, 23:59:59] 的 epoch 秒；复用工程既有时间工具
+  （先 grep `ZoneId.of("Asia/Shanghai")` / domain/time 下现有设施，禁止新写一套）。
+
+### 3. 纯决策函数（全部判定集中于此，禁散落各处）
+
+新建 `domain/sync/ProbeDecision.kt`（零 Android 依赖）：
+
+```kotlin
+data class ProbeSnapshot(
+    val lastPlayAtSec: Long?,
+    val totalPlaySeconds: Long?,
+    val probedAtMs: Long,
+)
+
+enum class FullSyncReason { NONE, FIRST_RUN, CHANGED, FORCED_12H, SEASON_GAP }
+
+data class ProbeDecision(val runFull: Boolean, val reason: FullSyncReason)
+
+/**
+ * @param minIntervalMs 全量兜底间隔（= ArcoConstants.SYNC_MIN_INTERVAL_MS，12h）
+ */
+fun decideFullSync(
+    current: ProbeSnapshot?,
+    cached: ProbeSnapshot?,
+    lastFullSuccessAtMs: Long?,
+    nowMs: Long,
+    seasonCoversToday: Boolean,
+    minIntervalMs: Long,
+): ProbeDecision
+```
+
+规则（按优先级，先命中先返回；代码注释写明每条对应数据文档 §10.5.2 的哪条补丁）：
+1. `current == null || cached == null` → `FIRST_RUN`（runFull）
+2. `!seasonCoversToday` → `SEASON_GAP`（runFull）——保证新赛季首日 S6 必跑、边界必刷新、段位必重算
+3. `lastFullSuccessAtMs == null || nowMs - lastFullSuccessAtMs >= minIntervalMs` → `FORCED_12H`（runFull）
+4. `current.lastPlayAtSec != cached.lastPlayAtSec || current.totalPlaySeconds != cached.totalPlaySeconds`
+   → `CHANGED`（runFull）
+5. 其余 → `NONE`（skip full）
+
+`ArcoConstants.kt` 加常量 `PROBE_MIN_INTERVAL_MS = 90_000L`（探测自身最小间隔，防前后台切来切去；
+只挡探测，不挡 force=true 的手动同步）。
+
+### 4. SyncOrchestrator 接线（force=false 走两段式；force=true 行为完全不变）
+
+在 `syncInternal` 现有 12h 节流块位置替换为（force=true 仍直接 runOnce）：
+
+```
+val syncState = local.getSyncState(gameUid, levelId)
+val cachedProbe = local.getPlayProbe(gameUid, levelId)
+val today = <Asia/Shanghai 今天 startSec/endSec>
+val covered = local.seasonCoversToday(today.startSec, today.endSec)
+
+val current: ProbeSnapshot =
+    if (cachedProbe != null && startedMs - cachedProbe.probedAtMs < ArcoConstants.PROBE_MIN_INTERVAL_MS) {
+        cachedProbe.toSnapshot()          // 90s 内不重复发探测请求；强制条件仍会被本地判据抓到
+    } else {
+        val entries = records.playTime(listOf(levelId.toLong()))   // 需要 ugc_token；
+        val e = entries.find { it.levelId.toString() == levelId } // token 过期由 GatewayClient 自愈（+2 请求）
+        val snap = ProbeSnapshot(e?.lastPlayAtUnixSec, e?.totalPlaySeconds, startedMs)
+        local.upsertPlayProbe(PlayProbeEntity(gameUid, levelId, e?...., startedMs))
+        snap
+    }
+
+val decision = decideFullSync(
+    current, cachedProbe?.toSnapshot(), syncState?.lastSuccessAt, startedMs, covered,
+    ArcoConstants.SYNC_MIN_INTERVAL_MS,
+)
+if (!decision.runFull) return SyncOutcome.UpToDate
+Log.i(TAG, "probe requests full sync: ${decision.reason}")
+return runOnce(gameUid, levelId, mapping, startedMs, nowSec, onCloudRestore)
+```
+
+注意：
+- `runOnce` 内部会再次 play_time（重复 1 个 290B 请求），本期接受，不许为消除它改 runOnce 签名。
+- 探测网络调用本身抛 IOException / GatewayException：返回 `SyncOutcome.RetryableFailure`（UI 既有失败态）；
+  token 失效信号由 GatewayClient 的 self-heal 处理，不在本层重复。
+- 代码注释如实写成本：探测需 ugc_token（过期 +2 请求 ~0.4s）；跳过全量省下的是 S1–S7（约 6–8 个请求，
+  含上云写）。🔴 禁止写「只发 1 个请求」之类表述。
+
+### 5. SyncOutcome.UpToDate + 全工程接线
+
+- `SyncOutcome.kt` 新增 `UpToDate`（与 Throttled 同级的新类型）。
+- grep 全工程所有 `SyncOutcome` 的穷举 when（至少 `AppGate.kt:232`），补分支：
+  `UpToDate` 与 `Throttled` 同样处理 → `reloadSyncIdle()`，不报错、不踢登录。
+- 🔴 不许把 UpToDate 映射成任何 Failed。
+
+### 6. 方案 B：切号即同步（仅此而已，无 token 预热）
+
+`AppGate.switchAccount`（:147-163）的 `credKey != null` 分支：
+`refreshAccounts()` 之后把 `reloadSyncIdle()` 换成 `launchSync(force = false)`。
+此时活跃账户已是新账号，探测缓存按 gameUid 独立，切号后必然跑该账号自己的探测。
+其他分支（未找到凭据 / logout）不动。
+
+### 7. 单测（新建 `domain/sync/ProbeDecisionTest.kt`，纯 JUnit）
+
+至少 9 例（覆盖验收 4 条最低要求并更细）：
+1. cached=null → FIRST_RUN
+2. current=null（接口没给条目）→ FIRST_RUN
+3. 两快照全等、12h 内、赛季覆盖 → NONE（不触发全量）
+4. totalPlaySeconds 增长 → CHANGED
+5. 仅 lastPlayAtSec 变化 → CHANGED
+6. lastFullSuccessAtMs=null（有缓存）→ FORCED_12H
+7. 距上次全量 ≥12h、其余无变化 → FORCED_12H（12h 兜底强制全量）
+8. seasonCoversToday=false → SEASON_GAP（即使 12h 内、无任何变化也强制）
+9. 优先级：SEASON_GAP 同时满足其他条件时仍返回 SEASON_GAP；FORCED_12H 优先于 CHANGED。
+用固定常量做 minIntervalMs（如 12h），nowMs 用可控固定值。
+
+## 完成标准（自检）
+
+- grep 确认：无第二个 WorkManager/Periodic 任务；无新增 strings/权限；无 fallbackToDestructiveMigration。
+- MIGRATION_2_3 的 DDL 与 entity 字段逐字对应；`app/schemas/com.gimw.arco.data.local.ArcoDatabase/3.json` 会在主代理构建时生成，你不用管。
+- 探针 `.task/progress/T11a.md` 记录每个文件的实际改动；commit 前缀 `T11a:`，分步提交。
