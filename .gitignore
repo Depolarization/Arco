@@ -18,6 +18,9 @@
 .agent_work/**/*.txt
 .agent_work/**/*.csv
 .agent_work/**/*.log
+.agent_work/**/*.pb
+.agent_work/**/*.db-wal
+.agent_work/**/*.db-shm
 .agent_work/**/out/
 .agent_work/**/*.jar
 .agent_work/**/*.dex
