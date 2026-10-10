@@ -77,3 +77,58 @@ domain/rank 函数取得，禁止本文件手写分数→段位 if-else。
 
 - 探针记录每个文件改动；分步 commit（建议：徽章资源、段位页、导航、主页改造、关于+strings）。
 - 主代理将串行跑 test/lint/assemble 并做真机亮/暗验收；不采信自述。
+
+---
+
+## 附：开工前置与完成标准（主代理 2026-10-10 补，🔴 优先于上文冲突处）
+
+### 工作目录
+`D:\AndroidStudioProjects\Arco`（绝对路径，先 `cd` 进入）。技术栈：Kotlin + Jetpack Compose + Room。
+
+### 🔴 改前闸门（动手前第一件事，违反即停）
+```bash
+git diff --quiet -- \
+  app/src/main/res/drawable-nodpi \
+  app/src/main/java/com/gimw/arco/ui/screens/rank \
+  app/src/main/java/com/gimw/arco/ui/navigation/ArcoNavHost.kt \
+  app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt \
+  app/src/main/java/com/gimw/arco/ui/about/AboutScreen.kt \
+  app/src/main/res/values/strings.xml
+```
+非 0 → **停手**：贴完整 diff、探针写 `blocked`、报主代理裁决，绝不覆盖。
+
+### ⚠️ 预存的工作区改动（属预期，**不要动、不要提交**）
+- `app/src/main/java/com/gimw/arco/data/gateway/GatewayClient.kt`、`data/season/AnnouncementHttp.kt`
+  各有 2 行 `// 🔴 TEMP（T11a 真机请求计数，验收后回滚）` 日志 —— 主代理保留至段位收尾。
+- `.task/progress/T11c.md`、`.task/任务清单-main.md` 可能为 dirty（主代理归档中）。
+⇒ 你 `git status` 看到它们**不是你的活**，**不要 git add**。
+
+### 🔴 git 写操作红线
+除 `git add <你独占的精确路径>` + `git commit -- <同样的路径>` 外，**禁止任何 git 写操作**：
+`git checkout` / `restore` / `stash` / `reset` / `revert` / `clean` 一律禁止（单文件恢复是隐形杀手）。
+**严禁 `git add -A`**。
+
+### 提交署名与分步
+```bash
+git -c user.name=arco-sub -c user.email=arco-sub@local commit -m "T11d: <块名>"
+```
+按「徽章资源 → 段位页 → 导航 → 主页改造 → 关于+strings」分步提交（≥5 个 commit）。
+
+### 🔴 禁止
+- 禁止跑 `gradlew` / 任何构建命令（主代理串行构建闸门）；
+- 禁止新增权限 / receiver / 定时任务；
+- 禁止改上文「预存改动」里的文件；
+- 禁止改设计文档 / 数据文档 / 规格（它们是只读输入）。
+
+### 增量落盘
+探针 `.task/progress/T11d.md`：开工写 `status: doing`；每完成一小步即写；
+收工把 `status` 收敛为**唯一一条** `done`（不要留旧的 doing）。
+
+### 完成标准（全部满足才算完成）
+1. 14 张 PNG 落 `app/src/main/res/drawable-nodpi/`，命名与上文 §1 **逐字一致**（7 主图 + 7 大卡图）。
+2. `ui/screens/rank/`（RankScreen/RankContract/RankViewModel）新建，四区块 + 空态/首帧加载态/边界按设计 §3/§4 实现。
+3. `ArcoNavHost.kt`：加 `ROUTE_RANK`，destinations 插在 records 与 my 之间（第 3 位），NavHost 注册 composable。
+4. `HomeScreen.kt`：`sync_progress` item（:177）与 `ThinSyncProgress()`（:387）已删除；`LinearProgressIndicator` import 保留（首帧全屏加载仍用）。
+5. 关于页段位推算说明（三要素）+ strings（`nav_rank` 及段位页/关于全部文案）就位。
+6. 全工程 `grep -rn "历史最高" app/src/main` = **0 匹配**。
+7. 探针 `done` + 报告 ≤200 字（结论 + commit hash 列表 + 证据路径）。

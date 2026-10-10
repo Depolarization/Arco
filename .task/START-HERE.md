@@ -98,6 +98,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | **T8** | 我的页改版（账号管理卡照抄 GIGI、删同步/赛季/备份三卡）+ 开机自启 + 关于页精简 + 检查更新 + debug 共存 | ✅ **完成（2026-10-08 真机三路径 E2E）** | commits `72b7f5a`→`4c91ce6`→`7c79f21`→`ed7e4fb`→`83c2a33`。DB v2 迁移 101 场不丢；共存包冷启动直接进主页；有更新弹窗（按平台过滤链接、系统浏览器打开）/手动同路径/无更新 Toast 全验证；亮暗截图齐；**113 单测全绿**。Windows 版仅完成可行性评估（CMP 1.8+Room KMP），后续单开 |
 | **T9** | 游玩页改版（对话框/总览/趋势/节奏）+ **逐局记录新一级页** + 天分界 0/4 时 | ✅ **完成（2026-10-08 真机亮/暗验收）** | P0–P8 全闸门；commits `967cfa6`→`c0584ac`·`4282313`·`69eba09`·`950b74f`·`8634ed7`·`6fa4497`（HEAD 见 git log）。**18 XML/165 单测全绿、lint 0 error、release 16.9MB**；启用核心库脱糖（minSdk24 实装 java.time）；真机全清单+DataStore 持久化；云端视图 arco_public_games 已建。详见 `progress/T9.md` |
 | **T10** | 追加体验优化 **R-01～R-12**（图表粘连/锚点/坐标框架、天分界撑宽、忽略完成对局、二维码保存与登录后删除、逐局卡片/详情/玩家行精简） | ✅ **完成（2026-10-10 真机亮/暗验收）**；🔴 两项待用户 | commits `83a794d`（T10a）·`b008152`（T10c）·`39e4f0a`（T10b）·`c9dc43a`（T10d）。**20 XML/172 单测全绿、lint 0 error、debug APK 25.7MB**。遗留：① R-08 扫码 E2E（删除链路代码+单测已证）；② 连段口径并列裁决（忽略 ON：连败 8/当前连败 2；OFF：连败 7/当前无；场次 119↔162）。T9 设计 D5/§6.2 已显式作废、D7 标注取代 |
+| **T11** | **段位系统**（官方已删猛弓段位，用本地逐局 + 官方映射表自还原同构段位） | 🔄 **doing**（T11a/b/c ✅ 已交付；**T11d 段位 UI 施工中**） | **T11a** 两段式同步+切号同步 `393fc4d`；**T11b** domain/rank（常量/locate/inherit 33 条/simulate/streak）+25 单测 `f2cfd39`；**T11c** tier_scores+DB v4 迁移+`level/full/info`+recompute+幻演补录 `7ce2718`。闸门 **25 XML/207 用例全绿、lint 0 error、APK 24.6MB**；真机 v3→v4 迁移通过（tier_scores=幻演 1100/0/1100、霄练 500/+3140/3640，played_cnt=3638/left=2009905）。**T11d** 派单 `.task/dispatch/T11d.txt`（段位页+第 4 tab+14 徽章+主页加载态改造+关于说明）。设计 `T11-段位系统-UI设计.md`（已批准 `143a6e7`）。🔴 遗留：CHANGED 真机路径（需实玩一局）、B 切号（需第二账号）待用户补验 |
 
 **v1 范围 = M0–M6 全部**（规格 §11.1）。**「完成」的定义 = 规格 §11.2 全表通过 + 真机（Redmi K30 5G）证据齐备 + 与设计稿无可见差异。**
 
@@ -107,7 +108,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | 任务 ID | 通道 / 模型 | pid | 独占文件 | 探针 | 状态 |
 |---|---|---|---|---|---|
-| — | — | — | — | — | ✅ **当前无在跑子代理**（T10 收工：四组串行全验收；20 XML/172 用例、lint 0 error 主代理亲验；🔴 R-08 扫码 E2E、连段口径裁决待用户） |
+| T11d | qoderclicn / Qwen3.8-Flash | 见 `.agent_work/T11d.log` | `res/drawable-nodpi/`、`ui/screens/rank/**`、`ui/navigation/ArcoNavHost.kt`、`ui/screens/home/HomeScreen.kt`、`ui/about/AboutScreen.kt`、`res/values/strings.xml` | `.task/progress/T11d.md` | 🔄 派发中（2026-10-10 22:00） |
 
 > ✅ T10 全部完成、真机可用：图表按实测标签宽度定左距、锚点 0/4/8/12/16/20、卡片 spacedBy；我的页天分界撑满 + 「忽略完成对局」默认开（纯展示过滤，数据照存照传）；登录页「保存 / 刷新二维码」并排、保存至 Pictures/Arco/二维码/扫码登录_yyyy-MM-dd.png、登录成功自动删除；逐局卡片只剩时间+结果+KDA，详情对话框玩家行无结果标签、唯一按钮「关闭」。
 
@@ -147,3 +148,5 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 | 🟡 stoken「滑动续期 vs 绝对 TTL」 | T7b 每日 14:07 自动探测（Windows 计划任务 ArcoStokenWatch），需持续 ≥7 天再下结论；产物 `.agent_work/kv_capture/stoken_watch.md` |
 
 **M0–M7 + T8 + T9 + T10 全部无阻塞、真机可用。** 云端为用户批准的规格偏离（文档库 → PostgreSQL/PostgREST）。正式图标 v1 已上线；M7 代码侧全闭合，仅余 T7b 时间观测；T10 全闸门通过（172 单测、lint 0 error、亮/暗真机验收），登录态零丢失；🔴 仅余 R-08 扫码 E2E 与连段口径裁决两项待用户，其余 12 条需求全部闭合。
+
+**T11 段位系统**：T11a/b/c 已交付并闸门全过（207 用例、lint 0 error、真机 DB v3→v4 迁移通过）；**T11d（段位 UI）施工中**。🔴 遗留：CHANGED 真机路径（需实玩一局）、B 切号（需第二账号）待用户补验；T11a 两处 TEMP 计数日志待段位收尾时回滚。
