@@ -8,6 +8,7 @@ import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
 import com.gimw.arco.data.local.entity.SyncStateEntity
+import com.gimw.arco.data.local.entity.TierScoreEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -67,6 +68,30 @@ class LocalRepository(context: Context) {
     suspend fun listSeasons(): List<SeasonEntity> = withContext(Dispatchers.IO) {
         database.seasonDao().listAll()
     }
+
+    // T11c：按赛季主键查（人工补录幂等 + 重算备用）。
+    suspend fun getSeason(seasonKey: String): SeasonEntity? = withContext(Dispatchers.IO) {
+        database.seasonDao().getByKey(seasonKey)
+    }
+
+    // T11c：段位重算输入——该账号全部关卡的局。
+    suspend fun listMatchesForGame(gameUid: String): List<MatchEntity> =
+        withContext(Dispatchers.IO) {
+            database.matchDao().listForGame(gameUid)
+        }
+
+    // T11c：tier_scores 派生分读写。
+    suspend fun upsertTierScores(rows: List<TierScoreEntity>) = withContext(Dispatchers.IO) {
+        database.tierScoreDao().upsert(rows)
+    }
+
+    fun observeTierScores(gameUid: String): Flow<List<TierScoreEntity>> =
+        database.tierScoreDao().observeForGame(gameUid)
+
+    suspend fun getTierScore(gameUid: String, seasonKey: String): TierScoreEntity? =
+        withContext(Dispatchers.IO) {
+            database.tierScoreDao().get(gameUid, seasonKey)
+        }
 
     // 数据文档 §10.5.2 补丁 3（修法 a）：本地赛季表是否覆盖给定自然日。
     suspend fun seasonCoversToday(dayStartSec: Long, dayEndSec: Long): Boolean =

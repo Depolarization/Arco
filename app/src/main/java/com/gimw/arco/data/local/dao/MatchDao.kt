@@ -19,6 +19,10 @@ interface MatchDao {
     @Query("SELECT * FROM matches WHERE gameUid = :gameUid AND levelId = :levelId ORDER BY playAt ASC")
     suspend fun getByLevel(gameUid: String, levelId: String): List<MatchEntity>
 
+    // 段位重算：该账号全部关卡的局（不限 levelId），simulate 内部按赛季窗口过滤（T11c 派单 §4）
+    @Query("SELECT * FROM matches WHERE gameUid = :gameUid ORDER BY playAt ASC")
+    suspend fun listForGame(gameUid: String): List<MatchEntity>
+
     // 首页窗口条：闭区间 [fromSec, toSec]（TimeWindow 已按 Asia/Shanghai 折算到当日 00:00:00 ~ 23:59:59）
     @Query("SELECT * FROM matches WHERE gameUid=:gameUid AND levelId=:levelId AND playAt BETWEEN :fromSec AND :toSec ORDER BY playAt DESC")
     fun observeWindow(gameUid: String, levelId: String, fromSec: Long, toSec: Long): Flow<List<MatchEntity>>

@@ -15,6 +15,7 @@ import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.cloud.CloudSnapshot
 import com.gimw.arco.data.cloud.NoopCloudGateway
 import com.gimw.arco.data.gateway.GatewayClient
+import com.gimw.arco.data.gateway.LevelFullInfoClient
 import com.gimw.arco.data.gateway.OwnRecordsClient
 import com.gimw.arco.data.gateway.ProtoCodec
 import com.gimw.arco.data.local.LocalRepository
@@ -24,6 +25,7 @@ import com.gimw.arco.data.local.entity.PlayProbeEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
 import com.gimw.arco.data.local.entity.SyncStateEntity
+import com.gimw.arco.data.local.entity.TierScoreEntity
 import com.gimw.arco.data.season.OkHttpAnnouncementHttp
 import com.gimw.arco.data.season.SeasonCapture
 import com.gimw.arco.data.season.SeasonCaptureResult
@@ -32,6 +34,9 @@ import com.gimw.arco.domain.model.LevelFieldMapping
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
 import com.gimw.arco.domain.model.mapResult
 import com.gimw.arco.domain.model.matchSemanticValue
+import com.gimw.arco.domain.rank.MatchInput
+import com.gimw.arco.domain.rank.SeasonInput
+import com.gimw.arco.domain.rank.simulate
 import com.gimw.arco.domain.sync.ProbeSnapshot
 import com.gimw.arco.domain.sync.decideFullSync
 import com.gimw.arco.domain.time.dayBoundsEpoch
@@ -45,6 +50,7 @@ import kotlin.random.Random
 class SyncOrchestrator private constructor(
     private val auth: AuthManager,
     private val records: OwnRecordsClient,
+    private val fullInfoClient: LevelFullInfoClient,
     private val local: LocalRepository,
     private val cloud: CloudGateway,
     private val cloudResults: CloudResultStore,
@@ -62,10 +68,21 @@ class SyncOrchestrator private constructor(
                 credentialProvider = { auth.ugcCallCredential() },
                 deviceIdProvider = { deviceId.deviceId() },
             )
+            // full/info 的 Cookie 懒取：调用时才读当前活跃账号的 StoredCredential.cookieString
+            // （§5.1；与 OwnRecordsClient 的 provider 注入同模式，本类不提前持有 cookie）。
+            val fullInfoClient = LevelFullInfoClient(
+                cookieProvider = {
+                    val activeKey = auth.activeAccountKey()
+                    if (activeKey == null) null
+                    else auth.loadCredential(activeKey)?.cookieString
+                }
+            )
             val salt = BuildConfigSaltProvider()
             val cloud: CloudGateway =
                 if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
-            return SyncOrchestrator(auth, records, LocalRepository(app), cloud, CloudResultStore(app))
+            return SyncOrchestrator(
+                auth, records, fullInfoClient, LocalRepository(app), cloud, CloudResultStore(app)
+            )
         }
     }
 
@@ -251,6 +268,16 @@ class SyncOrchestrator private constructor(
         val gameRecordPage = records.gameRecords(levelId)
         val gameRecords = gameRecordPage.records
 
+        // full/info（§5.1）：best-effort。client 自身失败已返 null，这里再兜底防意外抛出。
+        val fullInfo = try {
+            fullInfoClient.fetch(gameUid)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "level full/info threw", e)
+            null
+        }
+
         var profile: ProfileEntity? = null
         try {
             val homeInfo = records.creatorHomeInfo(gameUid.toLong())
@@ -306,6 +333,8 @@ class SyncOrchestrator private constructor(
             lastPlayAt = entry?.lastPlayAtUnixSec,
             officialTotalMatches = null,
             isFavorited = isFavorited,
+            officialPlayedCnt = fullInfo?.playedCnt,
+            seasonLeftSeconds = fullInfo?.seasonLeftSeconds,
         )
         local.upsertLevelStat(levelStat)
 
@@ -322,6 +351,10 @@ class SyncOrchestrator private constructor(
         }
 
         restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
+
+        // 段位重算（§10.5.2 补丁 5）：必须在云恢复之后（云恢复也会补 matches/seasons）、
+        // upsertSyncState 之前。派生数据，异常只 Log.w、不改变 SyncOutcome。
+        recomputeRanks(gameUid, startedMs)
 
         // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
         val pendingMatches = try {
@@ -385,6 +418,39 @@ class SyncOrchestrator private constructor(
         )
 
         return SyncOutcome.Success(fetched, inserted, oldestAgeDays, startedMs)
+    }
+
+    /**
+     * 段位派生重算（§4.4 递推 / §10.5.2 补丁 5）：
+     * 读全 seasons + 该账号全部 matches → 映射 SeasonInput/MatchInput →
+     * [com.gimw.arco.domain.rank.simulate] 逐局模拟 → upsert tier_scores（computedAtMs=本次起始时刻）。
+     * 🔴 UpToDate 路径不进 runOnce，天然不重算；任一步异常只 Log.w，不改 Outcome。
+     */
+    private suspend fun recomputeRanks(gameUid: String, computedAtMs: Long) {
+        try {
+            val seasons = local.listSeasons()
+            val matches = local.listMatchesForGame(gameUid)
+            val seasonInputs = seasons.map {
+                SeasonInput(it.seasonKey, it.playStart, it.playEnd)
+            }
+            val matchInputs = matches.map { MatchInput(it.playAt, it.result) }
+            val results = simulate(seasonInputs, matchInputs)
+            val rows = results.map { r ->
+                TierScoreEntity(
+                    gameUid = gameUid,
+                    seasonKey = r.seasonKey,
+                    startScore = r.startScore,
+                    delta = r.delta,
+                    endScore = r.endScore,
+                    computedAtMs = computedAtMs,
+                )
+            }
+            local.upsertTierScores(rows)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "recomputeRanks failed", e)
+        }
     }
 
     private suspend fun restoreFromCloud(
