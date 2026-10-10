@@ -13,4 +13,7 @@ data class LevelStatEntity(
     val lastPlayAt: Long?,
     val officialTotalMatches: Long?,
     val isFavorited: Boolean?,
+    // full/info（数据文档 §5.1）：官方全历史累计场次 / 当前赛季剩余秒数；拉取失败保持 null。
+    val officialPlayedCnt: Long? = null,
+    val seasonLeftSeconds: Long? = null,
 )
