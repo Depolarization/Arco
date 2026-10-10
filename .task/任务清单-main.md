@@ -13,6 +13,7 @@
 
 | 时间 | 主体 | 事件 | 证据 / commit |
 |---|---|---|---|
+| 2026-10-10 22:50 | 主代理 | **T11d 交付 + T11 段位系统收官**：派 T11d 子代理（qoderclicn/Qwen3.8-Flash）产出 6 commit（徽章 14 PNG / 段位页 / 导航第 4 tab / 主页删横向条 / 关于页+strings / 自查）；🔴 主代理闸门抓出 `RankContract.kt:77 maxByOrNull(Long?)` 编译错并修复 `efde385`；复验 **25 XML/207 用例全绿、lint 0 error、APK 26.0MB**；真机 2162f16c 亮/暗验收（段位页数值与 locate/继承表复算自洽、下拉圆圈、主页无横向条、关于页三要素）；T11a 两处 TEMP 日志回滚。🔴 三项待用户：CHANGED 路径/B 切号/连胜口径 | 探针 T11d / `efde385` / `.agent_work/t11d_*.png` |
 | 2026-10-10 22:00 | 主代理 | **T11d 段位 UI 开工**：读 Trae 分享 transcript 接续（其止于设计批准，repo 实际已到 T11c）；核对 git=权威：T11a/b/c 全交付、工作区仅剩 T11c 探针+看板未提交+T11a 两处 TEMP 计数日志（保留至段位收尾）。补派单前置（改前闸门/禁 git 写/预存 dirty 说明/完成标准），派发 T11d（段位页+导航+14 徽章+主页加载态改造+关于说明） | `.task/dispatch/T11d.txt` / 探针 T11d |
 | 2026-10-10 21:40 | 主代理 | **T11c 交付**：复审子代理 4 commit 后修正 full/info 两处——①真实信封 `data.resp_map.game_record.data.get_game_record_response`（派单「data.game_record」为简写）；②cookie 子集 8 组对照实测该端点只认 **cookie_token+account_id**（ltoken/ltuid、V2 系、裸 cookieString 均内层 -100），provider 改 `creatorCallCredential().cookie`；补 x-rpc-* 头。闸门 **25 XML/207 用例**、lint 0、APK 24.6MB；4.json 入库；真机 v3→v4 迁移通过：played_cnt=3638/left=2009905，tier_scores=幻演 1100/0/1100、霄练 500/+3140/3640，登录态完好；诊断日志已回滚。T11d 派单就绪待派发 | commit `7ce2718` / 探针 T11c / `.task/dispatch/T11d.txt` |
 | 2026-10-10 20:40 | 主代理 | **T11b 完成并转 T11c**：domain/rank 五文件（常量/locate/inherit 33 条/simulate/streak）+ 25 测试；闸门 **25 XML/207 用例**全绿（主代理编译时抓出 inheritedStartScore 参数接线错并修复）、lint 0/APK 24.6MB；子代理对巨匠继承矛盾的处置（巨匠→1000、传奇→1100）复核采纳；T11c（tier_scores 表+DB v4、full/info、recompute 挂载、幻演补录）派工 | 探针 T11b / `.task/dispatch/T11c.txt` |
@@ -120,7 +121,7 @@
 | T8 · 我的页改版 + 检查更新 + debug 共存 | 用户裁决（2026-10-08） | ✅ done（2026-10-08 真机三路径验证） |
 | T9 · 游玩页改版（对话框/总览/趋势/节奏）+ 逐局记录新页 + 天分界 | 用户裁决（2026-10-08） | ✅ done（2026-10-08 真机亮/暗验收；P0–P8，165 用例，lint 0 error） |
 | T10 · 追加体验优化（R-01～R-12：图表坐标框架/我的页/登录二维码/逐局精简） | 用户追加清单（2026-10-10） | ✅ done（2026-10-10 真机亮/暗验收；172 用例、lint 0 error；🔴 R-08 扫码 E2E 与连段口径裁决待用户） |
-| T11 · 段位系统（本地推算还原官方同构段位 + §10 自动更新/多账户复核） | 用户裁决（2026-10-10 执行提示词） | 🔄 doing（**T11a/b/c 已交付**：两段式同步+切号同步 / domain/rank 算法 25 单测 / tier_scores+full/info+recompute+幻演补录，207 用例全绿、真机 v3→v4 迁移通过；**T11d 段位 UI 施工中**；🔴 CHANGED/B 真机补验待用户） |
+| T11 · 段位系统（本地推算还原官方同构段位 + §10 自动更新/多账户复核） | 用户裁决（2026-10-10 执行提示词） | ✅ done（**T11a/b/c/d 全交付**：两段式同步 / 算法 25 单测 / 数据层+DB v4 / 段位 UI；207 用例全绿、lint 0 error、真机亮/暗验收通过；🔴 CHANGED 真机路径/B 切号/连胜口径三项待用户） |
 
 ### T11 · 段位系统（本地逐局 + 官方映射表自还原）
 
@@ -134,8 +135,8 @@
   ③ 真机 2162f16c：段位页亮/暗截图；残缺数据照常展示无额外提示；关于页数据说明到位；§10 方案（若批准）真机验证进软件及时更新、切号刷新
   ④ 规格按数据文档 §7 修订 6 处；分步 commit 前缀 `T11:`
 - **验收方式**：主代理独立复算（git show + 串行构建 + 真机证据）；不采信子代理自述
-- **施工派单**：T11a（两段式同步+切号同步，✅ `393fc4d`）→ T11b（domain/rank 算法+单测，✅ `f2cfd39`）→ T11c（数据层+full/info+重算+幻演补录，✅ `7ce2718`）→ **T11d（段位 UI+导航+徽章+主页加载态改造+关于说明，🔄 施工中）**；派单 `.task/dispatch/T11b.txt`·`T11c.txt`·`T11d.txt`，探针 `.task/progress/T11b.md` 等
-- **状态**：🔄 doing（2026-10-10；T11a/b/c 已交付并闸门全过（207 用例/真机迁移通过）、P1 设计已批准 `143a6e7`、**T11d 段位 UI 施工中**。挂起项：CHANGED 真机路径需用户实玩一局、B 切号需第二账号，均待用户方便时补验）
+- **施工派单**：T11a（两段式同步+切号同步，✅ `393fc4d`）→ T11b（domain/rank 算法+单测，✅ `f2cfd39`）→ T11c（数据层+full/info+重算+幻演补录，✅ `7ce2718`）→ **T11d（段位 UI+导航+徽章+主页加载态改造+关于说明，✅ `ba9c907`→`60e1de0`+闸门修复 `efde385`）**；派单 `.task/dispatch/T11b.txt`·`T11c.txt`·`T11d.txt`，探针 `.task/progress/T11b.md` 等
+- **状态**：✅ done（2026-10-10；T11a–d 全交付并闸门全过（207 用例/lint 0/真机亮暗验收）、P1 设计已批准 `143a6e7`、T11a 两处 TEMP 日志已回滚。🔴 待用户三项：CHANGED 真机路径（需实玩一局）、B 切号（需第二账号）、段位页「最长连胜」口径（全量 7 vs 主页窗口 6））
 
 ### T10 · 追加体验优化（R-01～R-12）
 
