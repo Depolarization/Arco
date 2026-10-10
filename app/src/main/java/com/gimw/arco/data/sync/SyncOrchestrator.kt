@@ -69,14 +69,11 @@ class SyncOrchestrator private constructor(
                 credentialProvider = { auth.ugcCallCredential() },
                 deviceIdProvider = { deviceId.deviceId() },
             )
-            // full/info 的 Cookie 懒取：调用时才读当前活跃账号的 StoredCredential.cookieString
-            // （§5.1；与 OwnRecordsClient 的 provider 注入同模式，本类不提前持有 cookie）。
+            // full/info 的 Cookie：bbs-api.miyoushe.com 该端点实测只认 V1 的
+            // cookie_token+account_id（2026-10-10 cookie 子集对照：ltoken/ltuid 与 V2 系
+            // 均内层 -100）。creatorCallCredential 的 cookie 正是这一对，由 stoken 派生缓存。
             val fullInfoClient = LevelFullInfoClient(
-                cookieProvider = {
-                    val activeKey = auth.activeAccountKey()
-                    if (activeKey == null) null
-                    else auth.loadCredential(activeKey)?.cookieString
-                }
+                cookieProvider = { auth.creatorCallCredential()?.cookie }
             )
             val salt = BuildConfigSaltProvider()
             val cloud: CloudGateway =

@@ -1,0 +1,581 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 4,
+    "identityHash": "135af93b83fcc5e287e02c0359d36e54",
+    "entities": [
+      {
+        "tableName": "matches",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`gameUid` TEXT NOT NULL, `levelId` TEXT NOT NULL, `playAt` INTEGER NOT NULL, `kill` INTEGER, `death` INTEGER, `assist` INTEGER, `result` TEXT, `resultRaw` INTEGER, `rawKv` TEXT NOT NULL, `schemaVersion` INTEGER NOT NULL, `syncedAt` INTEGER NOT NULL, `cloudSynced` INTEGER NOT NULL, PRIMARY KEY(`gameUid`, `levelId`, `playAt`))",
+        "fields": [
+          {
+            "fieldPath": "gameUid",
+            "columnName": "gameUid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "levelId",
+            "columnName": "levelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "playAt",
+            "columnName": "playAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kill",
+            "columnName": "kill",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "death",
+            "columnName": "death",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "assist",
+            "columnName": "assist",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "result",
+            "columnName": "result",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "resultRaw",
+            "columnName": "resultRaw",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "rawKv",
+            "columnName": "rawKv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "schemaVersion",
+            "columnName": "schemaVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncedAt",
+            "columnName": "syncedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cloudSynced",
+            "columnName": "cloudSynced",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "gameUid",
+            "levelId",
+            "playAt"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_matches_gameUid_levelId_playAt",
+            "unique": false,
+            "columnNames": [
+              "gameUid",
+              "levelId",
+              "playAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_matches_gameUid_levelId_playAt` ON `${TABLE_NAME}` (`gameUid`, `levelId`, `playAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "level_stats",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`gameUid` TEXT NOT NULL, `levelId` TEXT NOT NULL, `capturedAt` INTEGER NOT NULL, `totalPlaySeconds` INTEGER, `lastPlayAt` INTEGER, `officialTotalMatches` INTEGER, `isFavorited` INTEGER, `officialPlayedCnt` INTEGER, `seasonLeftSeconds` INTEGER, PRIMARY KEY(`gameUid`, `levelId`, `capturedAt`))",
+        "fields": [
+          {
+            "fieldPath": "gameUid",
+            "columnName": "gameUid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "levelId",
+            "columnName": "levelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "capturedAt",
+            "columnName": "capturedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalPlaySeconds",
+            "columnName": "totalPlaySeconds",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastPlayAt",
+            "columnName": "lastPlayAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "officialTotalMatches",
+            "columnName": "officialTotalMatches",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isFavorited",
+            "columnName": "isFavorited",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "officialPlayedCnt",
+            "columnName": "officialPlayedCnt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "seasonLeftSeconds",
+            "columnName": "seasonLeftSeconds",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "gameUid",
+            "levelId",
+            "capturedAt"
+          ]
+        }
+      },
+      {
+        "tableName": "seasons",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seasonKey` TEXT NOT NULL, `name` TEXT NOT NULL, `versionLabel` TEXT, `prepStart` INTEGER, `prepEnd` INTEGER, `playStart` INTEGER, `playEnd` INTEGER, `showStart` INTEGER, `showEnd` INTEGER, `wholeStart` INTEGER, `wholeEnd` INTEGER, `annId` INTEGER, `source` TEXT NOT NULL, `parsedBy` INTEGER NOT NULL, `capturedAt` INTEGER NOT NULL, PRIMARY KEY(`seasonKey`))",
+        "fields": [
+          {
+            "fieldPath": "seasonKey",
+            "columnName": "seasonKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "versionLabel",
+            "columnName": "versionLabel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "prepStart",
+            "columnName": "prepStart",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "prepEnd",
+            "columnName": "prepEnd",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "playStart",
+            "columnName": "playStart",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "playEnd",
+            "columnName": "playEnd",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "showStart",
+            "columnName": "showStart",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "showEnd",
+            "columnName": "showEnd",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "wholeStart",
+            "columnName": "wholeStart",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "wholeEnd",
+            "columnName": "wholeEnd",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "annId",
+            "columnName": "annId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parsedBy",
+            "columnName": "parsedBy",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "capturedAt",
+            "columnName": "capturedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "seasonKey"
+          ]
+        }
+      },
+      {
+        "tableName": "profiles",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`gameUid` TEXT NOT NULL, `nickname` TEXT, `avatarType` INTEGER, `avatarFullKey` TEXT, `avatarThumbKey` TEXT, `fetchedAt` INTEGER, PRIMARY KEY(`gameUid`))",
+        "fields": [
+          {
+            "fieldPath": "gameUid",
+            "columnName": "gameUid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nickname",
+            "columnName": "nickname",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "avatarType",
+            "columnName": "avatarType",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "avatarFullKey",
+            "columnName": "avatarFullKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "avatarThumbKey",
+            "columnName": "avatarThumbKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetchedAt",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "gameUid"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`gameUid` TEXT NOT NULL, `levelId` TEXT NOT NULL, `lastSuccessAt` INTEGER, `lastAttemptAt` INTEGER, `lastRetcode` INTEGER, `lastErrorMsg` TEXT, `oldestAgeDays` REAL, `rowsLastSync` INTEGER, PRIMARY KEY(`gameUid`, `levelId`))",
+        "fields": [
+          {
+            "fieldPath": "gameUid",
+            "columnName": "gameUid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "levelId",
+            "columnName": "levelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSuccessAt",
+            "columnName": "lastSuccessAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastAttemptAt",
+            "columnName": "lastAttemptAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastRetcode",
+            "columnName": "lastRetcode",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastErrorMsg",
+            "columnName": "lastErrorMsg",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "oldestAgeDays",
+            "columnName": "oldestAgeDays",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "rowsLastSync",
+            "columnName": "rowsLastSync",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "gameUid",
+            "levelId"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_log",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `gameUid` TEXT NOT NULL, `levelId` TEXT NOT NULL, `startedAt` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `rowsFetched` INTEGER NOT NULL, `rowsInserted` INTEGER NOT NULL, `oldestAgeDays` REAL, `retcode` INTEGER, `ok` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gameUid",
+            "columnName": "gameUid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "levelId",
+            "columnName": "levelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAt",
+            "columnName": "startedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rowsFetched",
+            "columnName": "rowsFetched",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rowsInserted",
+            "columnName": "rowsInserted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "oldestAgeDays",
+            "columnName": "oldestAgeDays",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "retcode",
+            "columnName": "retcode",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "ok",
+            "columnName": "ok",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "schemaVersion",
+            "columnName": "schemaVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "app_version",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `currentVersionName` TEXT NOT NULL, `currentVersionCode` INTEGER NOT NULL, `latestVersionName` TEXT, `latestVersionCode` INTEGER, `releaseNotes` TEXT, `linksJson` TEXT, `checkedAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentVersionName",
+            "columnName": "currentVersionName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentVersionCode",
+            "columnName": "currentVersionCode",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latestVersionName",
+            "columnName": "latestVersionName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "latestVersionCode",
+            "columnName": "latestVersionCode",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "releaseNotes",
+            "columnName": "releaseNotes",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "linksJson",
+            "columnName": "linksJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "checkedAtMs",
+            "columnName": "checkedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "play_probe",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`gameUid` TEXT NOT NULL, `levelId` TEXT NOT NULL, `lastPlayAtSec` INTEGER, `totalPlaySeconds` INTEGER, `probedAtMs` INTEGER NOT NULL, PRIMARY KEY(`gameUid`, `levelId`))",
+        "fields": [
+          {
+            "fieldPath": "gameUid",
+            "columnName": "gameUid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "levelId",
+            "columnName": "levelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastPlayAtSec",
+            "columnName": "lastPlayAtSec",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "totalPlaySeconds",
+            "columnName": "totalPlaySeconds",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "probedAtMs",
+            "columnName": "probedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "gameUid",
+            "levelId"
+          ]
+        }
+      },
+      {
+        "tableName": "tier_scores",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`gameUid` TEXT NOT NULL, `seasonKey` TEXT NOT NULL, `startScore` INTEGER NOT NULL, `delta` INTEGER NOT NULL, `endScore` INTEGER NOT NULL, `computedAtMs` INTEGER NOT NULL, PRIMARY KEY(`gameUid`, `seasonKey`))",
+        "fields": [
+          {
+            "fieldPath": "gameUid",
+            "columnName": "gameUid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seasonKey",
+            "columnName": "seasonKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startScore",
+            "columnName": "startScore",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "delta",
+            "columnName": "delta",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endScore",
+            "columnName": "endScore",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "computedAtMs",
+            "columnName": "computedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "gameUid",
+            "seasonKey"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '135af93b83fcc5e287e02c0359d36e54')"
+    ]
+  }
+}

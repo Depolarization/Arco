@@ -17,8 +17,8 @@ import java.util.concurrent.TimeUnit
  * 🔴 best-effort 语义：cookie 为空 / HTTP 失败 / retcode≠0 / 解析异常 ⇒ 一律返回 null，
  * **绝不抛出**打断同步主链路（调用方记 Log.w），也**不把失败吞成成功字段**。
  *
- * Cookie 由 [cookieProvider] 懒取（StoredCredential.cookieString），与 OwnRecordsClient
- * 的 provider 注入同模式：本类不持有 AuthManager。
+ * Cookie 由 [cookieProvider] 懒取（调用方注入：由 stoken 派生的 `cookie_token; account_id`，
+ * 该端点实测只认这一对，裸 StoredCredential.cookieString 不可用），本类不持有 AuthManager。
  */
 class LevelFullInfoClient(
     private val cookieProvider: suspend () -> String?,
@@ -41,7 +41,15 @@ class LevelFullInfoClient(
         private const val REGION = "cn_gf01"
         private const val LEVEL_ID = "7027512957"
 
-        private const val USER_AGENT = "Arco/0.1 (Android; read-only level stats)"
+        private const val USER_AGENT = "Mozilla/5.0"
+
+        // 🔴 缺这套 x-rpc-* 头，网关无法路由到后端，实测内层 retcode=-100「rpc error」
+        // （2026-10-10 与 probe_menggong_tier.py 对照取证）。
+        private const val X_RPC_LANGUAGE = "zh-cn"
+        private const val X_RPC_CLIENT_TYPE = "2"
+        private const val X_RPC_APP_VERSION = "2.115.0"
+        private const val X_RPC_GAME_ENV = ""
+        private const val X_RPC_HOYOLINK_CLIENT_TYPE = "2"
 
         private val JSON_MEDIA = "application/json".toMediaType()
         private const val RET_OK = 0
@@ -72,6 +80,11 @@ class LevelFullInfoClient(
                 .url(URL)
                 .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
                 .header("Content-Type", "application/json")
+                .header("x-rpc-language", X_RPC_LANGUAGE)
+                .header("x-rpc-client_type", X_RPC_CLIENT_TYPE)
+                .header("x-rpc-app_version", X_RPC_APP_VERSION)
+                .header("x-rpc-game_env", X_RPC_GAME_ENV)
+                .header("x-rpc-hoyolink_client_type", X_RPC_HOYOLINK_CLIENT_TYPE)
                 .header("Referer", REFERER)
                 .header("Cookie", cookie)
                 .header("User-Agent", USER_AGENT)
@@ -92,16 +105,31 @@ class LevelFullInfoClient(
                     Log.w(TAG, "full/info retcode=${root.opt("retcode")}")
                     return@use null
                 }
-                val gameRecord = root.optJSONObject("data")?.optJSONObject("game_record")
-                if (gameRecord == null) {
-                    Log.w(TAG, "full/info 缺 data.game_record")
+                // 真实信封（2026-10-10 探针 probe_menggong_tier.py 实证）：
+                // data.resp_map.game_record.{retcode,message,data.get_game_record_response}
+                // ——业务字段在 get_game_record_response 里，不是 data.game_record 直挂。
+                val envelope = root.optJSONObject("data")
+                    ?.optJSONObject("resp_map")
+                    ?.optJSONObject("game_record")
+                if (envelope == null) {
+                    Log.w(TAG, "full/info 缺 data.resp_map.game_record")
+                    null
+                } else if (envelope.optInt("retcode", -1) != RET_OK) {
+                    Log.w(TAG, "full/info inner retcode=${envelope.opt("retcode")}")
                     null
                 } else {
-                    FullInfo(
-                        playedCnt = looseLong(gameRecord, "played_cnt"),
-                        seasonLeftSeconds = looseLong(gameRecord, "season_status_left_time"),
-                        seasonStatus = gameRecord.optString("season_status", null),
-                    )
+                    val payload = envelope.optJSONObject("data")
+                        ?.optJSONObject("get_game_record_response")
+                    if (payload == null) {
+                        Log.w(TAG, "full/info 缺 get_game_record_response")
+                        null
+                    } else {
+                        FullInfo(
+                            playedCnt = looseLong(payload, "played_cnt"),
+                            seasonLeftSeconds = looseLong(payload, "season_status_left_time"),
+                            seasonStatus = payload.optString("season_status", null),
+                        )
+                    }
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
