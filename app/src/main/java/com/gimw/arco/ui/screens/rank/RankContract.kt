@@ -74,7 +74,8 @@ fun currentSeasonOf(seasons: List<SeasonEntity>, nowSec: Long): SeasonEntity? {
         start != null && end != null && nowSec in start..end
     }
     if (playing.isNotEmpty()) return playing.maxByOrNull { it.playStart ?: 0L }
-    return seasons.maxByOrNull { seasonTimeKey(it) }
+    // 边界缺失的赛季排序键为 null，视作最小（注释口径）；显式给非空 Comparable 供 maxByOrNull 使用。
+    return seasons.maxByOrNull { seasonTimeKey(it) ?: Long.MIN_VALUE }
 }
 
 /** 距下一星（§3.2）：进度 = (当前分 − 当前星下界分) / 100；目标 = 下界 +100 分换算出的段位星。 */
