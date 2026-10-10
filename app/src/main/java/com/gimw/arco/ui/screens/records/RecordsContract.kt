@@ -1,4 +1,4 @@
-// 逐局记录页契约（T9 §6）：天列表 / 同秒跨 uid 分组 / 星期标签 / 钟点标签 / raw 美化，全纯函数。
+// 逐局记录页契约（T9 §6）：天列表 / 同秒跨 uid 分组 / 星期标签 / 钟点标签，全纯函数。
 // 🔴 不碰 Android / Room / Context；昵称与头像由调用方经 profileOf 注入（本层只认回调，可单测）。
 // 例外说明：weekdayLabel 的中文集中在本文件（派单 §6 指定），其余展示文案仍走 strings.xml。
 package com.gimw.arco.ui.screens.records
@@ -9,8 +9,6 @@ import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import com.gimw.arco.domain.time.gameDay
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -103,10 +101,3 @@ fun weekdayLabel(day: LocalDate): String = when (day.dayOfWeek) {
     DayOfWeek.SATURDAY -> "周六"
     DayOfWeek.SUNDAY -> "周日"
 }
-
-private val prettyJson = Json { prettyPrint = true }
-
-/** 详情的原始 kv：解析成功就 pretty-print，失败原样回显（home 那份是包内私有，本包自带一份）。 */
-fun prettyRaw(raw: String): String = runCatching {
-    prettyJson.encodeToString(JsonElement.serializer(), prettyJson.parseToJsonElement(raw))
-}.getOrDefault(raw)

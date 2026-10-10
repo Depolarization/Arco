@@ -6,7 +6,6 @@ package com.gimw.arco.ui.screens.records
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,9 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -279,22 +276,6 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
                 ResultTagForResult(group.own.result)
             }
             KdaLine(group.own)
-            val namedPeers = group.peers.mapNotNull { it.nickname }
-            if (namedPeers.isNotEmpty()) {
-                val shown = namedPeers.take(3).joinToString("、")
-                val extra = namedPeers.size - 3
-                Text(
-                    stringResource(
-                        R.string.records_play_with,
-                        shown,
-                        if (extra > 0) " +$extra" else "",
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 }
@@ -334,7 +315,6 @@ private fun ResultTagForResult(result: String?) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () -> Unit) {
-    var rawOpen by remember { mutableStateOf(false) }
     val at: ZonedDateTime = Instant.ofEpochSecond(group.playAt).atZone(ArcoConstants.ZONE)
     BasicAlertDialog(onDismissRequest = onDismiss) {
         // BasicAlertDialog 不自带底板，必须显式包 Surface（否则内容悬浮在 scrim 上）
@@ -366,7 +346,6 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
                 avatarThumbKey = self.avatarThumbKey,
                 nickname = self.nickname,
                 gameUid = self.gameUid,
-                result = group.own.result,
             )
             group.peers.forEach { peer ->
                 DetailPlayerRow(
@@ -374,22 +353,6 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
                     avatarThumbKey = peer.avatarThumbKey,
                     nickname = peer.nickname,
                     gameUid = peer.gameUid,
-                    result = peer.result,
-                )
-            }
-            TextButton(onClick = { rawOpen = !rawOpen }) {
-                Text(
-                    stringResource(
-                        if (rawOpen) R.string.records_raw_collapse else R.string.records_raw_toggle,
-                    ),
-                )
-            }
-            if (rawOpen) {
-                Text(
-                    prettyRaw(group.own.rawKv),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                 )
             }
             TextButton(onClick = onDismiss) {
@@ -406,7 +369,6 @@ private fun DetailPlayerRow(
     avatarThumbKey: String?,
     nickname: String?,
     gameUid: String,
-    result: String?,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -422,6 +384,5 @@ private fun DetailPlayerRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        ResultTagForResult(result)
     }
 }

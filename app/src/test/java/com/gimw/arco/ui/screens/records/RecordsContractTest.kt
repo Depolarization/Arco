@@ -177,18 +177,11 @@ class RecordsContractTest {
         assertEquals(1, groups.size)
     }
 
-    // ── weekdayLabel / prettyRaw ─────────────────────────────────
+    // ── weekdayLabel ─────────────────────────────────
 
     @Test
     fun weekdayLabelMatchesDayOfWeek() {
         assertEquals("周五", weekdayLabel(LocalDate.of(2026, 4, 10)))
         assertEquals("周日", weekdayLabel(LocalDate.of(2026, 4, 12)))
-    }
-
-    @Test
-    fun prettyRawFormatsJsonAndFallsBackToOriginal() {
-        assertEquals("{\n    \"a\": 1\n}", prettyRaw("""{"a":1}"""))
-        assertEquals("not json", prettyRaw("not json"))
-        assertEquals("", prettyRaw(""))
     }
 }

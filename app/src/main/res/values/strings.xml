@@ -160,10 +160,7 @@
     <string name="records_palette_day">%1$d年%2$d月%3$d日</string>
     <string name="records_palette_sub">%1$s · %2$d 局</string>
     <string name="records_match_kda">K %1$s / D %2$s / A %3$s</string>
-    <string name="records_play_with">与 %1$s 同玩%2$s</string>
     <string name="records_detail_title">%1$d月%2$d日 %3$s</string>
-    <string name="records_raw_toggle">查看原始字段</string>
-    <string name="records_raw_collapse">收起原始字段</string>
     <string name="records_close">关闭</string>
 
     <!-- ── T10b · R-06 忽略完成对局（纯可见性开关）── -->
