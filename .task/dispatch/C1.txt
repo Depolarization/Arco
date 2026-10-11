@@ -1,0 +1,71 @@
+# C1 派单 · 修复第三方审查 R2 的三处闸门缺口（M-1 / M-2 / 8b）
+
+工程根：D:\AndroidStudioProjects\Arco。包 com.gimw.arco。先读 `.task/SUBAGENT_HANDBOOK.md`。
+
+## 背景（主代理给定，不要重新论证）
+本工程「同步」两层：① 米哈游网关拉战绩落本地（核心功能）；② 云端上传/下载（备份+换机）。
+用户可选 `3/7/20 天/永不`；**「永不」= 彻底禁用云端，一个云端请求都不能发**。
+第三方审查（`.agent_work/review/R2.md`）判 FAIL，锁定三处缺口。你只修这三处，**禁止扩大范围**
+（8a/8c/8d 由主代理裁决，不顺手改）。
+
+## 改动 1（M-1，必须）：`app/src/main/java/com/gimw/arco/data/peers/PeerRepository.kt`
+现状 L30-31：`fetchAndStore` 无条件调 `gateway.fetchPublicGames(...)` ⇒ 「永不」下仍会 signin + pgSelect。
+
+- 构造函数**末尾**加参（默认值保证既有 4 个测试不用改就能编译）：
+  `private val cloudEnabled: suspend () -> Boolean = { true },`
+- `fetchAndStore` 开头、**在调 gateway 之前**加守卫：
+  ```kotlin
+  // 「永不」= 彻底禁用云端（用户裁决）：同玩公开对局也是云端请求，必须一起被闸掉。
+  if (!cloudEnabled()) return
+  ```
+- `createPeerRepository`（L86-92）接线：
+  ```kotlin
+  val settings = SettingsPreferences(app)
+  ...
+  return PeerRepository(
+      gateway, RoomPeerStore(app),
+      cloudEnabled = {
+          CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) && salt.available()
+      },
+  )
+  ```
+  需补 import：`com.gimw.arco.data.settings.SettingsPreferences`、
+  `com.gimw.arco.domain.sync.CloudSyncInterval`、`kotlinx.coroutines.flow.first`。
+
+## 改动 2（M-2）：`app/src/main/java/com/gimw/arco/data/sync/SyncOrchestrator.kt` 的 `restoreFromCloudManually`（约 L550）
+现状：直接 `return restoreFromCloud(...)`，不经任何闸。
+- 函数开头读 `val days = settings.cloudSyncIntervalDays.first()`；
+- 若 `!CloudSyncInterval.isEnabled(days)` ⇒ `return CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)`
+  （该方法当前虽无 UI 消费者，但接口已埋，必须先把闸设上，防止日后接上按钮就绕过「永不」）。
+
+## 改动 3（8b）：同一文件 `runOnce` 的云端块（约 L392-L433）
+现状：`restoreFromCloud(...)` 的返回值被丢弃；下行失败而上行成功时，L425 照样推进计时 ⇒ 换机恢复失败后要再等一整个间隔。
+- 接住结果：`val restoreOutcome = if (cloudDue) restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore) else CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NOT_DUE)`
+  （跳过分支前面已 `recordSkipped`，这里只是占位值，**不要**再 record 一次。）
+- 上行成功分支里，把 `settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())` 改为：
+  ```kotlin
+  // 下行失败 ⇒ 不推进计时：下轮尽快重试恢复（上行已 ok，不会丢数据）。
+  if (restoreOutcome !is CloudRestoreOutcome.Failed) {
+      settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
+  }
+  ```
+
+## 改动 4（新单测）：`app/src/test/java/com/gimw/arco/data/peers/PeerRepositoryTest.kt`
+- 给 `FakeGateway` 加一个调用计数（如 `var calls = 0`，在 `fetchPublicGames` 里 +1）。
+- 新增两个用例：
+  1. `fetchAndStore_cloudDisabled_neverTouchesGateway`：`PeerRepository(gateway, store, cloudEnabled = { false })`
+     ⇒ 断言 `gateway.calls == 0` 且 store 里没有行（即使 FakeGateway 给的是 ok=true 的数据也不许碰）。
+  2. `fetchAndStore_cloudEnabled_stillFetches`：`cloudEnabled = { true }` ⇒ 断言 `gateway.calls == 1` 且行数正确
+     （照抄既有用例的数据构造方式，SELF_UID 过滤等规则不变）。
+- 用例风格照文件内既有写法（`runTest` + 中文反引号命名）。
+
+## 边界（🔴）
+- 🔴 **只许改这 3 个文件**：`PeerRepository.kt`、`PeerRepositoryTest.kt`、`SyncOrchestrator.kt`。其它一律不碰。
+- 🔴 **禁止运行 gradlew / gradle**（构建与单测由主代理串行执行，你跑了会抢 GRADLE_USER_HOME）。
+- 🔴 **不改 8a**（UpToDate 路径绕过闸门 —— 主代理裁决为设计取向：探测判「无变化」即「没东西可备份」，云闸照常在数据有变时生效）；**不改 8c/8d**。
+- 禁止顺手重构 / 加注释以外的额外改动。
+
+## 增量落盘 + 收工
+- 探针 `.task/progress/C1.md`：开工写 `doing`，每完成一个改动块就更新，收工 `done`（status/owner/files/evidence/summary/updated 六行，updated 取 `date`）。
+- 分步 commit：改动 1+4 一个 commit、改动 2+3 一个 commit（消息前缀 `T17:`，`git -c user.name=Dexphase -c user.email=dexphase@local commit`，**严禁 git add -A**，只 add 你的 3 个文件）。
+- 报告 ≤200 字：`C1 done。改动：3 文件。验证：未跑（禁 gradle），静态自查 X 项全过。commit <hash1> <hash2>。问题：<一行 / 无>。`

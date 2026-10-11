@@ -1,0 +1,38 @@
+# R2r2 派单 · 只读复审：云端闸门缺口修复（M-1 / M-2 / 8b）
+
+工程根：D:\AndroidStudioProjects\Arco。包 com.gimw.arco。
+
+## 你的角色与边界（🔴 最重要）
+- 你是**第三方复审代理**，**只读**：🔴 禁止修改任何文件、禁止 git 写操作、禁止运行 gradlew / gradle。
+- 你**唯一允许写**：`.task/progress/R2r2.md`（探针）与 `.agent_work/review/R2r2.md`（复审结论，必须落盘）。
+- 开工前先读 `.task/SUBAGENT_HANDBOOK.md`。
+
+## 背景
+- 首轮审查结论在 `.agent_work/review/R2.md`（VERDICT: FAIL），先读它。
+- 三处缺口已由另一代理修复，**两个 commit**：`84a3c8e`（M-1）与 `401707a`（M-2 + 8b）。
+  你可以用 `git show 84a3c8e` / `git show 401707a` 看 diff（只读操作，允许）。
+- 主代理对首轮 8a 的裁决（**不要推翻，只登记你是否同意**）：探测判「无变化」即「没东西可备份」，
+  UpToDate 路径不进云端属设计取向，不修。
+
+## 复审任务（逐条给 ✅/❌ + 文件:行号 证据）
+1. **M-1 修复验证**：`PeerRepository.kt` 是否真在 `gateway.fetchPublicGames` **之前**做了
+   `cloudEnabled()` 守卫？`createPeerRepository` 的接线是否等价于
+   `CloudSyncInterval.isEnabled(intervalDays) && salt.available()`？
+   既有 4 个旧测试是否因新构造参数而语义受影响（默认参 `{ true }` 是否真的兼容）？
+2. **M-2 修复验证**：`restoreFromCloudManually` 是否在**任何云端动作之前**就拦「永不」档？
+   拦下时返回的是 `Skipped(MSG_SKIPPED_NEVER)`（不是 Failed、不是成功）？
+3. **8b 修复验证**：`runOnce` 是否接住了 `restoreFromCloud` 的返回值？
+   「下行 Failed 但上行 ok」时**是否不**推进 `setLastCloudSyncAtMs`？
+   跳过分支的 `Skipped(MSG_SKIPPED_NOT_DUE)` 是否只是占位值、**没有**造成第二次 `recordSkipped`？
+4. **全局穷举复查**：`grep -rn "cloud\.\|fetchPublicGames\|downloadCloudData\|uploadNew" app/src/main` 再跑一遍，
+   确认修复后**没有引入新的云端调用点**、也没有把哪个调用点改到闸门之外。
+5. **首轮 8 条判据的 3/4/5/6/7 是否仍然成立**（改动可能波及它们）。
+6. 对 8a 裁决表态：同意 / 不同意（一行理由，不动手）。
+
+## 判据纪律
+- 判据验效果不验实现方式；注释感知；否定性结论必须穷举；没把握写「未确认」，不许编造。
+
+## 收工
+1. `.task/progress/R2r2.md` 写 `status: done`。
+2. `.agent_work/review/R2r2.md` 首行 `VERDICT: PASS` 或 `VERDICT: FAIL`（FAIL 列必修清单），下面逐条结论 + 行号。
+3. 最终回复 ≤200 字：`R2r2 <VERDICT>。问题：<逐条一行 / 无>。`

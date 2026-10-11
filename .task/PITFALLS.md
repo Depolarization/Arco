@@ -68,6 +68,7 @@
 
 | B45 | 评估云成本时按「请求次数」估：担心「200 人 × 每天 5–10 次查询」把数据库打挂/烧光额度 | 🔴 **CloudBase PostgreSQL 不按请求计费**：共享实例按 **CPU 活跃时长**（每 5 分钟为一个单位、按 0.5 核统计，任何一次访问即整块计费 = **14.25 点/块**）+ **存储**（12 点/GB/天）。**一个 5 分钟窗口内 1 次请求和 1000 次请求同价** | 2026-10-11 用户问「免费 3000 点够不够 200 人」，核对 `876/120713` 计量方式 | 🔴 **算容量前必须先读「计量口径」文档，不能只看价目表** —— 价目表只给单价，不给「怎么计」。同一张价目表里，**PostgreSQL 按时长、文档型数据库按调用次数**，两者对「低频但时段分散」的应用可差 **~100 倍** |
 | B46 | 用「理论模型 + 局部实测」就倾向下成本结论 | 我用真机 `sync_log` 数出 35 个活跃块 ⇒ 模型预测 499 点，而用户实际只用了 ~100 点，**差 5 倍**；我却已经准备写「CPU 时长是主项」 | 2026-10-11 做容量评估时（`ARCO-云侧成本与容量评估.md` §4） | 🔴 **成本类结论的 ground truth 是「账单分项」，不是模型**。模型只配用来做敏感性分析。**模型与实测矛盾时，先找矛盾原因，不要挑一个信**；拿不到账单就写「未定 + 给出 30 秒判定法」，不要用模型冒充结论 |
+| B47 | `./gradlew` 报 `SDK location not found`（`Could not determine the dependencies of task ':app:compileDebugKotlin'`） | 本机 **没有** `ANDROID_HOME` / `ANDROID_SDK_ROOT` 环境变量，`C:/Users/oscur/AppData/Local/Android/Sdk` 下**只有 `platform-tools`**（不是完整 SDK），工程里**也没有 `local.properties`**；真实 SDK 装在 **`D:\AndroidSDK`**（含 platforms/build-tools/ndk） | 2026-10-11 T17 阶段 1 首次命令行构建，白跑 46 秒才看到报错 | 🔴 **命令行构建前先确认 SDK 三件事**：① `local.properties` 是否存在；② 有没有 `ANDROID_HOME`；③ 候选目录里有没有 `platforms`/`build-tools`（**只有 `platform-tools` 的不算 SDK**）。已补 `local.properties`（`sdk.dir=D:\AndroidSDK`，git 已忽略该文件）。**换机器只需改这一行** |
 
 ## C. 待观察（还没踩，但风险明确）
 
