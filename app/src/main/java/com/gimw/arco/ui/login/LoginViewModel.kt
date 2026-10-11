@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gimw.arco.R
+import com.gimw.arco.data.auth.AuthErrorCode
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.LoginResult
 import com.gimw.arco.data.auth.QrState
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 sealed interface LoginUiState {
@@ -47,6 +49,9 @@ class LoginViewModel(
 
     private var flowJob: Job? = null
 
+    /** F2 项3.3（照 GIGI generation 口径）：代际号，begin/cancel/retry 都推进，迟到的旧轮回调按代作废。 */
+    private var generation = 0
+
     private val _qrSaving = MutableStateFlow(false)
 
     /** 保存进行中：UI 据此禁用按钮并显示进度环 */
@@ -61,35 +66,50 @@ class LoginViewModel(
 
     fun begin() {
         flowJob?.cancel()
+        val gen = ++generation
         flowJob = viewModelScope.launch {
-            _uiState.value = LoginUiState.Checking
-            var lastQrContent: String? = null
             try {
-                val result = auth.loginByQrCode(
-                    onState = { qr ->
-                        when (qr) {
-                            is QrState.Idle -> _uiState.value = LoginUiState.Checking
-                            is QrState.WaitingForScan -> {
-                                lastQrContent = qr.qrContent
-                                _uiState.value = LoginUiState.Qr(qr.qrContent, scanned = false)
+                // F2 项3.3 过期自动轮换：状态驱动（非 UI 定时器）——会话以 EXPIRED 终态返回时
+                // 直接开下一轮（回 Checking 重新出码），不限次数，与 GIGI restart() 同型。
+                // 其余终态（成功/取消/失败）仍按原语义收敛。
+                while (isActive) {
+                    _uiState.value = LoginUiState.Checking
+                    var lastQrContent: String? = null
+                    val result = auth.loginByQrCode(
+                        onState = { qr ->
+                            if (gen == generation) {
+                                when (qr) {
+                                    is QrState.Idle -> _uiState.value = LoginUiState.Checking
+                                    is QrState.WaitingForScan -> {
+                                        lastQrContent = qr.qrContent
+                                        _uiState.value = LoginUiState.Qr(qr.qrContent, scanned = false)
+                                    }
+                                    is QrState.ScannedAwaitingConfirm -> {
+                                        _uiState.value = LoginUiState.Qr(lastQrContent ?: "", scanned = true)
+                                    }
+                                    is QrState.Succeeded -> _uiState.value = LoginUiState.Finalizing
+                                    // 过期不再显式落 Failed：外层循环随即重开一轮出新码，中间一闪即 Checking
+                                    is QrState.Expired -> Unit
+                                    is QrState.Cancelled -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
+                                    is QrState.Failed -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
+                                }
                             }
-                            is QrState.ScannedAwaitingConfirm -> {
-                                _uiState.value = LoginUiState.Qr(lastQrContent ?: "", scanned = true)
-                            }
-                            is QrState.Succeeded -> _uiState.value = LoginUiState.Finalizing
-                            is QrState.Expired -> _uiState.value = LoginUiState.Failed(R.string.login_qr_expired)
-                            is QrState.Cancelled -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
-                            is QrState.Failed -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
+                        },
+                    )
+                    if (gen != generation) return@launch
+                    when (result) {
+                        is LoginResult.Success -> {
+                            // R-08：登录成功这一刻静默删除已保存二维码，置 LoggedIn 之前调
+                            deleteSavedQr()
+                            _uiState.value = LoginUiState.LoggedIn(result.accountKey)
+                            return@launch
                         }
-                    },
-                )
-                when (result) {
-                    is LoginResult.Success -> {
-                        // R-08：登录成功这一刻静默删除已保存二维码，置 LoggedIn 之前调
-                        deleteSavedQr()
-                        _uiState.value = LoginUiState.LoggedIn(result.accountKey)
+                        is LoginResult.Failure -> {
+                            if (result.code == AuthErrorCode.EXPIRED) continue
+                            _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
+                            return@launch
+                        }
                     }
-                    is LoginResult.Failure -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -102,6 +122,7 @@ class LoginViewModel(
     fun retry() = begin()
 
     fun cancel() {
+        generation++
         flowJob?.cancel()
         flowJob = null
         _uiState.value = LoginUiState.Checking

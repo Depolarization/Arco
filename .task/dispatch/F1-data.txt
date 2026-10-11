@@ -1,0 +1,31 @@
+# 施工单 F1：串号落库根治 + 数据修复 + 立即同步限流回归
+
+工程：D:\AndroidStudioProjects\Arco。**总控文档：`.task/progress/B3-总控.md`（先读）**。
+
+## 事故事实（主代理已真机取证，直接采用，勿重复复现）
+- 本地 DB：uid `261958214`（Oscuro，真号）与 `277195128`（桜さくら猫）的 matches 各 214 行、playAt 集合 100% 相同、rawKv 214/214 相同。
+- 277195128 行首条 syncedAt=2026-10-11 16:30，且 213 行已上行云端（云端 arco_matches 同被污染）。
+- 结论：某次同步把「凭据 A 拉的战绩」按「凭据 B 的 game_uid」落库。cookie/token↔uid 配对在某处断裂。
+
+## 任务 1：找到断点并根治
+排查链（按序读代码，找出「凭据身份」与「落库 uid」可能脱钩的所有点）：
+1. `data/sync/SyncOrchestrator.kt`：`syncInternal` 从 `auth.activeAccountKey()` → `loadCredential` 取 gameUid（~:149-152）；`runOnce` 里调 `records.gameRecords(...)` 时凭据从 `credentialProvider = { auth.ugcCallCredential() }`（~:75）来。**验证 `ugcCallCredential()`/`currentRecord()` 是否可能返回与 activeAccountKey 不同的账号**。
+2. `AuthManager.currentRecord()` / `ensureFreshTokenDetailed`：内存 `cached` 与盘上活跃键的一致窗口；`switchAccount` 只清本实例 cached。**工程存在 OwnServices 与 OwnRecordsSyncWorker 两处 AuthManager 实例，另一实例 cached 可能仍指旧账号**——几乎肯定是断点。确认后修法：`currentRecord()` 以**盘上活跃键为唯一事实源**（cached 命中前先校验 cached.accountKey == activeAccountKey()，不符即弃用重读），或 switchAccount 全局失效。
+3. `OwnRecordsClient.gameRecords` 请求参数：是否携带显式 uid？与 `X-Rpc-Ugc_login_uid` 头（来自凭据）是否可能不一致。
+4. 根治：保证「拉取凭据身份」与「落库 gameUid」同一来源（建议 runOnce 以 credential.gameUid 为唯一 uid 源）；落库前加**护栏断言**：凭据身份与落库 uid 不一致 ⇒ 拒写 + 记日志。
+5. **防回归单测**：mock 双账号模拟切号后同步——断言落库行 uid == 当前凭据 uid；另一 AuthManager 实例 cached 指向旧账号时 currentRecord 返回盘上活跃账号。
+
+## 任务 2：数据修复（本地自愈 + 云端方案）
+- App 启动/切号同步时检测：同一 `playAt+rawKv`（或 playAt 集合一致）在两个 uid 同时存在 ⇒ 判定后登录账号数据可疑。
+- 修法（择一并说明）：对副本账号执行「该账号 matches 全清 + 立即重同步」；本地清理幂等可重入，防回归测试覆盖。
+- 🔴 云端：污染行（277195128 名下 213 行）需清理。若 RLS 不允许删（无 DELETE 策略），**不要硬来**，报告给出受污染行数 + 清理 SQL（主代理用 Management API 执行）。
+
+## 任务 3：立即同步 1h 节流回归（用户 1.2 复述）
+- 现象：点「立即同步」仍立刻触发云上行。前批实现了 `shouldAllowManualCloudSync`（1h 节流，`CloudSyncPolicy.kt`）。
+- 排查：① `AppGate.manualCloudAllowed()` 读 `settings.lastCloudSyncAtMs(uid).first()` 的键与 `SyncOrchestrator` 写入键是否一致（DataStore 实例、键名）；② 节流判据 uid 是否当前账号；③ `launchSync(force=true, forceCloud=false)` 退化路径是否被误判为「没限流」（若只是行为无区分反馈，报告说明，不改）。
+- 若确为 bug：修复 + 单测；若行为正确：给出「用户为何认为没生效」的解释交主代理转达。
+
+## 硬约束
+- 单测全绿：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew :app:testDebugUnitTest`（基线 281）。
+- 🔴 文件边界：**只准动** `data/**`、`ui/login/AppGate.kt`、测试。**禁止碰** `ui/screens/**`（另一施工棒在改 F2）。
+- 不新增用户可见文本；不 commit。输出：断点（文件:行+一句话根因）、修法、数据修复方案与云端污染行数、限流结论、改动清单、单测结果、`git status --short`。

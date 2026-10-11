@@ -1,0 +1,37 @@
+# 施工单 F2：UI 修复合集（逐局卡/段位页/首页卡/登录页）
+
+工程：D:\AndroidStudioProjects\Arco。**总控：`.task/progress/B3-总控.md`（先读）**。
+
+## 硬约束（全局）
+- 🔴 文件边界：**只准动** `ui/screens/records/**`、`ui/screens/rank/**`、`ui/screens/home/**`、`ui/screens/login/**`（LoginScreen 所在）、`ui/components/**`、`res/values/strings.xml`（仅新增用户明示批准的 key）。**禁止碰** `data/**` 与 `ui/login/AppGate.kt`（另一施工棒在改 F1）。
+- 🔴 新增用户可见文本仅限用户明示批准项：登录 3.2「刷新」、3.4 互换；逐局胜负文本复用既有 `R.string.result_win/result_lose`。**其余零新增**。
+- M3 角色色零常量（`LocalSemanticColors`/`colorScheme` 可用）。
+- 单测全绿（基线 281，另一棒并行加测试，以你跑时全绿为准）：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew :app:testDebugUnitTest`。
+- 不 commit。输出：改动文件、单测结果、`git status --short`、每项实现说明 + 结构示意（文字版式图）。
+
+## 项 1：逐局卡减红 + 右侧胜负文本
+现状：`RecordsScreen.kt` `GameCard` 三态背景（Win=tertiaryContainer / Lose=errorContainer / Done=surfaceContainerHigh）。
+改法：
+1. **减红**：Lose 不再用 errorContainer 全铺——`surfaceContainerHigh` 打底 + 卡片左侧 4dp 宽 error 竖条（或同等轻量红色语义件），失败语义保留但不大片红。说明你的具体做法。
+2. **右侧胜负文本**：卡片首行右端加 `Text(stringResource(result_win/result_lose))`（Win 显示「胜」、Lose 显示「负」，Done 不显示），语义色用 `LocalSemanticColors`。
+3. 详情对话框不动。
+
+## 项 2：段位页（用户重新确认一期）
+- **2.2**：记录内最高 `MetricTile` 的 `valueColor` 改 `scheme.onSurface`（不再 tierColorOf 高亮）。
+- **2.3**：删除「最长连胜」tile——`MetricsRow` 变两张（记录内最高 + 赛季升降），各 `weight(1f)`。`longestWinStreak` 数据流/计算**保留不删**（首页仍用同口径）；若当前文件出现 unused 警告，最小化处理并在报告说明。
+- **2.1**：微调各段位主题颜色对比度，符合 M3。现状 `RankScreen.kt` 头部 `TierColors`（`Color(0xFF6F9AFF)` 等 7 段，其中 4 段是像素反推近似值）。**不要**调成任意亮色/暗色——保留色相、仅调亮度/饱和度让与背景（白色/surface）对比度达标（文本/图标上色的 WCAG 对比度建议 ≥4.5:1；若某色无法达标，可加深/加底衬方案说明）。可运行既有测试并说明对比度判定方法。**限制**：只改 `TierColors` 常量（或加轻量计算），不铺大面积底色。
+- 若 2.2/2.3 已被前批实现，核实并回归确认（报告里说明现状）。
+
+## 项 3：首页个人信息卡布局修正
+现状：`HomeScreen.kt` `ProfileCard`（C 单实现）。
+1. **段位图标移到段位名/分数文本左边**：右上区块 = Row[RankBadge 小图, Column[段位名上/分数下，两文本右对齐]]。
+2. **底部行照 GIGI 版式**：读 `D:\AndroidStudioProjects\GIGI` 首页个人信息卡（搜 胜率/总局数/Profile 相关），照搬底部两个并排文本（label+value）的**排版结构**，内容换成 `总时长`（`home_profile_total_time`）+ `总局数`（`home_profile_total_matches`）。数据流不变。
+3. 「分钟」文案与 C 单一致保留。
+
+## 项 4：登录页 3.1–3.4（`LoginScreen.kt`）
+- 3.1 删除「仅限国服（官服）原神账号」说明：删 `login_servers_supported` string 及其使用处（**全工程 grep 确认**）。
+- 3.2 删除「刷新二维码」按钮左侧图标；按钮文本 `action_regenerate` 改「刷新」（复用或改 string 值，注明）。
+- 3.3 二维码过期自动轮换：参考 GIGI（`D:\AndroidStudioProjects\GIGI` 内扫码/二维码轮换逻辑），本工程 `LoginViewModel` 现有过期机制上实现自动刷新（定时/状态驱动均可，说明选型）。
+- 3.4 二维码上方两文本互换位置（「Arco」「扫码登录」对调），**文案与 key 不变**，只调顺序。
+
+完成后输出：登录页结构示意、段位色板新旧对比（旧值→新值+对比度估算）、三张卡最终结构示意。

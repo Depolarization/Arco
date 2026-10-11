@@ -248,30 +248,40 @@ private fun ProfileCard(card: HomeProfileCard) {
                         maxLines = 1,
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    rank?.let { RankBadge(tier = it.tier, size = ProfileBadgeSize) }
-                    Text(
-                        rank?.let { tierNameOf(it.tier) } ?: EM_DASH,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                    )
-                    Text(
-                        card.tierScore?.let { stringResource(R.string.rank_hero_score, it) } ?: EM_DASH,
-                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
+                // F2 项3.1：段位小徽章移到 段位名/分数 两行文本的左边（徽章 | 右对齐文本堆）
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    rank?.let {
+                        RankBadge(tier = it.tier, size = ProfileBadgeSize)
+                        Spacer(Modifier.width(ArcoSpacing.sm))
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            rank?.let { tierNameOf(it.tier) } ?: EM_DASH,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                        )
+                        Text(
+                            card.tierScore?.let { stringResource(R.string.rank_hero_score, it) } ?: EM_DASH,
+                            style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                ProfileStat(stringResource(R.string.home_profile_total_time), formatPlayTime(card.totalPlaySeconds))
+            // F2 项3.2：底部两统计照 GIGI ProfileCard 版式——Row 内两个 weight(1f) 的
+            // 上 label 下 value Column，左缘对齐、不缩进（GIGI HomeRoute ScoreItem 同构）
+            Row(modifier = Modifier.fillMaxWidth()) {
                 ProfileStat(
-                    stringResource(R.string.home_profile_total_matches),
-                    card.officialMatchCount?.toString() ?: EM_DASH,
+                    label = stringResource(R.string.home_profile_total_time),
+                    value = formatPlayTime(card.totalPlaySeconds),
+                    modifier = Modifier.weight(1f),
+                )
+                ProfileStat(
+                    label = stringResource(R.string.home_profile_total_matches),
+                    value = card.officialMatchCount?.toString() ?: EM_DASH,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -279,15 +289,24 @@ private fun ProfileCard(card: HomeProfileCard) {
 }
 
 @Composable
-private fun ProfileStat(label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun ProfileStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.xs),
+    ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.width(ArcoSpacing.sm))
-        Text(value, style = MaterialTheme.typography.titleMedium.tabularNumbers())
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

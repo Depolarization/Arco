@@ -42,4 +42,8 @@ interface MatchDao {
     // 云端补推：PG 通道上线前的存量局 cloudSynced=0，需要回填（不能只推本次新增）
     @Query("SELECT * FROM matches WHERE gameUid=:g AND cloudSynced=0 ORDER BY playAt ASC")
     suspend fun pendingCloud(g: String): List<MatchEntity>
+
+    // F1 串号副本自愈：整账号清除后由本轮同步重拉真数据（判据见 ReplicaMatchRepairPolicy）
+    @Query("DELETE FROM matches WHERE gameUid=:gameUid")
+    suspend fun deleteForGame(gameUid: String): Int
 }

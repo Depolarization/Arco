@@ -18,8 +18,8 @@
     <string name="login_status_finalizing">正在登录…</string>
     <string name="login_status_success">登录成功</string>
     <string name="login_status_failed">二维码生成失败：%1$s</string>
-    <string name="login_servers_supported">仅限国服（官服）原神账号</string>
-    <string name="action_regenerate">刷新二维码</string>
+    <!-- F2 项3.1：login_servers_supported（「仅限国服…」）已删；项3.2：action_regenerate 值改「刷新」（key 不变） -->
+    <string name="action_regenerate">刷新</string>
 
     <!-- ── T10c · R-07~R-09 二维码保存相册 ── -->
     <string name="login_qr_save">保存</string>

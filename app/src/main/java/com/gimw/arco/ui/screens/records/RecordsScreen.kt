@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -67,6 +70,7 @@ import com.gimw.arco.ui.components.ResultTag
 import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.theme.LocalSemanticColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -252,7 +256,8 @@ private fun RecordsBody(
     }
 }
 
-// ── 卡片三态背景（施工单 D）：胜负/完成态用 M3 容器色角色表达，纯映射可单测 ──
+// ── 卡片三态（施工单 D 背景 + F2 项1 减红）：胜=tertiary 容器铺底；负/完成=surfaceContainerHigh 打底，
+//    失败语义改由左侧 4dp error 竖条 + 行尾「失败」文本承载，不再整卡 errorContainer 大片红。纯映射可单测 ──
 
 /** 卡片背景三态：胜 / 负 / （未）完成——FINISHED、UNFINISHED、null 及未识别值统一归 Done。 */
 internal enum class GameCardTone { Win, Lose, Done }
@@ -268,37 +273,86 @@ internal fun cardToneFor(result: String?): GameCardTone = when (result) {
 @Composable
 private fun GameCardTonePalette(tone: GameCardTone): Pair<Color, Color> = when (tone) {
     GameCardTone.Win -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-    GameCardTone.Lose -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    // F2 项1 减红：负局不再 errorContainer 全铺，与完成态同一打底
+    GameCardTone.Lose -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
     GameCardTone.Done -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
 }
 
 @Composable
 private fun GameCard(group: GameGroup, onClick: () -> Unit) {
-    val (container, onContainer) = GameCardTonePalette(cardToneFor(group.own.result))
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(ArcoShapes.card),
-        colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(ArcoSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+    val tone = cardToneFor(group.own.result)
+    val (container, onContainer) = GameCardTonePalette(tone)
+    val cardShape = RoundedCornerShape(ArcoShapes.card)
+    if (tone == GameCardTone.Lose) {
+        // 减红承载：整行裁成卡片轮廓，左缘 4dp error 竖条 + 其余 surfaceContainerHigh 打底
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .height(IntrinsicSize.Min),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Outlined.Schedule,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(ArcoSpacing.sm))
-                Text(
-                    formatClock(group.playAt),
-                    style = MaterialTheme.typography.titleSmall.tabularNumbers(),
-                )
+            Box(
+                Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.error),
+            )
+            Card(
+                onClick = onClick,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(topEnd = ArcoShapes.card, bottomEnd = ArcoShapes.card),
+                colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
+            ) {
+                GameCardBody(group, tone, onContainer)
             }
-            KdaLine(group.own, secondary = onContainer.copy(alpha = 0.72f))
         }
+    } else {
+        Card(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
+        ) {
+            GameCardBody(group, tone, onContainer)
+        }
+    }
+}
+
+@Composable
+private fun GameCardBody(group: GameGroup, tone: GameCardTone, onContainer: Color) {
+    val semantic = LocalSemanticColors.current
+    Column(
+        modifier = Modifier.padding(ArcoSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Outlined.Schedule,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(ArcoSpacing.sm))
+            Text(
+                formatClock(group.playAt),
+                style = MaterialTheme.typography.titleSmall.tabularNumbers(),
+            )
+            Spacer(Modifier.weight(1f))
+            // 卡片首行右端胜负文本（复用既有 result_win/result_lose；完成态不出字）
+            when (tone) {
+                GameCardTone.Win -> Text(
+                    stringResource(R.string.result_win),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = semantic.win,
+                )
+                GameCardTone.Lose -> Text(
+                    stringResource(R.string.result_lose),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = semantic.lose,
+                )
+                GameCardTone.Done -> Unit
+            }
+        }
+        KdaLine(group.own, secondary = onContainer.copy(alpha = 0.72f))
     }
 }
 

@@ -1,6 +1,9 @@
 // 扫码登录页（规格 §8.2）：全屏 Scaffold，非弹窗。
 // R-07：二维码可保存到相册（Pictures/Arco/二维码，强制 PNG），保存/刷新两个等宽 OutlinedButton；
-// R-08：登录成功后 VM 静默删除已保存二维码；R-09：说明文案参考 GIGI（尾句仍只保留国服口径）。
+// R-08：登录成功后 VM 静默删除已保存二维码；
+// F2 项3.1：下方说明行只留状态文字（「仅限国服（官服）原神账号」尾句删除）；
+// F2 项3.2：刷新按钮去左侧图标、文本走 action_regenerate（值已改「刷新」）；
+// F2 项3.4：二维码上方两文本互换——顶栏=login_title「Arco」、卡上方=login_qr_title「扫码登录」，key 不变。
 // 与 GIGI LoginScreen 的刻意差异：无服务器/角色选择器、无多角色文案。
 
 package com.gimw.arco.ui.login
@@ -25,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -81,7 +83,8 @@ fun LoginScreen(
                 title = {
                     Text(
                         stringResource(
-                            if (addAccount) R.string.account_add else R.string.login_qr_title
+                            // F2 项3.4：非加号态顶栏显示「Arco」（原为「扫码登录」，两文本互换）
+                            if (addAccount) R.string.account_add else R.string.login_title
                         )
                     )
                 },
@@ -122,7 +125,8 @@ fun LoginScreen(
         ) {
             if (!addAccount) {
                 Text(
-                    stringResource(R.string.login_title),
+                    // F2 项3.4：与顶栏互换，卡上方显示「扫码登录」
+                    stringResource(R.string.login_qr_title),
                     style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                 )
@@ -201,15 +205,13 @@ fun LoginScreen(
                     Text(stringResource(R.string.login_qr_save))
                 }
 
-                // 右：刷新二维码，enabled 规则与现状一致
+                // 右：刷新二维码（F2 项3.2：删左侧图标，仅文本「刷新」），enabled 规则与现状一致
                 OutlinedButton(
                     onClick = viewModel::retry,
                     modifier = Modifier.weight(1f),
                     // 二维码待扫 / 失败（含过期）态都允许点；已扫待确认、Checking/Finalizing 时禁用。
                     enabled = (qr != null && !qr.scanned) || failed != null,
                 ) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.action_regenerate))
                 }
             }
@@ -273,7 +275,7 @@ private fun QrFace(qr: LoginUiState.Qr, viewModel: LoginViewModel) {
     }
 }
 
-/** 按钮下方唯一说明行：状态文字 + 「。」+ 支持范围（失败态只报原因，不再追加范围说明）。 */
+/** 按钮下方唯一说明行：状态文字（F2 项3.1：「仅限国服…」尾句已删，本行只剩状态本身）。 */
 @Composable
 private fun statusBlockText(state: LoginUiState): String {
     val status = when (state) {
@@ -285,9 +287,5 @@ private fun statusBlockText(state: LoginUiState): String {
         is LoginUiState.LoggedIn -> stringResource(R.string.login_status_success)
         is LoginUiState.Failed -> stringResource(state.messageRes)
     }
-    return if (state is LoginUiState.Failed) {
-        status
-    } else {
-        status + "。" + stringResource(R.string.login_servers_supported)
-    }
+    return status
 }

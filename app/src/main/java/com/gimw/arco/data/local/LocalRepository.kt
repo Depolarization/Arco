@@ -80,6 +80,12 @@ class LocalRepository(context: Context) {
             database.matchDao().listForGame(gameUid)
         }
 
+    // F1 串号副本自愈：整账号清除，返回删除行数（幂等：已清过 ⇒ 0）。
+    suspend fun deleteMatches(gameUid: String): Int =
+        withContext(Dispatchers.IO) {
+            database.matchDao().deleteForGame(gameUid)
+        }
+
     // T11c：tier_scores 派生分读写。
     suspend fun upsertTierScores(rows: List<TierScoreEntity>) = withContext(Dispatchers.IO) {
         database.tierScoreDao().upsert(rows)

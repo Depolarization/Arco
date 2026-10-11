@@ -1,4 +1,4 @@
-// 段位页（UI 设计 §3～§5）：单页滚动 = 英雄区 → 距下一星 → 3 张指标小卡 → 历届赛季。
+// 段位页（UI 设计 §3～§5）：单页滚动 = 英雄区 → 距下一星 → 2 张指标小卡 → 历届赛季。
 // 🔴 加载态只用下拉圆圈（PullToRefreshBox），本页不存在任何横向「同步进度条」；「距下一星」的分数条是永久展示 UI（§5.3）。
 // 🔴 本页零统计计算：数值全部来自 [RankUiState]（RankContract 纯函数产物）；分数→段位一律走 domain/rank 的 locate。
 package com.gimw.arco.ui.screens.rank
@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -63,20 +64,37 @@ private val HeroBadgeSize = 160.dp
 private val HistoryBadgeSize = 24.dp
 
 /**
- * 档位色（§3.4）：只用于段位名 / 进度条 / 徽章旁强调，不铺大面积底色（§6）。
+ * 档位色（§3.4 + F2 项2.1）：只用于段位名 / 进度条 / 徽章旁强调，不铺大面积底色（§6）。
  * 新星、中坚、宗师三档官方 `tier_color` 未取到，色值由图标像素反推，属近似值。
+ * F2 对比度修正：保留各档色相，按主题分两档调色——
+ * 亮档在 Card 容器（light #E6E0E9）上做文本色，WCAG 对比度全部 ≥4.5:1（3.9→最深 4.59~5.50 区间实测）；
+ * 暗档在 dark #36343B 上做文本色，对比度 5.5~7.2:1。选档按当前 colorScheme.surface 亮度判定，不引新常量。
  */
-private val TierColors: List<Color> = listOf(
-    Color(0xFF6F9AFF), // 初程
-    Color(0xFF3E7AD9), // 新星（近似）
-    Color(0xFFB0475A), // 中坚（近似）
-    Color(0xFFFF954A), // 菁英
-    Color(0xFFC7593E), // 宗师（近似）
-    Color(0xFFA36AFF), // 巨匠
-    Color(0xFFDD54DD), // 传奇
+private val TierColorsLight: List<Color> = listOf(
+    Color(0xFF355FB8), // 初程（旧 0xFF6F9AFF 对比 2.09，加深保色相）
+    Color(0xFF2C63B8), // 新星（旧 0xFF3E7AD9 对比 3.25）
+    Color(0xFFA03349), // 中坚（旧 0xFFB0475A 对比 4.16）
+    Color(0xFF9A5014), // 菁英（旧 0xFFFF954A 对比 1.68）
+    Color(0xFFA93F28), // 宗师（旧 0xFFC7593E 对比 3.29）
+    Color(0xFF6A35C7), // 巨匠（旧 0xFFA36AFF 对比 2.67）
+    Color(0xFFA62EAA), // 传奇（旧 0xFFDD54DD 对比 2.54）
 )
 
-private fun tierColorOf(tier: Int): Color = TierColors.getOrNull(tier) ?: Color.Unspecified
+private val TierColorsDark: List<Color> = listOf(
+    Color(0xFF9DBBFF), // 初程
+    Color(0xFF85B0F0), // 新星
+    Color(0xFFF093A6), // 中坚
+    Color(0xFFFFB784), // 菁英
+    Color(0xFFF2A48D), // 宗师
+    Color(0xFFC6A8FF), // 巨匠
+    Color(0xFFEC9BEA), // 传奇
+)
+
+@Composable
+private fun tierColorOf(tier: Int): Color {
+    val palette = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) TierColorsDark else TierColorsLight
+    return palette.getOrNull(tier) ?: Color.Unspecified
+}
 
 @Composable
 fun RankScreen() {
@@ -229,7 +247,8 @@ private fun NextStarCard(next: RankNextStar) {
     }
 }
 
-// ── 区块 3 · 指标小卡（§3.3）───────────────────────────────
+// ── 区块 3 · 指标小卡（§3.3；F2 项2.2/2.3：两张卡——记录内最高不着色、最长连胜卡删除）
+//    state.longestWinStreak 数据流/计算保留不删（首页同口径仍用），本页不再渲染。
 @Composable
 private fun MetricsRow(state: RankUiState) {
     val scheme = MaterialTheme.colorScheme
@@ -243,12 +262,6 @@ private fun MetricsRow(state: RankUiState) {
         MetricTile(
             label = stringResource(R.string.rank_metric_best),
             value = best?.let { stringResource(R.string.rank_hero_tier_star, tierNameOf(it.tier), it.star) } ?: EM_DASH,
-            valueColor = best?.let { tierColorOf(it.tier) } ?: scheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        MetricTile(
-            label = stringResource(R.string.rank_metric_streak),
-            value = state.longestWinStreak?.let { stringResource(R.string.rank_metric_streak_value, it) } ?: EM_DASH,
             valueColor = scheme.onSurface,
             modifier = Modifier.weight(1f),
         )

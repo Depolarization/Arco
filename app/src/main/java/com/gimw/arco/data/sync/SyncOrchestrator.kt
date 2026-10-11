@@ -6,6 +6,8 @@ import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
+import com.gimw.arco.data.auth.StoredCredential
+import com.gimw.arco.data.auth.UgcCredentialUnavailableException
 import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudBaseHttpImpl
@@ -151,7 +153,12 @@ class SyncOrchestrator private constructor(
         val gameUid = credential?.gameUid
         if (gameUid.isNullOrBlank()) return SyncOutcome.ReloginRequired
 
-        if (!force) {
+        // F1 串号自愈：本账号若整体是另一登录账号的副本（同 playAt+rawKv、写入更晚），
+        // 清掉重拉。清理后本轮强制走全量，立刻用正确凭据补回真数据。
+        var forceNow = force
+        if (repairReplicaMatches(gameUid)) forceNow = true
+
+        if (!forceNow) {
             // ── 两段式同步 P1：廉价探测 + 纯决策（数据文档 §10.2 / §10.5.2）──
             // 成本如实记：探测需 ugc_token；token 过期时由 GatewayClient 自愈（作废+重发，
             // +2 请求、实测 ~0.4s）。判「无变化」跳过全量，省下的是 S1–S7（约 6–8 个请求，含上云写）。
@@ -269,6 +276,36 @@ class SyncOrchestrator private constructor(
     private fun PlayProbeEntity.toSnapshot(): ProbeSnapshot =
         ProbeSnapshot(lastPlayAtSec, totalPlaySeconds, probedAtMs)
 
+    /**
+     * F1 串号副本自愈（检测 + 清理同判据收敛，幂等可重入）：
+     * 本账号逐局行**全部**按 (playAt, rawKv) 命中另一「本机有凭据账号」的行集，
+     * 且本账号最早 syncedAt 更晚 ⇒ 判定为串号写入的副本，整账号清除，等待重拉。
+     * 混有真数据（存在不冲突自有行）时**不修**——宁可留待人工，绝不误删真局。
+     */
+    private suspend fun repairReplicaMatches(gameUid: String): Boolean {
+        val selfRows = local.listMatchesForGame(gameUid)
+        if (selfRows.isEmpty()) return false
+        for (other in otherLoggedInUids(gameUid)) {
+            val otherRows = local.listMatchesForGame(other)
+            if (ReplicaMatchRepairPolicy.isReplicaCopy(selfRows, otherRows)) {
+                val deleted = local.deleteMatches(gameUid)
+                Log.w(
+                    TAG,
+                    "串号副本自愈：当前账号 $deleted 行全部命中另一登录账号指纹且写入更晚 ⇒ 已清除，本轮强制重拉",
+                )
+                return true
+            }
+        }
+        return false
+    }
+
+    /** 除 [exclude] 外、本机有凭据的账号 gameUid；peer（从未在本机登录）一律排除，防误删真实同玩数据。 */
+    private suspend fun otherLoggedInUids(exclude: String): List<String> =
+        auth.savedAccountKeys()
+            .mapNotNull { auth.loadCredential(it)?.gameUid }
+            .filter { it != exclude }
+            .distinct()
+
     private suspend fun runOnce(
         gameUid: String,
         levelId: String,
@@ -288,8 +325,14 @@ class SyncOrchestrator private constructor(
             Log.w(TAG, "Manual season seed failed", e)
         }
 
-        val token = auth.ensureFreshToken()
-        if (token == null) {
+        // 🔴 F1 护栏：拉取凭据与落库 uid 必须同源。凭据经 ugcCallCredential 一次取齐
+        // （token + uid + region 同一份 currentRecord），身份与本轮落库 uid 不符 ⇒ 拒写整轮。
+        val callCredential = try {
+            auth.ugcCallCredential()
+        } catch (e: UgcCredentialUnavailableException) {
+            null
+        }
+        if (callCredential == null) {
             val accountKey = auth.activeAccountKey()
             if (accountKey == null) return SyncOutcome.ReloginRequired
             val cred = auth.loadCredential(accountKey)
@@ -297,6 +340,14 @@ class SyncOrchestrator private constructor(
                 return SyncOutcome.ReloginRequired
             }
             throw IOException("Token refresh failed")
+        }
+        if (callCredential.uid != gameUid) {
+            Log.e(
+                TAG,
+                "串号护栏拦截：凭据 uid=${StoredCredential.maskUid(callCredential.uid)} " +
+                    "落库 uid=${StoredCredential.maskUid(gameUid)} 不一致，本轮拒写",
+            )
+            return SyncOutcome.RetryableFailure("credential identity mismatch; write refused", null)
         }
 
         val playTimeEntries = records.playTime(listOf(levelId.toLong()))
@@ -539,7 +590,20 @@ class SyncOrchestrator private constructor(
                 return CloudRestoreOutcome.Failed(snap.message ?: "download_failed")
             }
 
-            val typedMatches = CloudDataMapper.matches(snap, gameUid, nowMs)
+            val restoredRaw = CloudDataMapper.matches(snap, gameUid, nowMs)
+            // F1 防回灌：与「另一登录账号本地行」同 (playAt,rawKv) 的云行是串号上行的产物，
+            // 直接丢弃（本账号真数据照常米哈游拉取 + 上行）；同玩队友同秒不同 kv 的行指纹不同，不受影响。
+            val pollutedFingerprints = otherLoggedInUids(gameUid)
+                .flatMap { local.listMatchesForGame(it) }
+                .map(ReplicaMatchRepairPolicy::fingerprint)
+                .toSet()
+            val typedMatches = ReplicaMatchRepairPolicy.filterPolluted(restoredRaw, pollutedFingerprints)
+            if (typedMatches.size < restoredRaw.size) {
+                Log.w(
+                    TAG,
+                    "云恢复剔除 ${restoredRaw.size - typedMatches.size} 条与其它登录账号冲突的行（串号防回灌）",
+                )
+            }
             val typedLevelStats = CloudDataMapper.levelStats(snap, gameUid, nowMs)
             val typedSeasons = CloudDataMapper.seasons(snap, nowMs)
 

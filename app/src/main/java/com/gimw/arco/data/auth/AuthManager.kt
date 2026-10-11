@@ -124,9 +124,16 @@ class AuthManager(
     /** 单飞：并发 ensureFreshToken 只会真正换取一次。 */
     private val refreshMutex = Mutex()
 
-    /** 内存缓存，减少 Keystore 往返；只在本进程存活，退出即清。 */
-    @Volatile
-    private var cached: StoredCredential? = null
+    /**
+     * 内存凭据缓存，减少 Keystore 往返；只在本进程存活，退出即清。
+     *
+     * 🔴 F1 串号根治：缓存命中前必须校验「盘上活跃键」（唯一事实源），跨实例切号后
+     * 本实例的陈旧副本会被自动弃用 —— 实现与存在理由见 [ActiveRecordCache]。
+     */
+    private val recordCache = ActiveRecordCache(
+        activeKey = { credentialStore.activeAccountKey() },
+        load = { key -> credentialStore.load(key) },
+    )
 
     /**
      * 创作者中心 Cookie 的派生缓存：`stokenCookie → "cookie_token=…; account_id=…"`。
@@ -280,7 +287,7 @@ class AuthManager(
                 return LoginResult.Failure(AuthErrorCode.CREDENTIAL_INVALID, "凭据加密存储不可用，无法登录")
             }
             credentialStore.setActiveAccount(accountKey)
-            cached = record
+            recordCache.put(record)
             // 换账号 ⇒ 上一账号的派生 cookie 必须当场作废（键里含 stoken，留着也必然 miss，
             // 但残留一条旧凭据在内存里不干净；2026-10-03 只读审查 P2-2）。
             creatorCookieCache = null
@@ -359,7 +366,7 @@ class AuthManager(
     /** 退出登录：清除活跃账户密文与 Keystore 密钥，同时清内存缓存。 */
     suspend fun logout(accountKey: String? = null) {
         credentialStore.clear(accountKey)
-        cached = null
+        recordCache.invalidate()
         creatorCookieCache = null
         lastError = AuthState.SignedOut
     }
@@ -383,7 +390,7 @@ class AuthManager(
      * `cached`，用陈旧内存副本写回整条会把另一实例刚续期的 stoken/region/updatedAt 一起回退。新路径
      * 从盘起读、只对 token 这一个字段做增量 ⇒ 不回退其它字段。
      *
-     * 落盘后把 [cached] 置 null，让下一次 [currentRecord] 从盘重读「已无 token、但登录仍完好」的最新
+     * 落盘后把 [recordCache] 失效，让下一次 [currentRecord] 从盘重读「已无 token、但登录仍完好」的最新
      * 记录 —— 内存与盘对齐，也不再拿本实例旧副本遮住其它实例的写入。
      *
      * 与 [refreshMutex] 共用同一把锁：否则可能插进一次正在进行的续期中间，把刚拿到的新 token
@@ -396,7 +403,7 @@ class AuthManager(
         // stoken / stokenCookie / cookieString 仍在 ⇒ 这条记录依然有效；且 clearUgcToken 落盘走
         // 非破坏性路径，失败只返回 false，绝不删 Keystore。
         val changed = credentialStore.clearUgcToken()
-        cached = null
+        recordCache.invalidate()
         if (changed) {
             // 与全类口径一致：只记布尔，零明文凭据。
             Log.i(TAG, "ugc_token 已作废（读盘最新→只清token→非破坏性落盘）：账号/stoken/Keystore 未动=true")
@@ -512,7 +519,7 @@ class AuthManager(
             // 也不无条件赶用户扫码。本类不改 save() 的失败清理语义（那是 M5 明示保留项）。
             return FreshToken.Failed(UgcCredentialFailure.PersistFailed)
         }
-        cached = updated
+        recordCache.put(updated)
         lastError = null
         // 静默续期是「用户看不见的成功」，不留痕就无法与「压根没续期」区分。
         Log.i(
@@ -633,7 +640,7 @@ class AuthManager(
     /** 切换到指定账号：设为活跃并清除内存缓存以强制重新加载。 */
     suspend fun switchAccount(accountKey: String) {
         credentialStore.setActiveAccount(accountKey)
-        cached = null  // 清除内存缓存，强制下次 currentRecord() 重新加载
+        recordCache.invalidate()  // 本实例即时失效；其它实例由 ActiveRecordCache 的活跃键校验兜底
         creatorCookieCache = null
         lastError = null
     }
@@ -655,7 +662,7 @@ class AuthManager(
             }
             // 若 remaining 为空，clear() 已经清除了 active_account 标记。
         }
-        cached = null
+        recordCache.invalidate()
         creatorCookieCache = null
         lastError = null
     }
@@ -1181,12 +1188,7 @@ class AuthManager(
 
     // ------------------------------------------------------------------ helpers
 
-    private suspend fun currentRecord(): StoredCredential? {
-        cached?.let { return it }
-        val loaded = credentialStore.load() ?: return null
-        cached = loaded
-        return loaded
-    }
+    private suspend fun currentRecord(): StoredCredential? = recordCache.get()
 
     private fun stateForFailure(code: AuthErrorCode, message: String?): AuthState = when (code) {
         AuthErrorCode.CREDENTIAL_INVALID -> AuthState.ReloginRequired(code, message ?: "凭据已失效，请重新扫码")
