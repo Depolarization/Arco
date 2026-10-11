@@ -74,3 +74,4 @@ captures/
 # 参见 ARCO-云侧安全加固方案.md §7-2 —— 该私钥只放本机，永不入库、永不进云
 tcb_custom_login.json
 *_custom_login*.json
+.agent_work/jwt_keys/
