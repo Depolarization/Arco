@@ -30,6 +30,7 @@ import com.gimw.arco.data.season.ManualSeasonSeed
 import com.gimw.arco.data.season.OkHttpAnnouncementHttp
 import com.gimw.arco.data.season.SeasonCapture
 import com.gimw.arco.data.season.SeasonCaptureResult
+import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LevelFieldMapping
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
@@ -38,10 +39,13 @@ import com.gimw.arco.domain.model.matchSemanticValue
 import com.gimw.arco.domain.rank.MatchInput
 import com.gimw.arco.domain.rank.SeasonInput
 import com.gimw.arco.domain.rank.simulate
+import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.ProbeSnapshot
 import com.gimw.arco.domain.sync.decideFullSync
+import com.gimw.arco.domain.sync.shouldSyncCloud
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONException
 import java.io.IOException
@@ -55,6 +59,7 @@ class SyncOrchestrator private constructor(
     private val local: LocalRepository,
     private val cloud: CloudGateway,
     private val cloudResults: CloudResultStore,
+    private val settings: SettingsPreferences,
 ) {
     companion object {
         private const val TAG = "ArcoSync"
@@ -79,20 +84,28 @@ class SyncOrchestrator private constructor(
             val cloud: CloudGateway =
                 if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
             return SyncOrchestrator(
-                auth, records, fullInfoClient, LocalRepository(app), cloud, CloudResultStore(app)
+                auth, records, fullInfoClient, LocalRepository(app), cloud, CloudResultStore(app),
+                SettingsPreferences(app),
             )
         }
     }
 
     private val runMutex = Mutex()
 
+    /**
+     * @param force 米哈游层：跳过「已是最新」探测，强制全量（下拉刷新 / 手动同步）。
+     * @param forceCloud 云端层：[shouldSyncCloud] 的 force，即「我的 → 立即同步」。
+     *        🔴 两个 force **互不传导**：下拉刷新只刷米哈游，不会顺带触发云端上行；
+     *        否则用户每刷一次就上一次云，频率档位形同虚设。
+     */
     suspend fun sync(
         force: Boolean,
+        forceCloud: Boolean = false,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
     ): SyncOutcome {
         if (!runMutex.tryLock()) return SyncOutcome.Throttled
         try {
-            return syncInternal(force, onCloudRestore)
+            return syncInternal(force, forceCloud, onCloudRestore)
         } finally {
             runMutex.unlock()
         }
@@ -100,6 +113,7 @@ class SyncOrchestrator private constructor(
 
     private suspend fun syncInternal(
         force: Boolean,
+        forceCloud: Boolean,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
     ): SyncOutcome {
         val levelId = ArcoConstants.LEVEL_ID
@@ -178,7 +192,7 @@ class SyncOrchestrator private constructor(
         var l2RetryUsed = false
         while (l1Attempt <= 2) {
             try {
-                return runOnce(gameUid, levelId, mapping, startedMs, nowSec, onCloudRestore)
+                return runOnce(gameUid, levelId, mapping, startedMs, nowSec, onCloudRestore, forceCloud)
             } catch (e: GatewayClient.GatewayException) {
                 val msg = e.message ?: ""
                 // 🔴 必须匹配完整信号名：前缀匹配会误伤含 UGC_ERROR_ 的用户自撰关卡名（GIMW 实测坑）。
@@ -239,6 +253,7 @@ class SyncOrchestrator private constructor(
         startedMs: Long,
         nowSec: Long,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
+        forceCloud: Boolean = false,
     ): SyncOutcome {
         // 幻演赛季人工补录（§5.3.1/§6.3）：runOnce 开头、S6 之前。廉价主键查询，幂等；
         // S6 抓当前赛季、seed 补前赛季，随后 recompute 两赛季都在。best-effort：异常只 Log.w。
@@ -358,40 +373,63 @@ class SyncOrchestrator private constructor(
             Log.w(TAG, "Season capture threw", e)
         }
 
-        restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
+        // ── 云端闸门（规格 §8.5.2「数据同步」四档：3 / 7 / 20 天 / 永不）──
+        // 🔴 只控云端这一层：米哈游战绩上面已落本地，跳过后本轮就是「仅本地」，
+        //    记 skipped 留痕，绝不记成功（UI 不得只显「同步成功」）。
+        val cloudIntervalDays = settings.cloudSyncIntervalDays.first()
+        val lastCloudAtMs = settings.lastCloudSyncAtMs(gameUid).first()
+        val cloudDue = shouldSyncCloud(cloudIntervalDays, lastCloudAtMs, startedMs, forceCloud)
+        if (!cloudDue) {
+            val skipReason = if (CloudSyncInterval.isEnabled(cloudIntervalDays)) {
+                CloudResultStore.MSG_SKIPPED_NOT_DUE
+            } else {
+                CloudResultStore.MSG_SKIPPED_NEVER
+            }
+            Log.i(TAG, "Cloud skipped: $skipReason")
+            cloudResults.recordSkipped(gameUid, skipReason)
+        }
+
+        if (cloudDue) {
+            restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
+        }
 
         // 段位重算（§10.5.2 补丁 5）：必须在云恢复之后（云恢复也会补 matches/seasons）、
         // upsertSyncState 之前。派生数据，异常只 Log.w、不改变 SyncOutcome。
         recomputeRanks(gameUid, startedMs)
 
         // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
-        val pendingMatches = try {
-            local.pendingCloudMatches(gameUid, levelId)
-        } catch (e: Exception) {
-            Log.w(TAG, "pendingCloud query failed", e)
-            emptyList()
-        }
-        val seasons = try {
-            local.listSeasons()
-        } catch (e: Exception) {
-            Log.w(TAG, "listSeasons failed", e)
-            emptyList()
-        }
-        val cloudResult = cloud.uploadNew(pendingMatches, levelStat, profile, seasons)
-        if (cloudResult.ok) {
-            // R6 上行口径：确认落云后回写本地标记，避免下次同步重复推送。
-            for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
-                local.markMatchesCloudSynced(gameUid, levelId, chunk)
+        // 🔴 与下行同受云端闸门控制：未到期 / 已关闭 ⇒ 一个请求都不发。
+        if (cloudDue) {
+            val pendingMatches = try {
+                local.pendingCloudMatches(gameUid, levelId)
+            } catch (e: Exception) {
+                Log.w(TAG, "pendingCloud query failed", e)
+                emptyList()
             }
-            if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD) {
-                cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
+            val seasons = try {
+                local.listSeasons()
+            } catch (e: Exception) {
+                Log.w(TAG, "listSeasons failed", e)
+                emptyList()
             }
-        } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
-            // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
-            Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
-            cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message)
-        } else {
-            Log.w(TAG, "Cloud upload disabled")
+            val cloudResult = cloud.uploadNew(pendingMatches, levelStat, profile, seasons)
+            if (cloudResult.ok) {
+                // R6 上行口径：确认落云后回写本地标记，避免下次同步重复推送。
+                for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
+                    local.markMatchesCloudSynced(gameUid, levelId, chunk)
+                }
+                if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD) {
+                    cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
+                }
+                // 只有真跑通才推进「上次云端同步」计时起点；失败不推进，下次仍按到期处理。
+                settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
+            } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
+                // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
+                Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
+                cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message)
+            } else {
+                Log.w(TAG, "Cloud upload disabled")
+            }
         }
 
         val oldestPlayAt = gameRecords.mapNotNull { it.playAtUnixSec }.minOrNull()

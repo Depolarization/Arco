@@ -36,7 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gimw.arco.data.cloud.CloudResultStore
+import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.domain.sync.CloudSyncInterval
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,9 +52,17 @@ import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.login.LocalAutostartActions
 import com.gimw.arco.ui.login.LocalAutostartEnabled
+import com.gimw.arco.ui.sync.LocalSyncActions
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val MyRowHorizontalPadding = 16.dp
 private val MyAccountAvatarSize = 48.dp
+
+/** 上次云端同步时刻的展示格式（与赛季页同一口径：上海墙上时间）。 */
+private val cloudSyncTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.US)
 
 @Composable
 fun MyScreen(
@@ -157,6 +170,9 @@ fun MyScreen(
                 }
             }
         }
+        item(key = "cloud_sync") {
+            CloudSyncCard(currentUid = current?.gameUid)
+        }
         item(key = "about") {
             AboutEntryRow(onAbout = onAbout)
         }
@@ -181,6 +197,120 @@ fun MyScreen(
                 }
             },
         )
+    }
+}
+
+/**
+ * 「云端同步」分区（规格 §8.5.2 落地）：四档频率 + 上次同步 + 立即同步。
+ *
+ * 🔴 这里控的**只有云端那一层**：米哈游网关拉战绩落本地不受它影响，
+ * 所以选「永不」只是不再有云备份，App 照常能看战绩。
+ */
+@Composable
+private fun CloudSyncCard(currentUid: String?) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { SettingsPreferences(context) }
+    val cloudResults = remember(context) { CloudResultStore(context) }
+    val syncActions = LocalSyncActions.current
+
+    val intervalDays by prefs.cloudSyncIntervalDays
+        .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
+    val lastCloudFlow = remember(currentUid, prefs) {
+        currentUid?.let { prefs.lastCloudSyncAtMs(it) } ?: flowOf(null)
+    }
+    val lastCloudAtMs by lastCloudFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    // 同步结束后 lastCloudAtMs 会变 ⇒ 触发重组 ⇒ 这里自然取到最新一次上行结果。
+    val lastUpload = currentUid?.let { cloudResults.snapshot(it) }
+
+    SectionCard(title = stringResource(R.string.my_section_cloud_sync)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+        ) {
+            Text(stringResource(R.string.my_cloud_sync_title), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(R.string.my_cloud_sync_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // 四档等权平分；真机 360dp 宽若挤压，按计划降级为列表单选行。
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                val options = listOf(
+                    CloudSyncInterval.THREE_DAYS to R.string.my_cloud_sync_3d,
+                    CloudSyncInterval.SEVEN_DAYS to R.string.my_cloud_sync_7d,
+                    CloudSyncInterval.TWENTY_DAYS to R.string.my_cloud_sync_20d,
+                    CloudSyncInterval.NEVER to R.string.my_cloud_sync_never,
+                )
+                options.forEachIndexed { index, (days, labelRes) ->
+                    SegmentedButton(
+                        selected = intervalDays == days,
+                        onClick = { scope.launch { prefs.setCloudSyncIntervalDays(days) } },
+                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(labelRes))
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        if (!CloudSyncInterval.isEnabled(intervalDays)) {
+            // 用户裁决：「永不」= 彻底禁用，云端入口整体消失，只留一行说明。
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.my_cloud_sync_never_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            val lastText = lastCloudAtMs?.let { millis ->
+                ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis), ArcoConstants.ZONE)
+                    .format(cloudSyncTimeFormatter)
+            } ?: stringResource(R.string.my_cloud_sync_never_synced)
+            val statusText = when {
+                lastUpload == null -> stringResource(R.string.my_cloud_sync_never_synced)
+                // 按用户设置没走云端：既不是成功也不是失败，显示「仅本地」。
+                lastUpload.message == CloudResultStore.MSG_SKIPPED_NEVER ||
+                    lastUpload.message == CloudResultStore.MSG_SKIPPED_NOT_DUE ->
+                    stringResource(R.string.my_cloud_status_local_only)
+                lastUpload.ok -> stringResource(R.string.my_cloud_status_success)
+                else -> stringResource(R.string.my_cloud_status_failed)
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.my_cloud_sync_last, "$lastText · $statusText"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { syncActions.syncCloudNow() }
+                    .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.my_cloud_sync_now),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 

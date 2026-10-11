@@ -1,0 +1,59 @@
+# R2 派单 · 只读静态审查：云端闸门接入（SyncOrchestrator + SettingsPreferences）
+
+工程根：D:\AndroidStudioProjects\Arco。包 com.gimw.arco。
+
+## 你的角色与边界（🔴 最重要）
+- 你是**第三方审查代理**，**只读审查**，**不实现、不修 bug**。
+- 🔴 **禁止修改任何文件**、🔴 **禁止 git 任何写操作**、🔴 **禁止运行 gradlew / gradle**（主代理串行构建，会抢锁）。
+- 你**唯一允许写**的两个文件：
+  1. `.task/progress/R2.md`（探针）
+  2. `.agent_work/review/R2.md`（审查结论，必须落盘）
+- 开工前先读 `.task/SUBAGENT_HANDBOOK.md`（工程内文件，你有权读）。
+
+## 必读文件（只读，可用行号跳转）
+1. `app/src/main/java/com/gimw/arco/data/sync/SyncOrchestrator.kt`（约 660 行）
+   重点：`sync(...)` 约 L101、`syncInternal(...)` 约 L114、`runOnce(...)` 约 L249、
+   **云端闸门块约 L375-L400（搜索 `shouldSyncCloud`）**、
+   **上行块（搜索 `cloud.uploadNew`）约 L420-L450**、`restoreFromCloud(...)` 约 L501。
+2. `app/src/main/java/com/gimw/arco/data/settings/SettingsPreferences.kt`（约 80 行）
+   重点：`cloudSyncIntervalDays` / `setCloudSyncIntervalDays` / `lastCloudSyncAtMs(gameUid)` /
+   `setLastCloudSyncAtMs` / 动态键 `Keys.cloudSyncAt(gameUid)`。
+3. `app/src/main/java/com/gimw/arco/data/cloud/CloudResultStore.kt`
+   重点：`recordSkipped(...)` 与两个常量 `MSG_SKIPPED_NEVER` / `MSG_SKIPPED_NOT_DUE`。
+4. 判据纯函数（只读参照，R1 已另派审查，你不用重复审它的真值表）：
+   `app/src/main/java/com/gimw/arco/domain/sync/CloudSyncPolicy.kt`。
+
+## 背景事实（主代理给定，不要重新论证）
+- 本工程「同步」两层：① 米哈游网关拉战绩落本地（核心功能，本次**不动**）；
+  ② 云端上传/下载（备份+换机，本次**要控**）。闸门只能影响第 ② 层。
+- 用户可选 `3 天 / 7 天 / 20 天 / 永不`；**「永不」= 彻底禁用云端**。
+- 两个 force **互不传导**：`force`（米哈游层，下拉刷新）与 `forceCloud`（云端层，我的→立即同步）。
+
+## 权威判据（逐条核对，写 ✅/❌ + 文件:行号 证据）
+1. 🔴 **闸门位置**：`restoreFromCloud(...)` 与 `cloud.uploadNew(...)` **两个调用点**是否都真的被 `cloudDue`
+   包住？有没有**第三个**会打云端的调用点漏在外面（全局搜索 `cloud.` 的用法逐个确认）？
+2. 🔴 **「永不」零请求**：`intervalDays<=0` 时，是否**一个云端请求都发不出去**（含间接路径）？
+   注意：`SyncOrchestrator` 之外是否还有别的入口会打云端（如手动恢复 `restoreFromCloudManually`）——
+   若有，登记为「待确认/漏网」并给出文件:行号（**不要动手改**）。
+3. 🔴 **不谎报成功**：跳过时是否走了 `recordSkipped`（即 `ok=false` + 固定标识），
+   而**不是** `record(ok=true)` 或什么都不记？
+4. **计时起点只在真成功后推进**：`setLastCloudSyncAtMs` 是否**只在**云端上行 `ok` 时写？
+   上行失败时是否**不写**（保证下次仍按到期处理）？
+5. **按账号隔离**：`lastCloudSyncAtMs` 的键是否按 `gameUid` 分开（切号不会互相"蹭"掉到期窗口）？
+6. **DataStore 用法正确**：`flow.first()` 是否在 suspend 函数里调用（无阻塞主线程）、
+   键名是否合法（DataStore 键名不允许换行/`/` `\` `$` 之类——`cloud_sync_at_<数字uid>` 是否合法）。
+7. **默认值**：键缺失时 `cloudSyncIntervalDays` 是否回落到 **7 天**。
+8. 其它会导致线上行为与需求不符的问题（**只登记，不要动手改**）。
+
+## 判据纪律（🔴 违反会让你的结论作废）
+- **判据要验效果，不要验实现方式**：语义等价即可，别因写法不同判失败。
+- **注释感知**：区分注释与真实代码声明。
+- **否定性结论必须穷举**：说"没有漏网调用点"必须真的把 `cloud.` 的所有引用看完；
+  没把握就写「未确认」，**不要**写"已确认没有"。
+- **不许编造**：没读到的写"未读"，不要推测。
+
+## 收工
+1. `.task/progress/R2.md` 写 `status: done`，附 files/evidence/summary。
+2. `.agent_work/review/R2.md`：首行 **`VERDICT: PASS`** 或 **`VERDICT: FAIL`**（FAIL 必须列必须修的问题清单），
+   下面按上面 8 点逐条写结论 + 文件:行号。
+3. 最终回复 ≤200 字：`R2 <VERDICT>。结论文件 .agent_work/review/R2.md。问题：<逐条一行 / 无>。`

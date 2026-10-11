@@ -1,0 +1,59 @@
+# R1 派单 · 只读静态审查：CloudSyncPolicy（云端同步频率纯函数 + 单测）
+
+工程根：D:\AndroidStudioProjects\Arco。包 com.gimw.arco。
+
+## 你的角色与边界（🔴 最重要）
+- 你是**第三方审查代理**，任务是**只读审查**，**不实现、不修 bug**。
+- 🔴 **禁止修改任何文件**（含新建/删除/格式化）、🔴 **禁止 git 任何写操作**（no add / no commit / no checkout）、
+  🔴 **禁止运行 gradlew / gradle**（构建由主代理串行执行，你跑了会与它抢 GRADLE_USER_HOME）。
+- 你**唯一允许写**的两个文件：
+  1. `.task/progress/R1.md`（探针）
+  2. `.agent_work/review/R1.md`（审查结论，必须落盘——不落盘等于没做）
+- 开工前先读 `.task/SUBAGENT_HANDBOOK.md`（工程内文件，你有权读）。
+
+## 必读文件（只读）
+1. `app/src/main/java/com/gimw/arco/domain/sync/CloudSyncPolicy.kt`（本次审查主体，约 60 行）
+2. `app/src/test/java/com/gimw/arco/domain/sync/CloudSyncPolicyTest.kt`（本次审查主体，约 120 行）
+3. 对照参照（同层既有纯函数，看本工程风格）：`app/src/main/java/com/gimw/arco/domain/sync/ProbeDecision.kt`
+
+## 背景事实（主代理给定，不要重新论证，也不要推翻）
+本工程「同步」是**两层**，本文件【只】控第二层：
+- ① 米哈游网关拉战绩落本地 = 核心功能，**不受本文件影响**；
+- ② 云端数据库上传/下载 = 备份 + 换机，**本文件决定跑不跑**。
+⇒ 「永不」不会让 App 变瞎，只是不再有云备份。
+
+用户已拍板的需求：可选 `3 天 / 7 天 / 20 天 / 永不`，**默认 7 天**；
+**「永不」= 彻底禁用云端**（等同解绑，UI 不再显示云入口）。
+
+## 期望真值表（权威判据，逐条核对代码是否真的实现了）
+| # | 输入 | 期望 |
+|---|---|---|
+| 1 | intervalDays=0（永不），force=false | false |
+| 2 | intervalDays=0（永不），force=**true** | **false**（🔴 force 不得绕过「永不」，否则「彻底禁用」形同虚设） |
+| 3 | intervalDays=0，已逾期 365 天 | false |
+| 4 | lastAtMs=null（从未同步），任意非永不档 | **true**（新账号/新设备首次必须同步，否则换机永远拉不回） |
+| 5 | 恰好 = intervalDays 天 | true（边界是 `>=`，不是 `>`） |
+| 6 | 差 1 分钟不到 | false |
+| 7 | force=true 且未到期（非永不档） | true |
+| 8 | lastAtMs 落在 nowMs **之后**（墙钟回拨） | true（防时钟异常导致此后永久不再同步） |
+| 9 | 距上次 ≥ intervalDays 天 | true |
+
+## 必须逐条给出的结论（写进 .agent_work/review/R1.md）
+1. 上表 9 条，**代码是否逐条实现**（逐条写 ✅/❌ + 文件:行号 证据）。
+2. 🔴 **「永不」有没有任何绕过路径**：全文件是否存在其它分支/默认值/异常路径能让 intervalDays<=0 时返回 true？
+3. **单测是否真的覆盖了这 9 条**：列出未被覆盖的条目（若有）。
+4. **单测有没有"假通过"**：断言是否真的在断言（有没有 `assertTrue(true)` 式摆设、有没有把期望值算错、边界常量是否用错）。
+5. **有没有零 Android 依赖**（本文件与同层 ProbeDecision 一样要求零 Android import；若引入 Android 依赖 ⇒ 记 ❌）。
+6. 其它你认为会导致线上行为与需求不符的问题（**只登记，不要动手改**）。
+
+## 判据纪律（🔴 违反会让你的结论作废）
+- **判据要验效果，不要验实现方式**：不要因为"写法和我见过的不一样"就判失败；语义等价即可。
+- **注释感知**：统计/引用时区分注释与真实代码声明，不要把注释里的字符串当成真实引用。
+- **否定性结论必须穷举**：说"没有绕过路径"必须真的看完所有分支；没把握就写「未确认」，**不要**写"已确认没有"。
+- **不许编造**：没读到的部分写"未读"，不要推测。
+
+## 收工
+1. 探针 `.task/progress/R1.md` 写 `status: done`，附 files/evidence/summary。
+2. `.agent_work/review/R1.md`：开头一行写 **`VERDICT: PASS`** 或 **`VERDICT: FAIL`**（FAIL 必须列出必须修的问题清单），
+   下面按上面 6 点逐条写结论 + 文件:行号。
+3. 最终回复 ≤200 字：`R1 <VERDICT>。结论文件 .agent_work/review/R1.md。问题：<逐条一行 / 无>。`

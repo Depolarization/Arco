@@ -25,6 +25,8 @@ import com.gimw.arco.data.auth.DeviceIdProvider
 import com.gimw.arco.data.keepalive.AutostartPreference
 import com.gimw.arco.data.keepalive.KeepAliveSchedule
 import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
+import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.cloud.BuildConfigSaltProvider
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.sync.CloudRestoreOutcome
@@ -34,6 +36,7 @@ import com.gimw.arco.data.update.AppVersionRepository
 import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.R
 import com.gimw.arco.ui.navigation.ArcoNavHost
 import com.gimw.arco.ui.sync.CloudRestore
@@ -156,7 +159,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
                 refreshAccounts()
                 // 方案 B（数据文档 §10.5.1）：切号即触发新账号自己的两段式同步。
                 // 活跃账户已切换，探测缓存按 gameUid 独立，必跑该账号的探测；不做 token 预热。
-                launchSync(force = false)
+                launchSync(force = false, forceCloud = false)
             } else {
                 reactivateUid = gameUid
                 _gateState.value = GateState.Main(true)
@@ -211,11 +214,15 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
         _syncState.value = SyncUiState.Idle(lastMs)
     }
 
-    fun autoSync() = launchSync(force = false)
+    fun autoSync() = launchSync(force = false, forceCloud = false)
 
-    fun syncNow() = launchSync(force = true)
+    /** 米哈游层强制全量；云端仍按用户设定的间隔走（两层不传导）。 */
+    fun syncNow() = launchSync(force = true, forceCloud = false)
 
-    private fun launchSync(force: Boolean) {
+    /** 我的 → 云端同步 → [立即同步]：云端这一层也放行一次。 */
+    fun syncCloudNow() = launchSync(force = true, forceCloud = true)
+
+    private fun launchSync(force: Boolean, forceCloud: Boolean) {
         if (_syncState.value is SyncUiState.Running) return
         viewModelScope.launch {
             val prevLastMs = when (val s = _syncState.value) {
@@ -225,7 +232,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             }
             _syncState.value = SyncUiState.Running()
             val outcome = try {
-                orchestrator.sync(force = force) { restored, total ->
+                orchestrator.sync(force = force, forceCloud = forceCloud) { restored, total ->
                     _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
                 }
             } catch (_: Exception) {
@@ -332,7 +339,14 @@ fun AppGate() {
     val updateState by vm.updateState.collectAsStateWithLifecycle()
     val app = vm.getApplication<Application>()
 
-    val cloudEnabled = BuildConfigSaltProvider().available()
+    // 云是否启用 = **运行期**用户选择（>0 天）∧ 云端通道可用。
+    // 第二个操作数在 P1 换库后会由「盐是否配了」改为「能否拿到 JWT」；
+    // 第一个操作数是本次新增的根本判据：选「永不」⇒ 云端入口整体消失（用户裁决：等同解绑）。
+    val settings = remember(app) { SettingsPreferences(app) }
+    val cloudIntervalDays by settings.cloudSyncIntervalDays
+        .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
+    val cloudEnabled = CloudSyncInterval.isEnabled(cloudIntervalDays) &&
+        BuildConfigSaltProvider().available()
     val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
     val cloudResultStore = remember { CloudResultStore(app) }
     val lastUpload = currentUid?.let { uid ->
@@ -354,7 +368,10 @@ fun AppGate() {
             logout = vm::logout,
         ),
         LocalSyncState provides syncState,
-        LocalSyncActions provides SyncActions { vm.syncNow() },
+        LocalSyncActions provides object : SyncActions {
+            override fun syncNow() = vm.syncNow()
+            override fun syncCloudNow() = vm.syncCloudNow()
+        },
         LocalCloudStatus provides cloudStatus,
         LocalCloudRestoreAction provides { vm.restoreFromCloud() },
         LocalAutostartEnabled provides autostart,

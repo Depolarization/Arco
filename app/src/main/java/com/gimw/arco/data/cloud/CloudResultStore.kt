@@ -20,6 +20,16 @@ class CloudResultStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * 本轮**按用户设置没有走云端**（选了「永不」，或还没到设定的间隔）。
+     *
+     * 🔴 既不是成功也不是失败：`ok = false` 且消息固定为下面两个标识之一，
+     * UI 必须按标识显示「仅本地 / 未同步」，**不得**显示成同步成功。
+     */
+    fun recordSkipped(gameUid: String, reason: String) {
+        record(gameUid, ok = false, uploadedMatches = 0, message = reason)
+    }
+
     fun record(gameUid: String, ok: Boolean, uploadedMatches: Int, message: String?) {
         prefs.edit()
             .putBoolean(key(gameUid, KEY_OK), ok)
@@ -42,11 +52,17 @@ class CloudResultStore(context: Context) {
 
     private fun key(gameUid: String, suffix: String): String = "$gameUid#$suffix"
 
-    private companion object {
-        const val PREFS_NAME = "arco_cloud_result"
-        const val KEY_OK = "ok"
-        const val KEY_AT = "at"
-        const val KEY_UPLOADED = "uploaded"
-        const val KEY_MSG = "msg"
+    companion object {
+        /** 用户选了「永不」⇒ 本轮未走云端。 */
+        const val MSG_SKIPPED_NEVER = "skipped_never"
+
+        /** 未到设定的同步间隔 ⇒ 本轮未走云端。 */
+        const val MSG_SKIPPED_NOT_DUE = "skipped_not_due"
+
+        private const val PREFS_NAME = "arco_cloud_result"
+        private const val KEY_OK = "ok"
+        private const val KEY_AT = "at"
+        private const val KEY_UPLOADED = "uploaded"
+        private const val KEY_MSG = "msg"
     }
 }
