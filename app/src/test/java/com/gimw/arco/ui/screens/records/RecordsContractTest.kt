@@ -31,7 +31,6 @@ class RecordsContractTest {
         result: String? = null,
     ): MatchEntity = MatchEntity(
         gameUid = uid,
-        levelId = ArcoConstants.LEVEL_ID,
         playAt = playAt,
         kill = kill,
         death = null,

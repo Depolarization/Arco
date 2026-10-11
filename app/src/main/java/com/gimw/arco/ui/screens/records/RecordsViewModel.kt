@@ -1,4 +1,4 @@
-// 逐局记录 ViewModel（T9 §6.1/§6.3）： observeAllForLevel + dayBoundaryHour → 天列表 / 当天分组。
+// 逐局记录 ViewModel（T9 §6.1/§6.3）： observeAllMatches + dayBoundaryHour → 天列表 / 当天分组。
 // 🔴 计算全交 RecordsContract 纯函数；同玩拉取 best-effort（失败静默，绝不弹错、绝不进统计口径）。
 // 🔴 profileOf 不能是 suspend：state 组装前一次 listProfiles() 预取，内存里查，禁止 runBlocking。
 package com.gimw.arco.ui.screens.records
@@ -13,7 +13,6 @@ import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.peers.createPeerRepository
 import com.gimw.arco.data.settings.DEFAULT_BOUNDARY_HOUR
 import com.gimw.arco.data.settings.SettingsPreferences
-import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -55,7 +54,7 @@ class RecordsViewModel(
     private val selfUids = MutableStateFlow<Set<String>>(setOf(selfGameUid))
 
     val uiState: StateFlow<RecordsUiState> = combine(
-        localRepo.observeAllForLevel(ArcoConstants.LEVEL_ID),
+        localRepo.observeAllMatches(),
         settings.dayBoundaryHour,
         heldDay,
         settings.ignoreFinished,

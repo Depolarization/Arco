@@ -22,24 +22,23 @@ class LocalRepository(context: Context) {
         database.matchDao().insertAll(matches)
     }
 
-    suspend fun countMatches(gameUid: String, levelId: String): Int = withContext(Dispatchers.IO) {
-        database.matchDao().count(gameUid, levelId)
+    suspend fun countMatches(gameUid: String): Int = withContext(Dispatchers.IO) {
+        database.matchDao().count(gameUid)
     }
 
     // Room 的 Flow 查询自带后台线程 + 主线程投递，无需 withContext（M3 首页窗口条）
     fun observeMatchesWindow(
         gameUid: String,
-        levelId: String,
         fromSec: Long,
         toSec: Long,
-    ): Flow<List<MatchEntity>> = database.matchDao().observeWindow(gameUid, levelId, fromSec, toSec)
+    ): Flow<List<MatchEntity>> = database.matchDao().observeWindow(gameUid, fromSec, toSec)
 
-    fun observeEarliest(gameUid: String, levelId: String): Flow<Long?> =
-        database.matchDao().observeEarliest(gameUid, levelId)
+    fun observeEarliest(gameUid: String): Flow<Long?> =
+        database.matchDao().observeEarliest(gameUid)
 
-    // 逐局记录页：本关卡所有人的局（自己 + peer），Room Flow 自带线程调度
-    fun observeAllForLevel(levelId: String): Flow<List<MatchEntity>> =
-        database.matchDao().observeAllForLevel(levelId)
+    // 逐局记录页：所有人的局（自己 + peer），Room Flow 自带线程调度
+    fun observeAllMatches(): Flow<List<MatchEntity>> =
+        database.matchDao().observeAll()
 
     // peer 数据一律 IGNORE：已有行（自己的完整战绩 / 自己的完整资料）绝不被动
     suspend fun appendPeerMatches(matches: List<MatchEntity>): List<Long> = withContext(Dispatchers.IO) {
@@ -50,9 +49,9 @@ class LocalRepository(context: Context) {
         database.profileDao().insertIgnore(profiles)
     }
 
-    suspend fun latestLevelStat(gameUid: String, levelId: String): LevelStatEntity? =
+    suspend fun latestLevelStat(gameUid: String): LevelStatEntity? =
         withContext(Dispatchers.IO) {
-            database.levelStatDao().latest(gameUid, levelId)
+            database.levelStatDao().latest(gameUid)
         }
 
     suspend fun upsertLevelStat(stat: LevelStatEntity) = withContext(Dispatchers.IO) {
@@ -75,7 +74,7 @@ class LocalRepository(context: Context) {
         database.seasonDao().getByKey(seasonKey)
     }
 
-    // T11c：段位重算输入——该账号全部关卡的局。
+    // T11c：段位重算输入——该账号的全部局。
     suspend fun listMatchesForGame(gameUid: String): List<MatchEntity> =
         withContext(Dispatchers.IO) {
             database.matchDao().listForGame(gameUid)
@@ -89,13 +88,13 @@ class LocalRepository(context: Context) {
     fun observeTierScores(gameUid: String): Flow<List<TierScoreEntity>> =
         database.tierScoreDao().observeForGame(gameUid)
 
-    // 段位页只读本地 Flow：该账号全部关卡的局（最长连胜）。
+    // 段位页只读本地 Flow：该账号的全部局（最长连胜）。
     fun observeMatchesForGame(gameUid: String): Flow<List<MatchEntity>> =
         database.matchDao().observeForGame(gameUid)
 
     // 段位页英雄区「距赛季结束」：最新一行 level_stats 的 seasonLeftSeconds（缺失 → null）。
-    fun observeLatestLevelStat(gameUid: String, levelId: String): Flow<LevelStatEntity?> =
-        database.levelStatDao().observeLatest(gameUid, levelId)
+    fun observeLatestLevelStat(gameUid: String): Flow<LevelStatEntity?> =
+        database.levelStatDao().observeLatest(gameUid)
             .map { rows -> rows.firstOrNull() }
 
     suspend fun getTierScore(gameUid: String, seasonKey: String): TierScoreEntity? =
@@ -110,9 +109,9 @@ class LocalRepository(context: Context) {
         }
 
     // 探测快照按账号读写（数据文档 §10.5.2 补丁 1）。
-    suspend fun getPlayProbe(gameUid: String, levelId: String): PlayProbeEntity? =
+    suspend fun getPlayProbe(gameUid: String): PlayProbeEntity? =
         withContext(Dispatchers.IO) {
-            database.playProbeDao().get(gameUid, levelId)
+            database.playProbeDao().get(gameUid)
         }
 
     suspend fun upsertPlayProbe(row: PlayProbeEntity) = withContext(Dispatchers.IO) {
@@ -135,9 +134,9 @@ class LocalRepository(context: Context) {
         database.syncStateDao().upsert(state)
     }
 
-    suspend fun getSyncState(gameUid: String, levelId: String): SyncStateEntity? =
+    suspend fun getSyncState(gameUid: String): SyncStateEntity? =
         withContext(Dispatchers.IO) {
-            database.syncStateDao().get(gameUid, levelId)
+            database.syncStateDao().get(gameUid)
         }
 
     suspend fun appendSyncLog(log: SyncLogEntity) = withContext(Dispatchers.IO) {
@@ -145,13 +144,13 @@ class LocalRepository(context: Context) {
         database.syncLogDao().trim(500)
     }
 
-    suspend fun markMatchesCloudSynced(gameUid: String, levelId: String, playAts: List<Long>) =
+    suspend fun markMatchesCloudSynced(gameUid: String, playAts: List<Long>) =
         withContext(Dispatchers.IO) {
-            database.matchDao().markCloudSynced(gameUid, levelId, playAts)
+            database.matchDao().markCloudSynced(gameUid, playAts)
         }
 
-    suspend fun pendingCloudMatches(gameUid: String, levelId: String): List<MatchEntity> =
+    suspend fun pendingCloudMatches(gameUid: String): List<MatchEntity> =
         withContext(Dispatchers.IO) {
-            database.matchDao().pendingCloud(gameUid, levelId)
+            database.matchDao().pendingCloud(gameUid)
         }
 }

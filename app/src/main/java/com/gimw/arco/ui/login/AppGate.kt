@@ -35,7 +35,6 @@ import com.gimw.arco.data.sync.SyncOutcome
 import com.gimw.arco.data.update.AppVersionRepository
 import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
-import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
 import com.gimw.arco.R
@@ -237,7 +236,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
         val activeKey = authManager.activeAccountKey() ?: return
         val cred = authManager.loadCredential(activeKey) ?: return
         val uid = cred.gameUid ?: return
-        val lastMs = local.getSyncState(uid, ArcoConstants.LEVEL_ID)?.lastSuccessAt
+        val lastMs = local.getSyncState(uid)?.lastSuccessAt
         _syncState.value = SyncUiState.Idle(lastMs)
     }
 

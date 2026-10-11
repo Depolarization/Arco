@@ -47,7 +47,6 @@ class PeerRepository(
 /** 公开视图不带 K/D/A，也不带 raw_kv；rawKv 列 NOT NULL ⇒ 空串，且 cloudSynced=true（本就来自云）。 */
 internal fun publicRowToMatchEntity(r: PublicGameRow, nowSec: Long) = MatchEntity(
     gameUid = r.gameUid,
-    levelId = ArcoConstants.LEVEL_ID,
     playAt = r.playAt,
     kill = null,
     death = null,

@@ -13,7 +13,6 @@ import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.window.WindowPreferences
 import com.gimw.arco.data.window.resolveEffectiveWindow
 import com.gimw.arco.data.window.toSeasonShape
-import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,7 +35,7 @@ class RankViewModel(
     private val streakCaliber: Flow<StreakCaliber> = combine(
         windowPrefs.explicitSelection,
         localRepo.observeSeasons(),
-        localRepo.observeEarliest(gameUid, ArcoConstants.LEVEL_ID),
+        localRepo.observeEarliest(gameUid),
         settings.dayBoundaryHour,
         settings.ignoreFinished,
     ) { explicit, seasons, earliest, boundary, ignoreFinished ->
@@ -54,7 +53,7 @@ class RankViewModel(
         localRepo.observeTierScores(gameUid),
         localRepo.observeSeasons(),
         localRepo.observeMatchesForGame(gameUid),
-        localRepo.observeLatestLevelStat(gameUid, ArcoConstants.LEVEL_ID),
+        localRepo.observeLatestLevelStat(gameUid),
         streakCaliber,
     ) { tierScores, seasons, matches, latestStat, caliber ->
         buildRankUiState(

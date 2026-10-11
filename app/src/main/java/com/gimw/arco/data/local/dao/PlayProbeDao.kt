@@ -12,6 +12,6 @@ interface PlayProbeDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(row: PlayProbeEntity)
 
-    @Query("SELECT * FROM play_probe WHERE gameUid = :gameUid AND levelId = :levelId")
-    suspend fun get(gameUid: String, levelId: String): PlayProbeEntity?
+    @Query("SELECT * FROM play_probe WHERE gameUid = :gameUid")
+    suspend fun get(gameUid: String): PlayProbeEntity?
 }

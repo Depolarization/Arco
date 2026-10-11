@@ -37,7 +37,7 @@ import com.gimw.arco.data.local.entity.TierScoreEntity
         PlayProbeEntity::class,
         TierScoreEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class ArcoDatabase : RoomDatabase() {
@@ -106,13 +106,121 @@ abstract class ArcoDatabase : RoomDatabase() {
             }
         }
 
+        // v5：全库去 levelId（应用只做猛弓一关，level_id 恒定 ⇒ 纯冗余）。
+        // 🔴 测试机 Android 10 的 SQLite < 3.35，不支持 ALTER TABLE DROP COLUMN，
+        //    而本工程绝不启用 fallbackToDestructiveMigration（清了本地游玩历史就是事故）
+        //    ⇒ 四张涉列表一律走「建新表（目标列）→ INSERT SELECT 拷贝 → DROP 旧表 → RENAME」。
+        // 🔴 建表/建索引 DDL 必须与 Room 为 v5 实体生成的逐字一致（app/schemas/.../5.json），
+        //    否则 migrate() 后的 schema 校验会抛 IllegalStateException 卡死打开。
+        // INSERT OR IGNORE：万一历史里真存在「同主键、不同 levelId」的孪生行，宁可少拷一行，
+        // 也不能让 UNIQUE 冲突把整条 Migration 抛出去（Migration 中途失败 = 版本仍是 4，下次重试）。
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // ── matches：主键 (gameUid, levelId, playAt) → (gameUid, playAt)，索引同步换名 ──
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `matches_new` (
+                      `gameUid` TEXT NOT NULL,
+                      `playAt` INTEGER NOT NULL,
+                      `kill` INTEGER,
+                      `death` INTEGER,
+                      `assist` INTEGER,
+                      `result` TEXT,
+                      `resultRaw` INTEGER,
+                      `rawKv` TEXT NOT NULL,
+                      `schemaVersion` INTEGER NOT NULL,
+                      `syncedAt` INTEGER NOT NULL,
+                      `cloudSynced` INTEGER NOT NULL,
+                      PRIMARY KEY(`gameUid`, `playAt`))"""
+                )
+                db.execSQL(
+                    """CREATE INDEX IF NOT EXISTS `index_matches_gameUid_playAt` ON `matches_new` (`gameUid`, `playAt`)"""
+                )
+                db.execSQL(
+                    """INSERT OR IGNORE INTO `matches_new`
+                      (`gameUid`, `playAt`, `kill`, `death`, `assist`, `result`, `resultRaw`,
+                       `rawKv`, `schemaVersion`, `syncedAt`, `cloudSynced`)
+                      SELECT `gameUid`, `playAt`, `kill`, `death`, `assist`, `result`, `resultRaw`,
+                       `rawKv`, `schemaVersion`, `syncedAt`, `cloudSynced`
+                      FROM `matches` ORDER BY `playAt` ASC"""
+                )
+                db.execSQL("DROP TABLE `matches`")
+                db.execSQL("ALTER TABLE `matches_new` RENAME TO `matches`")
+
+                // ── level_stats：主键 (gameUid, levelId, capturedAt) → (gameUid, capturedAt) ──
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `level_stats_new` (
+                      `gameUid` TEXT NOT NULL,
+                      `capturedAt` INTEGER NOT NULL,
+                      `totalPlaySeconds` INTEGER,
+                      `lastPlayAt` INTEGER,
+                      `officialTotalMatches` INTEGER,
+                      `isFavorited` INTEGER,
+                      `officialPlayedCnt` INTEGER,
+                      `seasonLeftSeconds` INTEGER,
+                      PRIMARY KEY(`gameUid`, `capturedAt`))"""
+                )
+                db.execSQL(
+                    """INSERT OR IGNORE INTO `level_stats_new`
+                      (`gameUid`, `capturedAt`, `totalPlaySeconds`, `lastPlayAt`,
+                       `officialTotalMatches`, `isFavorited`, `officialPlayedCnt`, `seasonLeftSeconds`)
+                      SELECT `gameUid`, `capturedAt`, `totalPlaySeconds`, `lastPlayAt`,
+                       `officialTotalMatches`, `isFavorited`, `officialPlayedCnt`, `seasonLeftSeconds`
+                      FROM `level_stats` ORDER BY `capturedAt` ASC"""
+                )
+                db.execSQL("DROP TABLE `level_stats`")
+                db.execSQL("ALTER TABLE `level_stats_new` RENAME TO `level_stats`")
+
+                // ── play_probe：主键 (gameUid, levelId) → (gameUid)，同键取最近一次探测 ──
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `play_probe_new` (
+                      `gameUid` TEXT NOT NULL,
+                      `lastPlayAtSec` INTEGER,
+                      `totalPlaySeconds` INTEGER,
+                      `probedAtMs` INTEGER NOT NULL,
+                      PRIMARY KEY(`gameUid`))"""
+                )
+                db.execSQL(
+                    """INSERT OR IGNORE INTO `play_probe_new`
+                      (`gameUid`, `lastPlayAtSec`, `totalPlaySeconds`, `probedAtMs`)
+                      SELECT `gameUid`, `lastPlayAtSec`, `totalPlaySeconds`, `probedAtMs`
+                      FROM `play_probe` ORDER BY `probedAtMs` DESC"""
+                )
+                db.execSQL("DROP TABLE `play_probe`")
+                db.execSQL("ALTER TABLE `play_probe_new` RENAME TO `play_probe`")
+
+                // ── sync_state：主键 (gameUid, levelId) → (gameUid)，同键取最近一次尝试 ──
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `sync_state_new` (
+                      `gameUid` TEXT NOT NULL,
+                      `lastSuccessAt` INTEGER,
+                      `lastAttemptAt` INTEGER,
+                      `lastRetcode` INTEGER,
+                      `lastErrorMsg` TEXT,
+                      `oldestAgeDays` REAL,
+                      `rowsLastSync` INTEGER,
+                      PRIMARY KEY(`gameUid`))"""
+                )
+                db.execSQL(
+                    """INSERT OR IGNORE INTO `sync_state_new`
+                      (`gameUid`, `lastSuccessAt`, `lastAttemptAt`, `lastRetcode`,
+                       `lastErrorMsg`, `oldestAgeDays`, `rowsLastSync`)
+                      SELECT `gameUid`, `lastSuccessAt`, `lastAttemptAt`, `lastRetcode`,
+                       `lastErrorMsg`, `oldestAgeDays`, `rowsLastSync`
+                      FROM `sync_state`
+                      ORDER BY `lastAttemptAt` IS NULL, `lastAttemptAt` DESC"""
+                )
+                db.execSQL("DROP TABLE `sync_state`")
+                db.execSQL("ALTER TABLE `sync_state_new` RENAME TO `sync_state`")
+            }
+        }
+
         fun getInstance(context: Context): ArcoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     ArcoDatabase::class.java,
                     "arco.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build().also { INSTANCE = it }
             }
         }

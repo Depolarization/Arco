@@ -147,8 +147,8 @@ class SyncOrchestrator private constructor(
             // 成本如实记：探测需 ugc_token；token 过期时由 GatewayClient 自愈（作废+重发，
             // +2 请求、实测 ~0.4s）。判「无变化」跳过全量，省下的是 S1–S7（约 6–8 个请求，含上云写）。
             // 🔴 不是「只发 1 个请求」：token 过期与全量兜底都可能放大请求数。
-            val syncState = local.getSyncState(gameUid, levelId)
-            val cachedProbe = local.getPlayProbe(gameUid, levelId)
+            val syncState = local.getSyncState(gameUid)
+            val cachedProbe = local.getPlayProbe(gameUid)
 
             // 「今天」复用既有时间设施：Asia/Shanghai 当前自然日 [00:00:00, 23:59:59] epoch 秒。
             val (dayStartSec, dayEndSec) = dayBoundsEpoch(LocalDate.now(ArcoConstants.ZONE), 0)
@@ -178,7 +178,6 @@ class SyncOrchestrator private constructor(
                     local.upsertPlayProbe(
                         PlayProbeEntity(
                             gameUid = gameUid,
-                            levelId = levelId,
                             lastPlayAtSec = probeEntry?.lastPlayAtUnixSec,
                             totalPlaySeconds = probeEntry?.totalPlaySeconds,
                             probedAtMs = startedMs,
@@ -332,12 +331,11 @@ class SyncOrchestrator private constructor(
             Log.w(TAG, "creatorHomeInfo failed", e)
         }
 
-        val before = local.countMatches(gameUid, levelId)
+        val before = local.countMatches(gameUid)
         val entities = gameRecords.mapNotNull { r ->
             val playAt = r.playAtUnixSec ?: return@mapNotNull null
             MatchEntity(
                 gameUid = gameUid,
-                levelId = levelId,
                 playAt = playAt,
                 kill = matchSemanticValue(r.kv.map { it.key to it.value }, mapping.killKeys),
                 death = matchSemanticValue(r.kv.map { it.key to it.value }, mapping.deathKeys),
@@ -352,11 +350,11 @@ class SyncOrchestrator private constructor(
         }
         // IGNORE 冲突行返回 rowId=-1；增量用 count 前后差值（inserted），上行改由 cloudSynced 标记驱动。
         local.appendMatches(entities)
-        val after = local.countMatches(gameUid, levelId)
+        val after = local.countMatches(gameUid)
         val inserted = after - before
         val fetched = gameRecords.size
 
-        val prevStat = local.latestLevelStat(gameUid, levelId)
+        val prevStat = local.latestLevelStat(gameUid)
         val currentTotalSeconds = entry?.totalPlaySeconds
         if (prevStat?.totalPlaySeconds != null && currentTotalSeconds != null &&
             currentTotalSeconds > prevStat.totalPlaySeconds && inserted == 0) {
@@ -365,7 +363,6 @@ class SyncOrchestrator private constructor(
 
         val levelStat = LevelStatEntity(
             gameUid = gameUid,
-            levelId = levelId,
             capturedAt = startedMs,
             totalPlaySeconds = entry?.totalPlaySeconds,
             lastPlayAt = entry?.lastPlayAtUnixSec,
@@ -405,7 +402,7 @@ class SyncOrchestrator private constructor(
         }
 
         val restoreOutcome = if (cloudDue) {
-            restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
+            restoreFromCloud(gameUid, startedMs, onCloudRestore)
         } else {
             // 占位值：跳过分支前面已 recordSkipped，不再重复 record。
             CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NOT_DUE)
@@ -419,7 +416,7 @@ class SyncOrchestrator private constructor(
         // 🔴 与下行同受云端闸门控制：未到期 / 已关闭 ⇒ 一个请求都不发。
         if (cloudDue) {
             val pendingMatches = try {
-                local.pendingCloudMatches(gameUid, levelId)
+                local.pendingCloudMatches(gameUid)
             } catch (e: Exception) {
                 Log.w(TAG, "pendingCloud query failed", e)
                 emptyList()
@@ -434,7 +431,7 @@ class SyncOrchestrator private constructor(
             if (cloudResult.ok) {
                 // R6 上行口径：确认落云后回写本地标记，避免下次同步重复推送。
                 for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
-                    local.markMatchesCloudSynced(gameUid, levelId, chunk)
+                    local.markMatchesCloudSynced(gameUid, chunk)
                 }
                 if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD) {
                     cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
@@ -459,7 +456,6 @@ class SyncOrchestrator private constructor(
         local.upsertSyncState(
             SyncStateEntity(
                 gameUid = gameUid,
-                levelId = levelId,
                 lastSuccessAt = startedMs,
                 lastAttemptAt = startedMs,
                 lastRetcode = 0,
@@ -522,7 +518,6 @@ class SyncOrchestrator private constructor(
 
     private suspend fun restoreFromCloud(
         gameUid: String,
-        levelId: String,
         nowMs: Long,
         onProgress: ((restored: Int, total: Int) -> Unit)?,
     ): CloudRestoreOutcome {
@@ -549,7 +544,7 @@ class SyncOrchestrator private constructor(
 
             val allPlayAts = typedMatches.map { it.playAt }
             for (chunk in allPlayAts.chunked(500)) {
-                local.markMatchesCloudSynced(gameUid, levelId, chunk)
+                local.markMatchesCloudSynced(gameUid, chunk)
             }
 
             var restoredLevelStats = 0
@@ -583,8 +578,7 @@ class SyncOrchestrator private constructor(
         val cred = auth.loadCredential(accountKey)
         val gameUid = cred?.gameUid
             ?: return CloudRestoreOutcome.Failed("relogin_required")
-        val levelId = ArcoConstants.LEVEL_ID
-        return restoreFromCloud(gameUid, levelId, System.currentTimeMillis(), onProgress)
+        return restoreFromCloud(gameUid, System.currentTimeMillis(), onProgress)
     }
 
     private suspend fun handleFailure(
@@ -597,13 +591,12 @@ class SyncOrchestrator private constructor(
         retcode: Long?,
         isDataFormat: Boolean = false,
     ): SyncOutcome {
-        val prevSyncState = local.getSyncState(gameUid, levelId)
+        val prevSyncState = local.getSyncState(gameUid)
         val sanitizedMsg = message?.take(100) ?: "Unknown error"
 
         local.upsertSyncState(
             SyncStateEntity(
                 gameUid = gameUid,
-                levelId = levelId,
                 lastSuccessAt = prevSyncState?.lastSuccessAt,
                 lastAttemptAt = startedMs,
                 lastRetcode = retcode,
@@ -647,12 +640,11 @@ class SyncOrchestrator private constructor(
         nowSec: Long,
         message: String,
     ): SyncOutcome {
-        val prevSyncState = local.getSyncState(gameUid, levelId)
+        val prevSyncState = local.getSyncState(gameUid)
         val shortMsg = message.take(100)
         local.upsertSyncState(
             SyncStateEntity(
                 gameUid = gameUid,
-                levelId = levelId,
                 lastSuccessAt = prevSyncState?.lastSuccessAt,
                 lastAttemptAt = startedMs,
                 lastRetcode = -1000433L,

@@ -184,7 +184,6 @@ class PeerRepositoryTest {
         val after = System.currentTimeMillis() / 1000L
 
         assertEquals("peer-a", entity.gameUid)
-        assertEquals(ArcoConstants.LEVEL_ID, entity.levelId)
         assertEquals(1_730_000_005L, entity.playAt)
         assertNull("公开视图不带 K/D/A", entity.kill)
         assertNull(entity.death)

@@ -12,6 +12,6 @@ interface SyncStateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(state: SyncStateEntity)
 
-    @Query("SELECT * FROM sync_state WHERE gameUid = :gameUid AND levelId = :levelId")
-    suspend fun get(gameUid: String, levelId: String): SyncStateEntity?
+    @Query("SELECT * FROM sync_state WHERE gameUid = :gameUid")
+    suspend fun get(gameUid: String): SyncStateEntity?
 }

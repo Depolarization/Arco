@@ -81,7 +81,6 @@ class CloudBaseGatewayTest {
 
     private fun match(playAt: Long = 1_730_000_000L) = MatchEntity(
         gameUid = GAME_UID,
-        levelId = "7027512957",
         playAt = playAt,
         kill = 3,
         death = 1,
@@ -96,7 +95,6 @@ class CloudBaseGatewayTest {
 
     private val levelStat = LevelStatEntity(
         gameUid = GAME_UID,
-        levelId = "7027512957",
         capturedAt = 1_730_000_600L,
         totalPlaySeconds = 3600L,
         lastPlayAt = 1_730_000_000L,
@@ -184,6 +182,40 @@ class CloudBaseGatewayTest {
         assertEquals(GAME_UID, matchRow["game_uid"]?.jsonPrimitive?.content)
         assertEquals("1730000001", matchRow["play_at"]?.jsonPrimitive?.content)
         assertFalse("凭据类字段绝不能上云", matchRow.keys.any { isForbiddenKey(it) })
+    }
+
+    /**
+     * 上行列集 = 与云端新列集一一对死的契约（云侧 migration 由主代理执行）：
+     * level_id 全库恒定 ⇒ 纯冗余，删；arco_accounts 只留 uid + 时间戳，
+     * 昵称/头像不落云（展示按 UID 现拉 creator/home_info，占位头像已内置）。
+     */
+    @Test
+    fun upload_payloadColumnSets_areTheCloudColumnSets() = runTest {
+        val fake = FakeHttp()
+        CloudBaseGateway(fake, FakeTokens()).uploadNew(listOf(match()), levelStat, profile)
+
+        val columns = fake.inserts.associate { it.table to it.rows.first().keys }
+        assertEquals(
+            setOf(
+                "cloud_uid", "game_uid", "play_at", "kill", "death", "assist",
+                "result", "result_raw", "raw_kv", "schema_version", "synced_at",
+            ),
+            columns[CloudBaseGateway.TABLE_MATCHES],
+        )
+        assertEquals(
+            setOf(
+                "cloud_uid", "game_uid", "captured_at", "total_play_seconds",
+                "last_play_at", "official_total_matches", "is_favorited",
+            ),
+            columns[CloudBaseGateway.TABLE_LEVEL_STATS],
+        )
+        assertEquals(
+            setOf("cloud_uid", "game_uid", "fetched_at"),
+            columns[CloudBaseGateway.TABLE_ACCOUNTS],
+        )
+        columns.values.forEach { row ->
+            assertFalse("level_id 不得再上行", row.contains("level_id"))
+        }
     }
 
     @Test
@@ -406,7 +438,6 @@ class CloudBaseGatewayTest {
 
     private fun pgMatchRow(playAt: Long) = buildJsonObject {
         put("game_uid", GAME_UID)
-        put("level_id", "7027512957")
         put("play_at", playAt)
         put("kill", 3)
         put("death", 1)
@@ -433,7 +464,6 @@ class CloudBaseGatewayTest {
 
     private fun pgLevelStatRow() = buildJsonObject {
         put("game_uid", GAME_UID)
-        put("level_id", "7027512957")
         put("captured_at", 1_730_000_600L)
         put("total_play_seconds", 3600L)
         put("last_play_at", 1_730_000_000L)

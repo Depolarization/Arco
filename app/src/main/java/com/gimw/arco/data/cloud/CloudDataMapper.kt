@@ -19,10 +19,8 @@ object CloudDataMapper {
         return snap.matches.mapNotNull { row ->
             val playAt = row.asLong("play_at") ?: return@mapNotNull null
             val gameUid = row.asString("game_uid") ?: fallbackGameUid
-            val levelId = row.asString("level_id") ?: ArcoConstants.LEVEL_ID
             MatchEntity(
                 gameUid = gameUid,
-                levelId = levelId,
                 playAt = playAt,
                 kill = row.asInt("kill"),
                 death = row.asInt("death"),
@@ -45,10 +43,8 @@ object CloudDataMapper {
         return snap.levelStats.mapNotNull { row ->
             val capturedAt = row.asLong("captured_at") ?: return@mapNotNull null
             val gameUid = row.asString("game_uid") ?: fallbackGameUid
-            val levelId = row.asString("level_id") ?: ArcoConstants.LEVEL_ID
             LevelStatEntity(
                 gameUid = gameUid,
-                levelId = levelId,
                 capturedAt = capturedAt,
                 totalPlaySeconds = row.asLong("total_play_seconds"),
                 lastPlayAt = row.asLong("last_play_at"),

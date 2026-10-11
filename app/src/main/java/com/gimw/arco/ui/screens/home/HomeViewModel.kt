@@ -55,7 +55,7 @@ class HomeViewModel(
 
     private fun currentHour(): Int = LocalDateTime.now(clock).hour
 
-    private val earliestFlow = localRepo.observeEarliest(gameUid, ArcoConstants.LEVEL_ID)
+    private val earliestFlow = localRepo.observeEarliest(gameUid)
 
     private val seasonFlow = localRepo.observeSeasons()
 
@@ -127,7 +127,6 @@ class HomeViewModel(
             combine(
                 localRepo.observeMatchesWindow(
                     gameUid,
-                    ArcoConstants.LEVEL_ID,
                     plan.window.fromEpochSecond,
                     plan.window.toEpochSecond,
                 ),

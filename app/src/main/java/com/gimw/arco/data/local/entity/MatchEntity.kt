@@ -7,12 +7,11 @@ import kotlinx.serialization.Serializable
 @Serializable
 @Entity(
     tableName = "matches",
-    primaryKeys = ["gameUid", "levelId", "playAt"],
-    indices = [Index("gameUid", "levelId", "playAt")]
+    primaryKeys = ["gameUid", "playAt"],
+    indices = [Index("gameUid", "playAt")]
 )
 data class MatchEntity(
     val gameUid: String,
-    val levelId: String,
     val playAt: Long,
     val kill: Int?,
     val death: Int?,

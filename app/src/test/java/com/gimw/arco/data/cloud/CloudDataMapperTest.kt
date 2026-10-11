@@ -20,7 +20,6 @@ class CloudDataMapperTest {
             matches = listOf(
                 mapOf(
                     "game_uid" to "999",
-                    "level_id" to "7027512957",
                     "play_at" to 1_700_000_000L,
                     "kill" to 5,
                     "death" to 3,
@@ -36,7 +35,6 @@ class CloudDataMapperTest {
         assertEquals(1, result.size)
         val m = result[0]
         assertEquals("999", m.gameUid)
-        assertEquals("7027512957", m.levelId)
         assertEquals(1_700_000_000L, m.playAt)
         assertEquals(5, m.kill)
         assertEquals(3, m.death)
@@ -62,13 +60,6 @@ class CloudDataMapperTest {
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
         assertEquals(1, result.size)
         assertEquals(fallbackUid, result[0].gameUid)
-    }
-
-    @Test
-    fun `matches uses default level_id when missing`() {
-        val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 100L)))
-        val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
-        assertEquals(ArcoConstants.LEVEL_ID, result[0].levelId)
     }
 
     @Test
@@ -140,7 +131,6 @@ class CloudDataMapperTest {
             levelStats = listOf(
                 mapOf(
                     "game_uid" to "123",
-                    "level_id" to "456",
                     "captured_at" to 999L,
                     "total_play_seconds" to 3600L,
                     "last_play_at" to 900L,
@@ -153,7 +143,6 @@ class CloudDataMapperTest {
         assertEquals(1, result.size)
         val s = result[0]
         assertEquals("123", s.gameUid)
-        assertEquals("456", s.levelId)
         assertEquals(999L, s.capturedAt)
         assertEquals(3600L, s.totalPlaySeconds)
         assertEquals(900L, s.lastPlayAt)
@@ -162,11 +151,10 @@ class CloudDataMapperTest {
     }
 
     @Test
-    fun `levelStats uses fallback game_uid and default level_id`() {
+    fun `levelStats uses fallback game_uid when missing`() {
         val snap = CloudSnapshot(levelStats = listOf(mapOf("captured_at" to 1L)))
         val result = CloudDataMapper.levelStats(snap, fallbackUid, nowMs)
         assertEquals(fallbackUid, result[0].gameUid)
-        assertEquals(ArcoConstants.LEVEL_ID, result[0].levelId)
     }
 
     // ── seasons ──
@@ -278,7 +266,6 @@ class CloudDataMapperTest {
 
     private fun matchEntity(playAt: Long) = MatchEntity(
         gameUid = fallbackUid,
-        levelId = ArcoConstants.LEVEL_ID,
         playAt = playAt,
         kill = null,
         death = null,

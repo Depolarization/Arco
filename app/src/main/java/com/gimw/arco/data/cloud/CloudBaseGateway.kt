@@ -187,7 +187,6 @@ class CloudBaseGateway(
     private fun matchRow(m: MatchEntity, uid: String) = buildJsonObject {
         put("cloud_uid", uid)
         put("game_uid", m.gameUid)
-        put("level_id", m.levelId)
         put("play_at", m.playAt)
         put("kill", m.kill)
         put("death", m.death)
@@ -202,7 +201,6 @@ class CloudBaseGateway(
     private fun levelStatRow(s: LevelStatEntity, uid: String) = buildJsonObject {
         put("cloud_uid", uid)
         put("game_uid", s.gameUid)
-        put("level_id", s.levelId)
         put("captured_at", s.capturedAt)
         put("total_play_seconds", s.totalPlaySeconds)
         put("last_play_at", s.lastPlayAt)
@@ -210,13 +208,13 @@ class CloudBaseGateway(
         put("is_favorited", s.isFavorited)
     }
 
+    /**
+     * 上行只留「这个云账号同步过」的痕迹：昵称/头像一律不落云库——
+     * 展示按 UID 现拉 creator/home_info，占位头像（男/女/官方）已内置，云端存了也没人读。
+     */
     private fun accountRow(p: ProfileEntity, uid: String) = buildJsonObject {
         put("cloud_uid", uid)
         put("game_uid", p.gameUid)
-        put("nickname", p.nickname)
-        put("avatar_type", p.avatarType)
-        put("avatar_full_key", p.avatarFullKey)
-        put("avatar_thumb_key", p.avatarThumbKey)
         put("fetched_at", p.fetchedAt)
     }
 

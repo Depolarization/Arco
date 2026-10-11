@@ -4,10 +4,9 @@ import androidx.room.Entity
 import kotlinx.serialization.Serializable
 
 @Serializable
-@Entity(tableName = "level_stats", primaryKeys = ["gameUid", "levelId", "capturedAt"])
+@Entity(tableName = "level_stats", primaryKeys = ["gameUid", "capturedAt"])
 data class LevelStatEntity(
     val gameUid: String,
-    val levelId: String,
     val capturedAt: Long,
     val totalPlaySeconds: Long?,
     val lastPlayAt: Long?,

@@ -1,0 +1,31 @@
+# 施工单 A：数据架构修复（客户端侧）——去 level_id（云+本地）+ arco_accounts 瘦身
+
+工程：D:\AndroidStudioProjects\Arco。**应用只做猛弓一个关卡（7027512957），level_id 全库恒定 = 纯冗余**；账号昵称/头像不必落云端库（展示按 UID 拉 `creator/home_info`，头像 900001 男/900002 女/900003 官方占位已内置）。
+
+## 🔴 最高优先红线：不得破坏本地游玩历史
+
+本地 Room 存玩家全量游玩历史。测试机 Android 10 的 SQLite < 3.35，**不支持 `ALTER TABLE DROP COLUMN`**，`fallbackToDestructiveMigration` 会清空历史——**绝对禁止**。
+Room schema 版本号 +1，手写 Migration：对每张涉列表走「建新表（目标列）→ INSERT SELECT 拷贝 → DROP 旧表 → RENAME」标准四步；`ArcoDatabase.kt` 里 schema 定义同步改。
+
+## 改动面
+
+### 1. 本地 Room 去 levelId
+- 涉列实体：`MatchEntity`、`LevelStatEntity`、`PlayProbeEntity`、`SyncStateEntity`（主键/唯一索引含 levelId 的同步重定义，如 `(gameUid, levelId, playAt)` → `(gameUid, playAt)`）。
+- 全链调用清理：`LocalRepository`（所有 `levelId` 参数与 WHERE 条件）、DAO、`SyncOrchestrator`、`PeerRepository.publicRowToMatchEntity`、`ProbeDecision`、`AppGate`（`getSyncState(uid, LEVEL_ID)` 等调用点）。
+- `domain/model/LevelFieldMapping.levelId` **保留**（米哈游接口请求仍需要它），只是不再落库/落云。
+
+### 2. 云上行 payload 去 level_id + arco_accounts 瘦身
+- `CloudBaseGateway`：`arco_matches`/`arco_level_stats` 上行 payload 删 `level_id`；`arco_accounts` 上行删 `nickname`/`avatar_type`/`avatar_thumb_key`（保留 `cloud_uid`、时间戳类列——先读现状决定保留集，**在报告里列明 arco_accounts 最终列集**）。
+- `CloudDataMapper` 下行映射同步去字段。
+- 客户端对 `creator/home_info` 的既有拉取逻辑（`OwnRecordsClient`/登录链）**不动**；My 页/首页展示源现状不动（展示改造属另一施工单）。
+
+### 3. 单测
+- 改写因签名变化失效的用例；补 Room Migration 测试（若工程已有 MigrationTest 模式照抄；没有则至少保证 schema 版本 +1 与 Migration 代码被主代理真机验证：**旧版本 DB 数据在升级后仍在**——真机验证由主代理做，你只需代码正确）。
+- 全绿：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew :app:testDebugUnitTest`（基线 260 例）。
+
+## 边界与纪律
+
+- 🔴 云侧 Supabase migration **由主代理执行**，你只改客户端；payload 列集与云端新列集必须一致（报告里显式列出：arco_matches / arco_level_stats / arco_accounts 各自的上行列全集）。
+- 🔴 不新增任何用户可见文本。
+- 不动 `ui/screens/records`（另一单刚改完）；若签名连累必须改，改动最小化并在报告说明。
+- **不要 commit**。输出：改动文件清单、arco_accounts 最终列集、三表上行 payload 列全集、Room 版本号与 Migration 摘要、单测结果、`git status --short` 快照。

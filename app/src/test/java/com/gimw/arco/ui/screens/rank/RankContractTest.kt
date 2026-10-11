@@ -24,7 +24,6 @@ class RankContractTest {
 
     private fun match(playAt: Long, result: String?): MatchEntity = MatchEntity(
         gameUid = uid,
-        levelId = ArcoConstants.LEVEL_ID,
         playAt = playAt,
         kill = 1,
         death = 1,
