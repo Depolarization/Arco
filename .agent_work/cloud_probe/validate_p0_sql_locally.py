@@ -99,6 +99,9 @@ def main():
                     try:
                         cur.execute(seg)
                         note(True, f"段{i}: {head}")
+                        if cur.description is not None:   # 段里带 SELECT ⇒ 把结果打出来（便于引用为证据）
+                            for row in cur.fetchall()[:8]:
+                                print(f"        ↳ {row}")
                     except Exception as e:  # noqa: BLE001
                         note(False, f"段{i}: {head}", f"{type(e).__name__}: {str(e).strip()[:220]}")
 

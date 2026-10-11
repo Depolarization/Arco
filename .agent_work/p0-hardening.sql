@@ -324,3 +324,77 @@ SELECT count(*) FROM public.arco_level_stats WHERE cloud_uid LIKE '\_\_%';
 -- DROP INDEX IF EXISTS public.arco_accounts_cloud_uid_idx;
 -- -- arco_added_at 列可保留（无害，且是未来限流的钩子）
 -- ============================================================================
+
+
+-- ============================================================================
+-- §8 DDL 报 InternalError 时的通用包装模板（控制台专用）
+--
+--   官方文档（CloudBase PG · ExecutePGSql）指出：部分 DDL（CREATE / ALTER / DROP /
+--   GRANT / REVOKE / TRUNCATE）**直接执行可能返回 InternalError**，需包装成匿名
+--   代码块重试。本文件 §1–§4 的语句全部属于这一类。
+--
+--   🔴 关键技巧：外层用 $w$、内层用 $s$（**两个不同的 dollar tag**）
+--      ⇒ 内层语句可以**逐字粘贴，零转义**。
+--      官方示例的 `EXECUTE '...'` 写法要求把内层单引号写成 ''，
+--      而 §4 的 CREATE FUNCTION 体内本来就含 '' 与 $$ ⇒ 手工转义极易出错。
+--
+--   §8.1 是模板；§8.2 是**在真 PG 上跑通的演示**（跑在 `_p0demo_t` 上，零污染），
+--   用来证明 $w$ / $s$ / $body$ 三层 dollar tag 不冲突、可直接粘。
+--   包装成功时只返回 DO（无结果集），然后回到 §5 核对落地结果。
+-- ============================================================================
+
+-- ---- 8.1 模板：把「报错的那一条」原样放进 $s$ ... $s$ 之间 ----
+--   DO $w$ BEGIN EXECUTE $s$
+--     <这里粘贴报错的那条 DDL>
+--   $s$; END $w$;
+--   （$w$ 与 $s$ 是任意两个**不同**的 dollar tag；内层无需任何转义。）
+
+-- ---- 8.2 演示：证明该模板在真 PG 上可用（跑在临时表上，零污染）----
+DROP TABLE IF EXISTS public._p0demo_t;
+CREATE TABLE public._p0demo_t (
+  cloud_uid text NOT NULL,
+  game_uid  text NOT NULL,
+  play_at   bigint NOT NULL,
+  raw_kv    text NOT NULL DEFAULT '[]',
+  PRIMARY KEY (cloud_uid, game_uid, play_at)
+);
+
+-- 演示 A：含单引号字面量的 CHECK（对应 §3 的写法）
+DO $w$ BEGIN EXECUTE $s$
+  ALTER TABLE public._p0demo_t ADD CONSTRAINT _p0demo_text_len
+    CHECK (length(coalesce(raw_kv, '')) <= 4096)
+$s$; END $w$;
+
+-- 演示 B：体内自带 $$ 的函数（对应 §4 最难包的一条；三层 tag：$w$ / $s$ / $body$）
+DO $w$ BEGIN EXECUTE $s$
+  CREATE OR REPLACE FUNCTION public._p0demo_fn() RETURNS trigger
+  LANGUAGE plpgsql AS $body$
+  BEGIN
+    RETURN NULL;
+  END $body$;
+$s$; END $w$;
+
+-- 演示 C：带 REFERENCING 的语句级触发器（对应 §4）
+DO $w$ BEGIN EXECUTE $s$
+  CREATE TRIGGER _p0demo_guard
+    AFTER INSERT ON public._p0demo_t
+    REFERENCING NEW TABLE AS newtab
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION public._p0demo_fn()
+$s$; END $w$;
+
+-- ============================================================================
+-- §8.3 核对（期望：三行，n 均为 1）
+-- ============================================================================
+SELECT 'constraint' AS what, count(*) AS n FROM pg_constraint WHERE conname = '_p0demo_text_len'
+UNION ALL
+SELECT 'function', count(*) FROM pg_proc WHERE proname = '_p0demo_fn'
+UNION ALL
+SELECT 'trigger',  count(*) FROM pg_trigger WHERE tgname = '_p0demo_guard';
+
+-- ============================================================================
+-- §8.4 清理（零残留）
+-- ============================================================================
+DROP TABLE IF EXISTS public._p0demo_t;
+DROP FUNCTION IF EXISTS public._p0demo_fn();
+-- ============================================================================

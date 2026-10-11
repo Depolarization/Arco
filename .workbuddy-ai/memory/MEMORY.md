@@ -141,3 +141,14 @@ Python 读字节 + `bytes.count()`；Windows 原生 Python 不认 MSYS `/tmp` �
 - 🔴 **旧「用户名 + 密码」登录目前仍是活的** ⇒ **P1 必须去控制台关掉该登录方式**，否则 T1 未关。
 - 🔴 `arco_matches` **没有 DELETE 策略** ⇒ 客户端删不掉自己的云端行；控制台测试的哨兵行只能靠控制台 SQL 清理。
 
+**平台侧原生能力（2026-10-11 核实，方案 §5.3）**：
+- 🔴 **CloudBase 原生限流只覆盖「云函数 / 云托管」**；`/v1/rdb/rest`（PostgREST）与 `/auth/v1/*` **无任何原生限流**
+  ⇒ **P0 的 SQL 闸是 T2a 的唯一防线**（不可省）。
+- 🔴 **静态托管的「IP 访问控制」对本工程无效**（未启用静态托管；且 IP 白名单对移动端不可行、IP 限频与「不误伤正常使用」互斥）。
+- **安全域名 / 防盗链**只约束浏览器 `Origin`/`Referer` ⇒ **原生 App 不受约束**（反证：无 Origin 的 `urllib` 直连 `/auth/v1/signin` 得 HTTP 200）。
+- **环境 API Key = 管理员级 + `BYPASSRLS`**，官方明令**禁入客户端**（泄漏 = 全库暴露）。
+- 🔴 **`arco-auth` 的调用方尚未登录 CloudBase ⇒ 天然无 UserID** ⇒ 客户端维度限频只能按 ClientIP（官方自承会误伤共享 IP）
+  ⇒ **主闸必须放在函数内**按 `gameUid` 计数；平台侧只配资源维度兜底。
+- CloudBase PG 的 `ExecutePGSql` 执行 DDL **可能返回 `InternalError`** ⇒ 用
+  `DO $w$ BEGIN EXECUTE $s$ … $s$; END $w$;` 包装（两个不同 dollar tag ⇒ 内层零转义）。
+

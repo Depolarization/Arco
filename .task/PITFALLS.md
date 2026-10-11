@@ -60,6 +60,12 @@
 | B38 | 语句级触发器在「全部行都因 `ON CONFLICT DO NOTHING` 被忽略」时报 `batch must target exactly one cloud_uid (got 0)` | 转换表（`NEW TABLE`）里没有实际写入的行时 `count(DISTINCT cloud_uid)` = 0，而判据写的是 `<> 1` | 2026-10-11 T13 写守卫函数时 | 语句级守卫**必须先处理空批**：`IF v_incoming = 0 THEN RETURN NULL;`。PostgREST 的 `Prefer: resolution=ignore-duplicates` 会常态触发这条路径 |
 | B39 | 想本地验 SQL，`pip install pgserver` 报 "No matching distribution"；本机也没有 `psql`/`docker` | `pgserver` 无本平台 wheel | 2026-10-11 T13 建验证台 | 🔴 **SQL 类交付必须在真 PG 上跑过再交**。本机可用 PyPI **`embedded-postgres`**（含 PG 18.6 二进制）+ `psycopg[binary]`；脚本 `.agent_work/cloud_probe/validate_p0_sql_locally.py` 可复算（含 `SET ROLE` + `request.jwt.claims` 模拟真路径） |
 
+| B40 | 把「静态托管的 IP 访问控制」当成云开发的**通用**防护，准备据此加固 | 该能力**只保护静态网站托管的 CDN 域名**（`env-id.tcloudbaseapp.com`）；本工程**未启用静态托管**，流量全走 `api.tcloudbasegateway.com` ⇒ 配了也拦不到任何真实请求 | 2026-10-11 用户提供 `docs.cloudbase.net/hosting/manage#ip-访问控制`，核对官方文档后裁定不采用（方案 §5.3.2） | 🔴 **看能力必须先确认「作用域 / 作用对象」**：同一平台里"IP 黑白名单"可能只对某一个产品生效，判据是文档写的**生效对象**而非能力名字。另：**IP 白名单对移动端不可行**（运营商动态 IP + NAT + 漫游）；**IP 限频与"不误伤正常使用"互斥**（官方原文自承可能误伤） |
+| B41 | 以为「大厂云平台一定有网关级限流」兜底，P0 的 SQL 闸可以先缓缓 | CloudBase 的**原生限流只覆盖云函数 / 云托管**；PostgREST 数据网关与 auth 网关**没有任何原生限流 / 配额** | 2026-10-11 核对 `docs.cloudbase.net/envconfig/ratelimit/intro` + `database/postgresql/initialization` | 🔴 **平台能力必须按「请求面」逐条核对**（我方有哪些入口 → 每个入口平台给不给防护），不能按"平台整体"假设。结论：`…/v1/rdb/rest/*` 无原生限流 ⇒ **SQL 闸是唯一防线**（反向加强了 P0 的必要性） |
+| B42 | 以为「安全域名白名单 / 防盗链」能挡住非授权客户端 | 二者都基于**浏览器 Origin / Referer**，只对 Web SDK 生效；原生 Android App **不发这两个头** | 2026-10-11 实测：Python `urllib`（无 `Origin`、无 `Referer`）直连 `/auth/v1/signin` 返回 **HTTP 200** | 判定一个防护是否对我们有效，先问「**它检查的字段我们会不会发**」。没有该字段 = 不构成防护（不是"默认放行"，而是根本没有拦截点） |
+| B43 | 在控制台执行 P0 的 DDL 可能报 `InternalError`，一度以为 SQL 写错了 | CloudBase PG 的 `ExecutePGSql` 对部分 DDL（CREATE / ALTER / DROP / GRANT / REVOKE / TRUNCATE）**直接执行会返回 `InternalError`**，需包装成匿名代码块 | 2026-10-11 核对 `docs.cloudbase.net/database/postgresql/initialization` | 用 `DO $w$ BEGIN EXECUTE $s$ … $s$; END $w$;` 包装 —— **两个不同的 dollar tag ⇒ 内层零转义**（官方示例的 `''` 写法遇到含 `$$`/`''` 的函数体会翻车）。模板 + 真 PG 演示见 `.agent_work/p0-hardening.sql` §8 |
+| B44 | 探针跑完看不到「核对 SELECT」的结果，无法证明对象真的建出来了 | psycopg 的 `cur.execute("多语句")` **只返回最后一条语句的结果集**；核对 SELECT 后面还跟着 DROP ⇒ 拿不到行 | 2026-10-11 给验证台加「打印 SELECT 结果」时 | 🔴 **要让一条 SELECT 成为证据，它必须是所在批次的最后一条**（或单独成段）。已把 §8 的核对拆成独立段，并让验证台自动打印每个段的 SELECT 行 |
+
 ## C. 待观察（还没踩，但风险明确）
 
 | # | 风险 | 本可如何避免 |

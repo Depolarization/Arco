@@ -102,7 +102,7 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 
 | **T12** | **R8 混淆 + 正式版打包**（用户裁决：小圈子 200–300 人 + 云端隐私数据，须提高逆向门槛） | ✅ **完成（2026-10-11）** | ① `release` 开 `isMinifyEnabled`+`isShrinkResources`，重写 `app/proguard-rules.pro`（serialization / Room / WorkManager / 枚举 / Kotlin 元数据）；② **实测 APK 17.7 MB → 4.28 MB**，`SyncOrchestrator -> h3.n`，业务类全改名，`KeepAliveWorker`/`ArcoApp`/`MainActivity`/`ArcoDatabase_Impl` 按原名保留；③ 14 个 `@Serializable` 的 `$$serializer` 全在；④ **混淆真机冒烟**：token 续期成功（序列化+网络+派生）+ `probe→CHANGED→全量同步`，matches 193→196 落库，WorkManager 按原 FQN 解析到 Worker，**零崩溃**；⑤ mapping 归档 `.agent_work/mapping/`（永不入库）；⑥ 规格升 v1.8 并**作废**「不设防逆向」「v1 不开混淆」两条旧决策。交付 `C:\Users\oscur\Desktop\Arco-v0.1.0-release.apk`（MD5 `429fc37b782a5e3e7e2d6c2d3ad85c14`） |
 
-| **T13** | **云侧安全加固**（用户两个目标：G1 别让人翻别人的战绩 / G2 别让数据库被打挂） | 🟡 **P0 交付已就绪，待用户控制台执行**；P1 未开工 | ① 方案文档 **`ARCO-云侧安全加固方案.md` v1.1**（威胁模型 T1/T2、云函数 `arco-auth` 验证链、三道闸、9 条验收判据、7 项现场待验、P0–P2 分期）；② **P0 可执行 SQL `.agent_work/p0-hardening.sql`**（幂等·可回滚·自带正负向测试）+ 执行说明 **`ARCO-云侧P0加固-执行清单.md`**；③ 🔴 **已在真 PG 18.6 上实跑验证**（`validate_p0_sql_locally.py`：7 段全过、SQL 内 §6 测试 `P0-PASS 6／FAIL 0`、`authenticated`+RLS 真路径 5/5 通过、零污染）；④ **§7-1 实测通过**（本环境自定义登录**已启用**）；⑤ **§7-2 未实测但证据明显倾向「相同」**（假私钥签出的 ticket 载荷 `uid == customUserId`）；⑥ 🔴 **新事实：旧「用户名+密码」登录目前仍是活的** ⇒ P1 必须去控制台关掉它 |
+| **T13** | **云侧安全加固**（用户两个目标：G1 别让人翻别人的战绩 / G2 别让数据库被打挂） | 🟡 **P0 交付已就绪，待用户控制台执行**；P1 未开工 | ① 方案文档 **`ARCO-云侧安全加固方案.md` v1.1**（威胁模型 T1/T2、云函数 `arco-auth` 验证链、三道闸、**§5.3 平台侧原生能力核查**、9 条验收判据、**9 项现场待验**、P0–P2 分期）；② **P0 可执行 SQL `.agent_work/p0-hardening.sql`**（幂等·可回滚·自带正负向测试）+ 执行说明 **`ARCO-云侧P0加固-执行清单.md`**；③ 🔴 **已在真 PG 18.6 上实跑验证**（`validate_p0_sql_locally.py`：10 段全过、SQL 内 §6 测试 `P0-PASS 6／FAIL 0`、`authenticated`+RLS 真路径 5/5 通过、零污染）；④ **§7-1 实测通过**（本环境自定义登录**已启用**）；⑤ **§7-2 未实测但证据明显倾向「相同」**（假私钥签出的 ticket 载荷 `uid == customUserId`）；⑥ 🔴 **新事实：旧「用户名+密码」登录目前仍是活的** ⇒ P1 必须去控制台关掉它 |
 
 **v1 范围 = M0–M6 全部**（规格 §11.1）。**「完成」的定义 = 规格 §11.2 全表通过 + 真机（Redmi K30 5G）证据齐备 + 与设计稿无可见差异。**
 
@@ -119,6 +119,10 @@ $adb="D:/AndroidSDK/platform-tools/adb.exe"
 >    只看得到自己那几行 ⇒ 「全表硬闸」形同虚设。落地前用 `.agent_work/p0-hardening.sql` §0 预检确证属主。
 > 3. **P0 故意不加「每分钟速率限流」** —— 用户明确要求「正常使用不会触发限流」；总量已由配额 + 全表硬闸兜住。
 >    三档阈值全部按实测数据留 2.5×–25000× 余量（余量表见执行清单 §3）。
+> 4. 🔴 **平台侧没有「网关级限流」可依赖**（2026-10-11 核实官方文档）：CloudBase 原生限流**只覆盖云函数 / 云托管**，
+>    PostgREST 与 auth 网关**没有任何原生限流** ⇒ **P0 的 SQL 闸是 T2a 的唯一防线**（不是锦上添花）。
+>    另：静态托管的「IP 访问控制」对本工程**无效** —— 未启用静态托管、IP 白名单对移动端不可行、
+>    IP 限频与「不误伤正常使用」互斥（官方原文自承会误伤）。完整裁定见方案 §5.3.2。
 
 ---
 

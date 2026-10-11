@@ -28,6 +28,16 @@
 | ✅ `cloud_uid` 索引（RLS 与配额计数的性能前提） | ❌ 不做端到端加密 / 不碰本地数据模型 |
 | ✅ 平台告警 + 备份确认（人工勾选，见 §2 步骤 6） | |
 
+> 🔴 **明确不做的事（2026-10-11 依据官方文档裁定）**：**不配静态托管的 IP 黑白名单 / IP 限频。**
+> 该能力属**静态网站托管**专属，本工程**未启用静态托管**（App 全部流量走 `api.tcloudbasegateway.com`），
+> 配了也拦不到任何真实请求；且官方明示「**IP 访问限频可能影响正常用户访问**」、
+> ClientIP 维度「**可能误伤共享 IP 的用户**」，与你「正常使用绝不能触发限流」的硬约束互斥。
+> **完整裁定见 `ARCO-云侧安全加固方案.md` §5.3.2 ⇒ 本清单不变。**
+
+> 📌 反过来得到一个**加强 P0 的结论**：CloudBase 的原生限流**只覆盖云函数 / 云托管**，
+> PostgREST 数据网关**没有任何原生限流**（官方文档核实，见方案 §5.3.1）
+> ⇒ **下面这套 SQL 闸就是「别让数据库被打挂」的唯一防线。**
+
 ---
 
 ## 2. 执行步骤（控制台手工，约 5 分钟）
@@ -43,6 +53,53 @@
 | 4 | **自测** | 粘贴执行 **§6**（整段，含建克隆表与清理） | 消息区出现 **6 条 `P0-PASS-xx`**，无任何 `P0-FAIL`；末尾 `residual_test_rows_should_be_0` 两行均为 **0** |
 | 5 | **真机回归** | 手机打开 App → 登录 → 手动同步一次 | 同步成功、概览/段位/记录/我的四页正常、数值不变 |
 | 6 | **平台侧**（闸 3，人工） | 控制台勾选确认：① 已开**定期备份** ② 已设**资源配额告警**（调用次数 / 流量 / 存储） ③ PG **连接数上限**已知 | 三项都有；缺哪项补哪项 |
+
+### 2.1 执行注意（控制台 SQL 编辑器的三个坑）
+
+**(a) 若 DDL 报 `InternalError` ⇒ 用匿名代码块包装重试**
+
+官方文档（CloudBase PG · `ExecutePGSql`）明确：部分 DDL（`CREATE` / `ALTER` / `DROP` / `GRANT` /
+`REVOKE` / `TRUNCATE`）**直接执行可能返回 `InternalError`**。本清单 §1–§4 全是这类语句，
+所以**报错不要慌，也不要跳过** —— 按下面包装后重试即可：
+
+```sql
+-- 用两个不同的 dollar tag 外层包一层：$w$ 在外、$s$ 在内 ⇒ 内层语句原样粘贴，零转义
+DO $w$ BEGIN EXECUTE $s$
+  ALTER TABLE public.arco_matches ADD CONSTRAINT arco_matches_raw_kv_len CHECK (length(raw_kv) <= 4096)
+$s$; END $w$;
+```
+
+> 🔴 **为什么用 `$w$`/`$s$` 而不是官方示例的 `EXECUTE '...'`**：官方写法要求把内层单引号写成 `''`，
+> 而我们的 §4 `CREATE FUNCTION` 体内**本来就含 `''` 与 `$$`**，手工转义极易出错。
+> 换用两个不同的 dollar tag ⇒ **内层语句可以逐字粘贴，不需要任何转义**。
+> （`.agent_work/p0-hardening.sql` **§8** 给了通用包装模板与两个最易错的示例，可直接套。）
+
+**(b) 若编辑器限制「一次只能执行一条语句」**
+
+按 §0 → §1 → §2 → §3 → §4 顺序逐条粘贴即可。`§4` 里 `CREATE FUNCTION` 算 1 条、
+三条 `CREATE TRIGGER` 各算 1 条（`CREATE FUNCTION` 是其中最长的一条，整段一次粘完）。
+
+**(c) 想在控制台里直接验「真路径」——不需要 Python 探针、不需要真 token**
+
+控制台 SQL 编辑器以 `cloudbase_admin`（`SUPERUSER` + `BYPASSRLS`）身份运行。
+用下面这段**在同一事务内**切到 `authenticated` 角色并伪造 JWT claims，即可复现 App 的真实写入路径
+（这正是官方 `ExecutePGSql` 的 `Role` 参数想让你做的事）：
+
+```sql
+BEGIN;
+  SET LOCAL request.jwt.claims = '{"sub":"__probe__"}';
+  SET LOCAL ROLE authenticated;          -- 切到 App 实际使用的角色（此后 RLS 生效）
+  -- 正向：写「自己」的行 ⇒ 应成功
+  INSERT INTO public.arco_matches (game_uid, level_id, play_at, cloud_uid)
+  VALUES ('__probe__', '7027512957', 9900000000001, '__probe__');
+ROLLBACK;   -- 哨兵行随事务回滚 ⇒ 零污染
+```
+
+把上面那条 `INSERT` 的 `cloud_uid` 改成 `'__someone_else__'` 再跑，**期望被拒**并报
+`violates row-level security policy` —— 那就是「越权写别人的行」被 RLS 挡住的正负向对照。
+
+> ⚠️ **必须用 `ROLLBACK` 收尾**。`arco_matches` **没有 DELETE 策略** ⇒ 一旦 commit 留下哨兵行，
+> 客户端删不掉，只能用控制台 SQL（管理员身份）清。
 
 ---
 
@@ -100,6 +157,7 @@
 **真路径（PostgREST）负向测试**：见 `.agent_work/cloud_probe/p0_guard_probe.py`
 （用真 access_token 直连 PostgREST，验证「闸门在 `authenticated` 角色下同样生效」，
 而不是只在控制台的高权限角色下生效）。**这一步在步骤 2 完成后运行。**
+> 💡 若不想跑脚本，也可用 **§2.1(c)** 的控制台写法直接验（同一事务内切 `authenticated` + 伪造 claims + `ROLLBACK`）。
 
 ### 4.1 ✅ 本地已完成的验证：这套 SQL 在**真 PostgreSQL** 上跑通了
 
@@ -112,7 +170,7 @@
 ```
 PG: PostgreSQL 18.6 on x86_64-pc-mingw64
 [A] 灌云端 schema + RLS（.agent_work/pg-ddl.sql）              ✅
-[B] 执行 P0 加固（.agent_work/p0-hardening.sql）  7 个可执行段  全部 ✅
+[B] 执行 P0 加固（.agent_work/p0-hardening.sql） 10 个可执行段  全部 ✅
     触发器 3 个 ✅    CHECK 2 个 ✅    索引 3 个 ✅
 [C] 真路径：SET ROLE authenticated + request.jwt.claims
     C1 正向：authenticated 写自己的行                          ✅
@@ -121,6 +179,8 @@ PG: PostgreSQL 18.6 on x86_64-pc-mingw64
     C4 负向：4097B raw_kv 被 CHECK 拒   -> violates check constraint "arco_matches_raw_kv_len"  ✅
     C5 负向：超每用户配额被拒           -> per-user quota exceeded: 6 rows ... (max 5)  ✅
 [D] arco_matches 零污染 ✅    克隆表已清理 ✅
+[E] §8.3 DDL 包装模板核对（$w$ / $s$ / $body$ 三层 dollar tag）
+    constraint / function / trigger 三项 n 均为 1                              ✅
 
 SQL 内自带的 §6 正负向测试（RAISE NOTICE 原文）
     P0-PASS-A1: 批量闸生效 -> arco_guard[_p0test_m]: batch too large: 501 rows (max 500)
@@ -130,6 +190,7 @@ SQL 内自带的 §6 正负向测试（RAISE NOTICE 原文）
     P0-PASS-A5: 每用户配额闸生效 -> ... per-user quota exceeded: 6 rows for cloud_uid=__q__ (max 5)
     P0-PASS-A6: 全表硬闸生效 -> ... table hard cap exceeded: 4 rows (max 3)
     → P0-PASS 6 ／ P0-FAIL 0
+脚本自身用例：通过 21 ／ 失败 0
 ```
 
 **这证明了什么**
