@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * JWT 缓存 + 云通道可用性判定（T17 阶段 3）。
@@ -16,7 +17,9 @@ import kotlinx.coroutines.sync.withLock
  * 2. **判定结果缓存**：`availability` 反映「Edge Function 可达 ∧ JWT 获取成功」，
  *    消费点（UI 开关 / 同玩好友拉取）只读缓存，**不为开关本身发请求**。
  * 3. **不重试风暴**：单飞 mutex + 失败冷却 [FAILURE_COOLDOWN_MS]；冷却期内复用上次真实失败，
- *    不再打 Edge Function。「未登录 / 凭据不可得」= [CloudException.Disabled] **不进冷却**
+ *    不再打 Edge Function。🔴 冷却必须在**拿到锁之后**复查：排队中的调用方早就通过了锁外那道判断，
+ *    只查一次等于每个排队者各发一次请求。
+ *    「未登录 / 凭据不可得」= [CloudException.Disabled] **不进冷却**
  *    （它一个请求都没发，登录完必须立刻恢复）。
  *
  * 进程内用 [Shared]：判定与票面缓存只有全局唯一才谈得上「避免每次拉数据都探测」。
@@ -46,10 +49,16 @@ class CloudAccess(
     }
 
     private val mutex = Mutex()
-    private val tokensByUid = HashMap<String, CloudToken>()
 
-    private var lastFailure: CloudException? = null
-    private var failureUntilMs = 0L
+    /** 🔴 [token] 的快速路径在锁外读它，而换票写在锁内、可能是另一个线程 ⇒ 必须用并发安全表。 */
+    private val tokensByUid = ConcurrentHashMap<String, CloudToken>()
+
+    /**
+     * 负缓存：异常 + 冷却截止时刻合成一个不可变对，整体加 `@Volatile` 换入换出。
+     * 拆成两个裸字段会出「读到新时刻配旧异常」，且锁外快路径根本看不见别的线程刚写的失败。
+     */
+    @Volatile
+    private var negative: Negative? = null
 
     private val _availability = MutableStateFlow(false)
 
@@ -60,10 +69,14 @@ class CloudAccess(
     fun cachedAvailable(): Boolean = _availability.value
 
     override suspend fun token(gameUid: String): CloudToken {
+        // 锁外这两道只是「省一次排队」的快路径，允许读到过期状态；
+        // 🔴 权威判定是下面拿到锁之后的复查：缺它时，并发调用方会全部越过锁外那道冷却、
+        // 在 mutex 上排成一队各发一次换票请求（真机 3 连 POST 的根因）。
         liveToken(gameUid)?.let { return it }
         rethrowCooldown()?.let { throw it }
         return mutex.withLock {
             liveToken(gameUid)?.let { return it }
+            rethrowCooldown()?.let { throw it }
             val credential = credentialSource?.invoke(gameUid) ?: throw CloudException.Disabled
             val fresh = try {
                 auth.fetchJwt(credential)
@@ -74,8 +87,7 @@ class CloudAccess(
                 throw e
             }
             tokensByUid[gameUid] = fresh
-            lastFailure = null
-            failureUntilMs = 0L
+            negative = null
             _availability.value = true
             fresh
         }
@@ -84,11 +96,13 @@ class CloudAccess(
     /**
      * 作废后重取（401 唯一一次重试的入口）。
      * 连冷却一起清：否则「刚失败过」会把这次本该立即重取的尝试直接挡回。
+     *
+     * 🔴 这条口子只服务两处：网关 401 重放（能走到这儿说明上一张票是真取到的）、
+     * 登出（登录后必须立刻可用）。冷却只在**拿不到票**时生效，两者不冲突。
      */
     override fun invalidate(gameUid: String) {
         tokensByUid.remove(gameUid)
-        lastFailure = null
-        failureUntilMs = 0L
+        negative = null
         _availability.value = false
     }
 
@@ -125,15 +139,16 @@ class CloudAccess(
     }
 
     private fun rethrowCooldown(): CloudException? {
-        val failure = lastFailure ?: return null
-        if (failure is CloudException.Disabled) return null
-        if (nowMs() >= failureUntilMs) return null
-        return failure
+        val negative = negative ?: return null
+        if (negative.failure is CloudException.Disabled) return null
+        return negative.failure.takeIf { nowMs() < negative.untilMs }
     }
 
     private fun recordFailure(e: CloudException) {
-        lastFailure = e
-        failureUntilMs = if (e is CloudException.Disabled) 0L else nowMs() + FAILURE_COOLDOWN_MS
+        // Disabled 一个请求都没发，不算失败 ⇒ 清掉冷却，登录完立刻能用。
+        negative = if (e is CloudException.Disabled) null else Negative(e, nowMs() + FAILURE_COOLDOWN_MS)
         _availability.value = false
     }
+
+    private data class Negative(val failure: CloudException, val untilMs: Long)
 }

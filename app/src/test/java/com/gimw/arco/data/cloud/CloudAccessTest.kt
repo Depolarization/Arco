@@ -1,5 +1,7 @@
 package com.gimw.arco.data.cloud
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +24,19 @@ class CloudAccessTest {
             val signed = result.fold({ it }, { throw it })
             // sub 由凭据归属决定（真函数就是这么签的），否则按 uid 分区的用例测不出东西
             return signed.copy(jwt = "${signed.jwt}#$calls", uid = cloudUsername(credential.gameUid))
+        }
+    }
+
+    /** 请求发出后挂住，由测试决定何时失败：用于制造「多个调用方同时在 token() 里」的真机并发形态。 */
+    private class HangingFailingAuth(
+        private val release: CompletableDeferred<Unit>,
+        private val failure: CloudException = CloudException.InvalidCredentials(401),
+    ) : ArcoAuthHttp {
+        var calls = 0
+        override suspend fun fetchJwt(credential: ScanCredential): CloudToken {
+            calls++
+            release.await()
+            throw failure
         }
     }
 
@@ -93,6 +108,39 @@ class CloudAccessTest {
         clock.advanceMs(61_000L)
         runCatching { cloud.token(GAME_UID) }
         assertEquals(2, auth.calls)
+    }
+
+    @Test
+    fun concurrentCallers_oneFailureCoolsDownEveryWaiter() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val auth = HangingFailingAuth(release)
+        val cloud = access(auth, Clock())
+
+        // 真机形态：判定探测 / 云下行 / 云上行三个调用方同时进 token()，
+        // 第一个真的在发换票请求，后两个只能排在单飞 mutex 上。
+        val outcomes = List(3) { async { runCatching { cloud.token(GAME_UID) } } }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, auth.calls)
+
+        release.complete(Unit) // 那次换票返回 401
+        testScheduler.advanceUntilIdle()
+        assertEquals("拿到锁之后必须复查冷却，否则排队者各打一次", 1, auth.calls)
+        outcomes.forEach {
+            assertTrue(it.await().exceptionOrNull().toString(), it.await().exceptionOrNull() is CloudException.InvalidCredentials)
+        }
+    }
+
+    @Test
+    fun failure_coolsDownAllCallerPaths_probeAndTokenInterleaved() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.InvalidCredentials(401)))
+        val cloud = access(auth, Clock())
+        // 三轮同步：每轮「读开关判据（probe）→ 取票（下行/上行）」，60s 墙钟内都不该再发请求。
+        repeat(3) {
+            assertFalse(cloud.probe(GAME_UID))
+            val thrown = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
+            assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
+        }
+        assertEquals(1, auth.calls)
     }
 
     @Test
