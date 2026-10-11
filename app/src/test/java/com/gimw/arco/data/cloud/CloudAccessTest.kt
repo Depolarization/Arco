@@ -142,6 +142,19 @@ class CloudAccessTest {
     }
 
     @Test
+    fun probe_afterAccountSwitch_clearsStaleTrue() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        assertTrue(cloud.probe(GAME_UID))
+        assertTrue(cloud.cachedAvailable())
+
+        // 切到另一个账号且它拿不到票 ⇒ 判定必须转负，不能留着上一个账号的 true
+        auth.result = Result.failure(CloudException.Transport(503))
+        assertFalse(cloud.probe("261958215"))
+        assertFalse("UI 不得显示一条死通道", cloud.cachedAvailable())
+    }
+
+    @Test
     fun tokens_arePartitionedPerGameUid() = runTest {
         val auth = FakeAuth()
         val cloud = access(auth, Clock())

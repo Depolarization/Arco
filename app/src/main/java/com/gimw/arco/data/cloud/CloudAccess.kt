@@ -95,10 +95,16 @@ class CloudAccess(
     /**
      * 云通道判据：能拿到 JWT 就算通。命中缓存时**一个请求都不发**。
      * [gameUid] 为 null（未登录）⇒ 直接 false，不打网络。
+     *
+     * 🔴 结果一律写回 [availability]（票面按 UID 分区，判定只有一个）：切号后新账号拿不到票时，
+     * 不能留着上一个账号的 `true`，否则 UI 会显示一条死通道。
      */
     suspend fun probe(gameUid: String?): Boolean {
-        if (gameUid.isNullOrBlank()) return false
-        return try {
+        if (gameUid.isNullOrBlank()) {
+            _availability.value = false
+            return false
+        }
+        val available = try {
             token(gameUid)
             true
         } catch (e: CancellationException) {
@@ -106,6 +112,8 @@ class CloudAccess(
         } catch (e: CloudException) {
             false
         }
+        _availability.value = available
+        return available
     }
 
     // ------------------------------------------------------------------ 内部
