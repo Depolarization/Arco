@@ -14,6 +14,7 @@ import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.cloud.CloudSnapshot
 import com.gimw.arco.data.cloud.credentialSourceFromAuth
+import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.gateway.GatewayClient
 import com.gimw.arco.data.gateway.LevelFullInfoClient
 import com.gimw.arco.data.gateway.OwnRecordsClient
@@ -106,6 +107,14 @@ class SyncOrchestrator private constructor(
         val accountKey = auth.activeAccountKey() ?: return null
         return auth.loadCredential(accountKey)?.gameUid
     }
+
+    /**
+     * E6 creator/home_info 的对外通道（peer 资料补源用）。
+     *
+     * 🔴 借同步链路**同一个** [OwnRecordsClient]：token 缓存与官方节流预算只此一份，
+     *    另起一个客户端等于多开一套鉴权与限速账户。失败原样上抛，由调用方按 best-effort 处理。
+     */
+    suspend fun fetchHomeInfo(gameUid: Long): CreatorHomeInfo = records.creatorHomeInfo(gameUid)
 
     /**
      * @param force 米哈游层：跳过「已是最新」探测，强制全量（下拉刷新 / 手动同步）。

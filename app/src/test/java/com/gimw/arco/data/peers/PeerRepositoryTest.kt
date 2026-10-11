@@ -5,6 +5,7 @@ import com.gimw.arco.data.cloud.CloudSnapshot
 import com.gimw.arco.data.cloud.CloudUploadResult
 import com.gimw.arco.data.cloud.PublicGameRow
 import com.gimw.arco.data.cloud.PublicGamesResult
+import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
@@ -53,6 +54,7 @@ class PeerRepositoryTest {
         val profiles = ArrayList<ProfileEntity>()
         var matchCalls = 0
         var profileCalls = 0
+        var knownUids: Set<String> = emptySet()
 
         override suspend fun saveMatches(rows: List<MatchEntity>) {
             matchCalls++
@@ -63,6 +65,8 @@ class PeerRepositoryTest {
             profileCalls++
             profiles += rows
         }
+
+        override suspend fun knownProfileUids(): Set<String> = knownUids
     }
 
     private fun row(
@@ -73,6 +77,10 @@ class PeerRepositoryTest {
         avatarType: Int? = 1,
         avatarThumbKey: String? = "thumb-key",
     ) = PublicGameRow(playAt, uid, result, nickname, avatarType, avatarThumbKey)
+
+    /** 瘦身后的视图形状：只有 (play_at, game_uid, result)，资料一律靠 home_info 补。 */
+    private fun bareRow(uid: String, playAt: Long = 1_730_000_000L) =
+        PublicGameRow(playAt, uid, "WIN", null, null, null)
 
     // ------------------------------------------------------------------ 拉取 + 落库
 
@@ -173,6 +181,110 @@ class PeerRepositoryTest {
         assertEquals(1, store.matchCalls)
         assertEquals(1, store.profileCalls)
         assertEquals(listOf("peer-a", "peer-b"), store.matches.map { it.gameUid })
+    }
+
+    // ------------------------------------------------------------------ peer 资料补源（home_info）
+
+    @Test
+    fun fetchAndStore_peersLackingLocalProfile_areFilledFromHomeInfo() = runTest {
+        val gateway = FakeGateway(
+            PublicGamesResult(ok = true, rows = listOf(bareRow("111"), bareRow("222"), bareRow("111"))),
+        )
+        val store = RecordingStore()
+        val asked = ArrayList<Long>()
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            asked += uid
+            CreatorHomeInfo(uid, "昵称$uid", 900001, "full-key", "thumb-$uid")
+        }).fetchAndStore(SELF_UID, 0L, 10L)
+
+        assertEquals("同一 peer 一页多局也只问一次", listOf(111L, 222L), asked)
+        assertEquals(listOf("111", "222"), store.profiles.map { it.gameUid })
+        assertEquals("昵称111", store.profiles.first().nickname)
+        assertEquals("thumb-111", store.profiles.first().avatarThumbKey)
+        assertNull("peer 资料绝不带 full_key", store.profiles.first().avatarFullKey)
+        assertEquals("局数据照旧逐行落", 3, store.matches.size)
+    }
+
+    @Test
+    fun fetchAndStore_peerAlreadyKnown_neverAsksHomeInfo() = runTest {
+        val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bareRow("111"), bareRow("222"))))
+        val store = RecordingStore().apply { knownUids = setOf("111") }
+        val asked = ArrayList<Long>()
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            asked += uid
+            CreatorHomeInfo(uid, "昵称", 900001, null, "thumb")
+        }).fetchAndStore(SELF_UID, 0L, 10L)
+
+        assertEquals(listOf(222L), asked)
+        assertEquals(listOf("222"), store.profiles.map { it.gameUid })
+    }
+
+    @Test
+    fun fetchAndStore_rowAlreadyCarryingProfileFromView_isNotAskedAgain() = runTest {
+        // row() 带昵称/头像（视图尚未瘦身的形状）：这一行已经建出 profile，就不该再问 home_info。
+        val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(row("111"))))
+        val store = RecordingStore()
+        val asked = ArrayList<Long>()
+        PeerRepository(gateway, store, homeInfo = { uid -> asked += uid; CreatorHomeInfo(uid, "X", 1, null, null) })
+            .fetchAndStore(SELF_UID, 0L, 10L)
+
+        assertTrue(asked.isEmpty())
+        assertEquals("只落视图那一次", 1, store.profileCalls)
+    }
+
+    @Test
+    fun fetchAndStore_homeInfoFailure_skipsThatPeer_andNeverThrows() = runTest {
+        val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bareRow("111"), bareRow("222"))))
+        val store = RecordingStore()
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            if (uid == 111L) throw IllegalStateException("网关拒")
+            else CreatorHomeInfo(uid, "昵称", 900002, null, "thumb-222")
+        }).fetchAndStore(SELF_UID, 0L, 10L)
+
+        assertEquals(listOf("222"), store.profiles.map { it.gameUid })
+        assertEquals("局数据不受补源失败影响", 2, store.matches.size)
+    }
+
+    @Test
+    fun fetchAndStore_nonNumericUid_isSkippedWithoutRequest() = runTest {
+        val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bareRow("peer-a"))))
+        val store = RecordingStore()
+        var calls = 0
+        PeerRepository(gateway, store, homeInfo = { calls++; CreatorHomeInfo(it, "X", 1, null, null) })
+            .fetchAndStore(SELF_UID, 0L, 10L)
+
+        assertEquals(0, calls)
+        assertTrue(store.profiles.isEmpty())
+    }
+
+    @Test
+    fun fetchAndStore_homeInfoFills_cappedAtTwentyPerRound() = runTest {
+        val gateway = FakeGateway(
+            PublicGamesResult(ok = true, rows = (1..25).map { bareRow("${100 + it}") }),
+        )
+        val store = RecordingStore()
+        var calls = 0
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            calls++
+            CreatorHomeInfo(uid, "昵称", 900001, null, "thumb")
+        }).fetchAndStore(SELF_UID, 0L, 10L)
+
+        assertEquals("每轮上限 20，剩下的留待下轮", 20, calls)
+        assertEquals(20, store.profiles.size)
+        assertEquals(25, store.matches.size)
+    }
+
+    // ------------------------------------------------------------------ home_info → 实体
+
+    @Test
+    fun homeInfoToProfile_keysByViewUid_notByEchoedUid() {
+        val profile = homeInfoToProfile("111", CreatorHomeInfo(999L, "昵称", 900003, "full", "thumb"), 42L)
+        assertEquals("111", profile.gameUid)
+        assertEquals("昵称", profile.nickname)
+        assertEquals(900003, profile.avatarType)
+        assertEquals("thumb", profile.avatarThumbKey)
+        assertNull(profile.avatarFullKey)
+        assertEquals(42L, profile.fetchedAt)
     }
 
     // ------------------------------------------------------------------ 行 → 实体

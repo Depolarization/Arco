@@ -6,29 +6,43 @@ import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.PublicGameRow
+import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.local.ArcoDatabase
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import kotlinx.coroutines.flow.first
+
+/** 每轮补源的家数上限：一页 peer 通常远少于此，超出留到下一轮（不做突发请求）。 */
+private const val MAX_PEER_PROFILE_FETCHES = 20
 
 /** peer 数据的落库出口；拆出来才能在没有 Android/Room 的环境里单测。 */
 interface PeerStore {
     suspend fun saveMatches(rows: List<MatchEntity>)
     suspend fun saveProfiles(rows: List<ProfileEntity>)
+
+    /** 本地已有资料的 uid 集合：补源只打「还没有资料」的那些，不重复要 home_info。 */
+    suspend fun knownProfileUids(): Set<String>
 }
 
 /**
  * 公开对局拉取（T9 P4）：拉云端视图 → 映射本地实体 → IGNORE 落库。
  *
  * 失败静默——同玩好友只是锦上添花，拉不到就只显自己的局，调用方不关心错误、也不记 sync_log。
+ *
+ * 云视图 `arco_public_games` 已瘦身为 (play_at, game_uid, result)，不再随带昵称/头像 ⇒
+ * 本地缺资料的 peer uid 逐个补拉 creator/home_info（与同步链路同一个网关实例、同一个 home_info 协议）。
+ * 🔴 best-effort：单个失败静默跳过、不重试、不阻塞主流程；每轮最多 [MAX_PEER_PROFILE_FETCHES] 个，
+ *    超出的下一轮进这一页时仍缺，会接着补。
  */
 class PeerRepository(
     private val gateway: CloudGateway,
     private val store: PeerStore,
     private val cloudEnabled: suspend (selfGameUid: String) -> Boolean = { true },
+    private val homeInfo: suspend (gameUid: Long) -> CreatorHomeInfo? = { null },
 ) {
     suspend fun fetchAndStore(selfGameUid: String, fromSec: Long, toSec: Long) {
         // 「永不」= 彻底禁用云端（用户裁决）：同玩公开对局也是云端请求，必须一起被闸掉。
@@ -38,7 +52,30 @@ class PeerRepository(
         val peers = result.rows.filter { it.gameUid != selfGameUid }
         val now = System.currentTimeMillis() / 1000L
         store.saveMatches(peers.map { publicRowToMatchEntity(it, now) })
-        store.saveProfiles(peers.mapNotNull { publicRowToProfile(it, now) })
+        val fromView = peers.mapNotNull { publicRowToProfile(it, now) }
+        store.saveProfiles(fromView)
+        val filled = fetchMissingProfiles(peers.map { it.gameUid }, fromView, now)
+        if (filled.isNotEmpty()) store.saveProfiles(filled)
+    }
+
+    private suspend fun fetchMissingProfiles(
+        peerUids: List<String>,
+        alreadyStored: List<ProfileEntity>,
+        nowSec: Long,
+    ): List<ProfileEntity> {
+        val known = store.knownProfileUids() + alreadyStored.map { it.gameUid }
+        val targets = peerUids.distinct().filterNot { it in known }.take(MAX_PEER_PROFILE_FETCHES)
+        return targets.mapNotNull { uid ->
+            val numericUid = uid.toLongOrNull() ?: return@mapNotNull null
+            val info = try {
+                homeInfo(numericUid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: return@mapNotNull null
+            homeInfoToProfile(uid, info, nowSec)
+        }
     }
 }
 
@@ -72,6 +109,20 @@ internal fun publicRowToProfile(r: PublicGameRow, nowSec: Long): ProfileEntity? 
     )
 }
 
+/**
+ * creator/home_info → peer 资料行：以**视图里的 uid 字符串**为主键（官方回显的 f1 不参与，
+ * 免得回显缺失/不符时把资料挂到别的 uid 上）。🔴 full_key 一律不存——peer 用不到原图。
+ */
+internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long): ProfileEntity =
+    ProfileEntity(
+        gameUid = uid,
+        nickname = info.nickname,
+        avatarType = info.avatarType,
+        avatarFullKey = null,
+        avatarThumbKey = info.avatarThumbKey,
+        fetchedAt = nowSec,
+    )
+
 // ------------------------------------------------------------------ Android 接线
 
 private class RoomPeerStore(context: Context) : PeerStore {
@@ -85,6 +136,9 @@ private class RoomPeerStore(context: Context) : PeerStore {
     override suspend fun saveProfiles(rows: List<ProfileEntity>) {
         database.profileDao().insertIgnore(rows)
     }
+
+    override suspend fun knownProfileUids(): Set<String> =
+        database.profileDao().uidList().toSet()
 }
 
 fun createPeerRepository(context: Context): PeerRepository {
@@ -100,5 +154,7 @@ fun createPeerRepository(context: Context): PeerRepository {
             CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) &&
                 CloudAccess.Shared.probe(selfGameUid)
         },
+        // 复用同步链路的同一个网关实例（同一条 token 缓存、同一份节流预算），不另起一套鉴权。
+        homeInfo = { uid -> SyncOrchestrator.get(app).fetchHomeInfo(uid) },
     )
 }

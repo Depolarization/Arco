@@ -46,9 +46,11 @@ object CloudDataMapper {
             LevelStatEntity(
                 gameUid = gameUid,
                 capturedAt = capturedAt,
-                totalPlaySeconds = row.asLong("total_play_seconds"),
+                // 🔴 官方累计时长 / 官方总局数已不再上行（用户裁决）：下行恒 null，展示一律以本地
+                //    每次同步现拉的官方值为准。落库走 IGNORE，同主键的本地行不会被空值覆盖。
+                totalPlaySeconds = null,
                 lastPlayAt = row.asLong("last_play_at"),
-                officialTotalMatches = row.asLong("official_total_matches"),
+                officialTotalMatches = null,
                 isFavorited = row["is_favorited"] as? Boolean,
             )
         }

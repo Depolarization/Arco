@@ -46,7 +46,9 @@ import com.gimw.arco.R
 import com.gimw.arco.domain.rank.RankTables
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.RankBadge
 import com.gimw.arco.ui.components.tabularNumbers
+import com.gimw.arco.ui.components.tierNameOf
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
@@ -75,8 +77,6 @@ private val TierColors: List<Color> = listOf(
 )
 
 private fun tierColorOf(tier: Int): Color = TierColors.getOrNull(tier) ?: Color.Unspecified
-
-private fun tierNameOf(tier: Int): String = RankTables.TIER_NAME.getOrNull(tier) ?: EM_DASH
 
 @Composable
 fun RankScreen() {
@@ -325,11 +325,7 @@ private fun HistoryRow(entry: RankHistoryEntry) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
     ) {
-        Image(
-            painter = painterResource(id = rankBadgeResOf(entry.rank.tier)),
-            contentDescription = null,
-            modifier = Modifier.size(HistoryBadgeSize),
-        )
+        RankBadge(tier = entry.rank.tier, size = HistoryBadgeSize)
         Text(
             text = left,
             style = MaterialTheme.typography.bodyMedium,
@@ -390,7 +386,7 @@ private fun LoadingBody() {
     }
 }
 
-// ── 徽章资源映射：英雄区用大卡图、历届行用主图；tier 由 locate 产出（0..6 全覆盖）──
+// ── 徽章资源映射：英雄区用大卡图（历届行与首页共用 ui/components/RankBadge）──
 private fun heroBadgeResOf(tier: Int): Int = when (RankTables.TIER_KEY_EN.getOrNull(tier)) {
     "nova" -> R.drawable.rank_card_nova
     "backbone" -> R.drawable.rank_card_backbone
@@ -399,16 +395,6 @@ private fun heroBadgeResOf(tier: Int): Int = when (RankTables.TIER_KEY_EN.getOrN
     "master" -> R.drawable.rank_card_master
     "legend" -> R.drawable.rank_card_legend
     else -> R.drawable.rank_card_rookie
-}
-
-private fun rankBadgeResOf(tier: Int): Int = when (RankTables.TIER_KEY_EN.getOrNull(tier)) {
-    "nova" -> R.drawable.rank_badge_nova
-    "backbone" -> R.drawable.rank_badge_backbone
-    "elite" -> R.drawable.rank_badge_elite
-    "grandmaster" -> R.drawable.rank_badge_grandmaster
-    "master" -> R.drawable.rank_badge_master
-    "legend" -> R.drawable.rank_badge_legend
-    else -> R.drawable.rank_badge_rookie
 }
 
 /** 宽屏（≥600dp）把内容宽度夹到 600dp，窄页满宽（与其他页一致）。 */

@@ -1,0 +1,41 @@
+# 施工单 C：首页个人信息卡（含官方权威数据）+ peer 资料补源 + 云端再瘦身（客户端侧）
+
+工程：D:\AndroidStudioProjects\Arco。可**只读参考** GIGI 首页个人信息卡实现（`D:\AndroidStudioProjects\GIGI`，搜 home/Profile 相关 Composable）——只抄版式思路，主题一律用 Arco 的 M3 角色。
+
+## 背景（主代理已核实的事实，直接采用）
+
+- 官方权威数据**同步链已在拉取并落本地**：`LevelStatEntity.totalPlaySeconds`（play_time f5，用户实测 1,409,324s = 391.5h）与 `officialTotalMatches`（full/info `played_cnt`，用户 3678 局）。展示层**读本地 level_stats 最新一行即可**（每次同步刷新），不要在展示时另打网络。
+- 账号资料（昵称/头像）同步链已从 `creator/home_info` 落本地 `ProfileEntity`（`SyncOrchestrator:320-326`），展示读本地 profile；头像渲染用既有 `ArcoAvatar`（900001 男/900002 女/900003 官方占位图已内置，自定义 f4/f5 优先）。
+- 段位徽章图已有：`RankScreen.kt` 的 `rankBadgeResOf(tier)`（`rank_badge_*`，tier 0..6）；段位名/分数来自 TierScoreEntity + RankContract locate。**把 `rankBadgeResOf`（及需要的 TIER 名映射）上提到共享位置**（如 `ui/components/` 或 domain），RankScreen 改引用，勿复制两份。
+- 🔴 首页现无个人信息卡；本次在 HomeScreen 顶部新增。
+
+## 1. 首页个人信息卡（用户裁决版式，逐项照做）
+
+```
+┌──────────────────────────────────────────────┐
+│ [头像]  昵称(ID) 上 / UID 下（堆叠于头像右侧）  [段位小图标] │
+│                                段位名 上/分数 下 │ ← 右侧两文本右对齐
+│ ──────────────────────────────────────────── │
+│ 总时长 391 小时            总局数 3678         │
+└──────────────────────────────────────────────┘
+```
+- 底部一行：总时长（秒→小时，整数，≥1h 显示「X 小时」；不足 1h 显示分钟，实现自选并报告）+ 总局数。数据空（null/未同步）显示「—」。
+- **允许的新文案仅限**：`总时长`、`总局数`、`小时`（单位）——用户原话明示，视为已批准。除此之外零新增文本。
+- M3 角色 + Arco 主题（参考 HomeScreen 既有 SectionCard 风格，但这张卡在最顶部、放在所有 SectionCard 之前；是否加标题由你按 GIGI 参考决定并说明）。
+- 数据装配进 HomeViewModel（combine 既有流），纯逻辑可测部分（时长格式化）加单测。
+
+## 2. peer 资料补源（A 单遗留缺口）
+
+云视图 `arco_public_games` 已瘦身为 `(play_at, game_uid, result)`，peer 的昵称/头像不再随视图下发，弹窗 peer 只显示 UID。
+改法：`PeerRepository.fetchAndStore` 拉完 public games 后，对**本地缺 profile 的 peer uid** 调 `OwnRecordsClient.creatorHomeInfo(uid)` 补 `saveProfiles`——best-effort：单个失败静默跳过、不重试、不阻塞主流程；请求量上限（如每轮 ≤20 个），超出留待下轮。协议与 SyncOrchestrator 的 homeInfo 用法一致。
+
+## 3. 云端 arco_level_stats 再瘦身（客户端侧）
+
+用户裁决：官方总时长/总局数**不落云端**。`CloudBaseGateway.levelStatRow` 删 `total_play_seconds`、`official_total_matches` 两键；`CloudDataMapper` 下行对应改 null；A 单钉列集的用例（`upload_payloadColumnSets_areTheCloudColumnSets`）同步更新。云 migration 主代理执行（勿自行连库）。
+
+## 硬约束
+
+- 🔴 除上列三条批准文案外零新增用户可见文本。
+- M3 角色色，零颜色常量；`LevelFieldMapping`/网关请求侧不动。
+- 单测全绿：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew :app:testDebugUnitTest`（基线 266）。
+- **不要 commit**。输出：改动文件、卡片数据流说明（哪个流供哪个字段）、时长格式化规则、单测结果、`git status --short` 快照、GIGI 参考借了什么（一句话）。

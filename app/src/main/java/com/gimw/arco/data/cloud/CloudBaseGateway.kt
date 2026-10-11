@@ -198,13 +198,15 @@ class CloudBaseGateway(
         put("synced_at", m.syncedAt)
     }
 
+    /**
+     * 官方权威量（累计时长 / 官方总局数）不落云库——每次同步都从官方现拉、以本地最新一行为准，
+     * 上行过去只会多一条随时可能过期的副本（用户裁决 2026-10-11）。
+     */
     private fun levelStatRow(s: LevelStatEntity, uid: String) = buildJsonObject {
         put("cloud_uid", uid)
         put("game_uid", s.gameUid)
         put("captured_at", s.capturedAt)
-        put("total_play_seconds", s.totalPlaySeconds)
         put("last_play_at", s.lastPlayAt)
-        put("official_total_matches", s.officialTotalMatches)
         put("is_favorited", s.isFavorited)
     }
 

@@ -4,6 +4,7 @@ import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -132,6 +133,7 @@ class CloudDataMapperTest {
                 mapOf(
                     "game_uid" to "123",
                     "captured_at" to 999L,
+                    // 云侧已瘦身：这两键即使残留在旧行里也不许再进本地（官方量只认本机现拉的那一行）
                     "total_play_seconds" to 3600L,
                     "last_play_at" to 900L,
                     "official_total_matches" to 50L,
@@ -144,9 +146,9 @@ class CloudDataMapperTest {
         val s = result[0]
         assertEquals("123", s.gameUid)
         assertEquals(999L, s.capturedAt)
-        assertEquals(3600L, s.totalPlaySeconds)
+        assertNull(s.totalPlaySeconds)
         assertEquals(900L, s.lastPlayAt)
-        assertEquals(50L, s.officialTotalMatches)
+        assertNull(s.officialTotalMatches)
         assertEquals(true, s.isFavorited)
     }
 

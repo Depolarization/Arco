@@ -3,11 +3,15 @@
 //    本文件不产生任何 §6.2 禁止指标。中文文案一律不在此（走 strings.xml，由 HomeScreen 传参）。
 package com.gimw.arco.ui.screens.home
 
+import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.window.WindowSelection
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
+import com.gimw.arco.domain.rank.Rank
+import com.gimw.arco.domain.rank.locate
 import com.gimw.arco.domain.stats.Match
 import com.gimw.arco.domain.stats.MatchStatsSummary
 import com.gimw.arco.domain.stats.summarize
@@ -146,6 +150,51 @@ fun formatShare(summary: MatchStatsSummary, count: Int): String {
     return String.format(Locale.US, "%.0f%%", share * 100)
 }
 
+// ── 个人信息卡（官方权威量：累计时长 / 官方总局数） ────────────────
+
+private const val SECONDS_PER_HOUR = 3600L
+private const val SECONDS_PER_MINUTE = 60L
+
+/** 累计时长的展示拆分：≥1h 走整小时、不足 1h 走整分钟（一律向下取整）；null ⇒ UI 落「—」。 */
+data class PlayTimeParts(val amount: Long, val inHours: Boolean)
+
+fun playTimePartsOf(seconds: Long?): PlayTimeParts? = seconds?.let {
+    val safe = it.coerceAtLeast(0L)
+    if (safe >= SECONDS_PER_HOUR) PlayTimeParts(safe / SECONDS_PER_HOUR, inHours = true)
+    else PlayTimeParts(safe / SECONDS_PER_MINUTE, inHours = false)
+}
+
+/**
+ * 顶部卡片的数据：昵称/头像读本地 profiles、时长与总局数读本地最新一行 level_stats（都是同步链现拉的官方量，
+ * 展示层绝不另打网络）；[tierScore] = 当前赛季派生分，段位一律由 [locate] 换算，本层不写分数分支。
+ */
+data class HomeProfileCard(
+    val gameUid: String,
+    val nickname: String?,
+    val avatarType: Int?,
+    val avatarThumbKey: String?,
+    val totalPlaySeconds: Long?,
+    val officialMatchCount: Long?,
+    val tierScore: Long?,
+) {
+    val rank: Rank? get() = tierScore?.let { locate(it) }
+}
+
+fun buildProfileCard(
+    gameUid: String,
+    profile: ProfileEntity?,
+    latestStat: LevelStatEntity?,
+    tierScore: Long?,
+): HomeProfileCard = HomeProfileCard(
+    gameUid = gameUid,
+    nickname = profile?.nickname?.takeIf { it.isNotEmpty() },
+    avatarType = profile?.avatarType,
+    avatarThumbKey = profile?.avatarThumbKey,
+    totalPlaySeconds = latestStat?.totalPlaySeconds,
+    officialMatchCount = latestStat?.officialPlayedCnt,
+    tierScore = tierScore,
+)
+
 private val prettyJson = Json { prettyPrint = true }
 
 /** 分区 D 展开的原始 kv：解析成功就 pretty-print，失败原样回显（透明性优先，不编造、不吞数据）。 */
@@ -169,6 +218,8 @@ data class HomeUiState(
     val currentHour: Int,
     /** 已捕获赛季（§7.2 赛季预设的数据源）；空 ⇒ 窗口选择表里不出现赛季区。 */
     val seasons: List<SeasonEntity> = emptyList(),
+    /** 顶部个人信息卡；null = 首帧未到（此时整卡不画，避免把「还没查到」画成一排「—」）。 */
+    val profileCard: HomeProfileCard? = null,
 ) {
     /** 窗口内记录的原始结果串，时间升序（对局色块条从左到右）。 */
     val timelineResults: List<String?> get() = records.asReversed().map { it.result }

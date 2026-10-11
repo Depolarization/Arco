@@ -78,15 +78,18 @@ import com.gimw.arco.domain.time.gameDay
 import com.gimw.arco.domain.util.niceTicks
 import com.gimw.arco.domain.util.wilsonBounds
 import com.gimw.arco.ui.components.ActivityHoursChart
+import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.BarChart
 import com.gimw.arco.ui.components.KpiTile
 import com.gimw.arco.ui.components.LineChart
+import com.gimw.arco.ui.components.RankBadge
 import com.gimw.arco.ui.components.ResultFlow
 import com.gimw.arco.ui.components.SegmentedBar
 import com.gimw.arco.ui.components.resultColor
 import com.gimw.arco.ui.components.tabularNumbers
+import com.gimw.arco.ui.components.tierNameOf
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.FailureKind
 import com.gimw.arco.ui.sync.LocalSyncActions
@@ -150,6 +153,11 @@ private fun HomeContent(vm: HomeViewModel) {
             contentPadding = PaddingValues(ArcoSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
+            // 个人信息卡恒在最顶部（所有 SectionCard 之前）；首帧未到就整卡不画，免得画一排「—」
+            state.profileCard?.let { card ->
+                item(key = "profile_card") { ProfileCard(card) }
+            }
+
             item(key = "window_bar") {
                 WindowBar(state.selection, state.window, state.seasons, onClick = { sheetOpen = true })
             }
@@ -212,6 +220,84 @@ private fun HomeContent(vm: HomeViewModel) {
             },
         )
     }
+}
+
+// ── 个人信息卡（顶部：官方权威量 + 当前赛季段位身份）──────────────
+private val ProfileAvatarSize = 56.dp
+private val ProfileBadgeSize = 28.dp
+
+@Composable
+private fun ProfileCard(card: HomeProfileCard) {
+    val rank = card.rank
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(ArcoShapes.card)) {
+        Column(Modifier.padding(ArcoSpacing.lg)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ArcoAvatar(card.avatarType, card.avatarThumbKey, size = ProfileAvatarSize)
+                Column(Modifier.weight(1f).padding(start = ArcoSpacing.md)) {
+                    // 昵称缺失时按既有口径退回 UID 本身（逐局记录页 peer 同一处理）
+                    Text(
+                        card.nickname ?: card.gameUid,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        stringResource(R.string.account_uid, card.gameUid),
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    rank?.let { RankBadge(tier = it.tier, size = ProfileBadgeSize) }
+                    Text(
+                        rank?.let { tierNameOf(it.tier) } ?: EM_DASH,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                    )
+                    Text(
+                        card.tierScore?.let { stringResource(R.string.rank_hero_score, it) } ?: EM_DASH,
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                ProfileStat(stringResource(R.string.home_profile_total_time), formatPlayTime(card.totalPlaySeconds))
+                ProfileStat(
+                    stringResource(R.string.home_profile_total_matches),
+                    card.officialMatchCount?.toString() ?: EM_DASH,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStat(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(ArcoSpacing.sm))
+        Text(value, style = MaterialTheme.typography.titleMedium.tabularNumbers())
+    }
+}
+
+@Composable
+private fun formatPlayTime(seconds: Long?): String {
+    val parts = playTimePartsOf(seconds) ?: return EM_DASH
+    return stringResource(
+        if (parts.inHours) R.string.home_profile_hours else R.string.home_profile_minutes,
+        parts.amount,
+    )
 }
 
 // ── 窗口条（§8.3 列表首项）────────────────────────────────────────

@@ -201,6 +201,14 @@
     <string name="rank_history_title">历届赛季</string>
     <string name="rank_history_score">· %1$d 分</string>
 
+    <!-- ── 批3 · 首页个人信息卡 ──
+         用户明示批准的量词/标签只有「总时长」「总局数」「小时」；
+         「分钟」是派单「不足 1h 显示分钟」这条要求所必需的同类单位词，一并列出待裁决。 -->
+    <string name="home_profile_total_time">总时长</string>
+    <string name="home_profile_total_matches">总局数</string>
+    <string name="home_profile_hours">%1$d 小时</string>
+    <string name="home_profile_minutes">%1$d 分钟</string>
+
     <!-- ── 关于页 · 段位推算说明 ── -->
     <string name="about_rank_note_title">段位与纪录说明</string>
     <string name="about_rank_note_body">段位与纪录均由本机已记录的对局推算得出，不是官方全量数据。\n官方对逐局记录的留存窗口约为 30 天，更早的记录无法找回。\n因此这里的「最高」指的是已有记录中的最高，可能低于实际达到过的最高段位。</string>

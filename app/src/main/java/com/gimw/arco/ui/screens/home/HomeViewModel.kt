@@ -10,8 +10,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.data.local.entity.TierScoreEntity
 import com.gimw.arco.data.settings.DEFAULT_BOUNDARY_HOUR
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.window.DEFAULT_WINDOW_SELECTION
@@ -25,6 +28,7 @@ import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.domain.stats.summarize
 import com.gimw.arco.domain.time.gameDay
+import com.gimw.arco.ui.screens.rank.currentSeasonOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +63,22 @@ class HomeViewModel(
 
     private val seasonFlow = localRepo.observeSeasons()
 
+    /**
+     * 个人信息卡的三个本地源（资料 / 官方最新一行 / 派生分）：都随同步回流刷新，展示层零网络。
+     * 当前赛季由 [currentSeasonOf] 判（与段位页同一口径），赛季表在 plan 里，故留到 buildState 再合。
+     */
+    private data class ProfileBits(
+        val profile: ProfileEntity?,
+        val latestStat: LevelStatEntity?,
+        val tierScores: List<TierScoreEntity>,
+    )
+
+    private val profileBitsFlow = combine(
+        localRepo.observeProfile(gameUid),
+        localRepo.observeLatestLevelStat(gameUid),
+        localRepo.observeTierScores(gameUid),
+    ) { profile, latestStat, tierScores -> ProfileBits(profile, latestStat, tierScores) }
+
     /** 一次 combine 出「生效选择 + 窗口 + 赛季列表」：默认窗口三规则（§7.2 / D-07）全在 effectiveSelection 里。 */
     private data class WindowPlan(
         val selection: WindowSelection,
@@ -91,6 +111,7 @@ class HomeViewModel(
         plan: WindowPlan,
         records: List<MatchEntity>,
         earliest: Long?,
+        bits: ProfileBits,
     ): HomeUiState {
         // R-06：在「可见序列」上做统计——隐藏的 FINISHED 不打断连段，也不进任何口径；数据本身照存照传。
         val visibleRecords = if (plan.ignoreFinished) {
@@ -99,6 +120,10 @@ class HomeViewModel(
             records
         }
         val matches = visibleRecords.map { it.toDomainMatch() }
+        val currentSeason = currentSeasonOf(plan.seasons, clock.instant().epochSecond)
+        val tierScore = currentSeason?.let { season ->
+            bits.tierScores.firstOrNull { it.seasonKey == season.seasonKey }?.endScore
+        }
         return HomeUiState(
             selection = plan.selection,
             window = plan.window,
@@ -109,6 +134,7 @@ class HomeViewModel(
             hasAnyLocalRecord = earliest != null,
             currentHour = currentHour(),
             seasons = plan.seasons,
+            profileCard = buildProfileCard(gameUid, bits.profile, bits.latestStat, tierScore),
         )
     }
 
@@ -131,7 +157,8 @@ class HomeViewModel(
                     plan.window.toEpochSecond,
                 ),
                 earliestFlow,
-            ) { records, earliest -> buildState(plan, records, earliest) }
+                profileBitsFlow,
+            ) { records, earliest, bits -> buildState(plan, records, earliest, bits) }
         }
         .stateIn(
             scope = viewModelScope,

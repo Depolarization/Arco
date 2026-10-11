@@ -97,6 +97,11 @@ class LocalRepository(context: Context) {
         database.levelStatDao().observeLatest(gameUid)
             .map { rows -> rows.firstOrNull() }
 
+    // 首页个人信息卡：昵称/头像只读本地 profiles（同步链从 creator/home_info 落库），本页不打网络。
+    fun observeProfile(gameUid: String): Flow<ProfileEntity?> =
+        database.profileDao().observeOne(gameUid)
+            .map { rows -> rows.firstOrNull() }
+
     suspend fun getTierScore(gameUid: String, seasonKey: String): TierScoreEntity? =
         withContext(Dispatchers.IO) {
             database.tierScoreDao().get(gameUid, seasonKey)

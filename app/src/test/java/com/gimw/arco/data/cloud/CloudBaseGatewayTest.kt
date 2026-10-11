@@ -204,8 +204,8 @@ class CloudBaseGatewayTest {
         )
         assertEquals(
             setOf(
-                "cloud_uid", "game_uid", "captured_at", "total_play_seconds",
-                "last_play_at", "official_total_matches", "is_favorited",
+                "cloud_uid", "game_uid", "captured_at",
+                "last_play_at", "is_favorited",
             ),
             columns[CloudBaseGateway.TABLE_LEVEL_STATS],
         )
@@ -465,9 +465,7 @@ class CloudBaseGatewayTest {
     private fun pgLevelStatRow() = buildJsonObject {
         put("game_uid", GAME_UID)
         put("captured_at", 1_730_000_600L)
-        put("total_play_seconds", 3600L)
         put("last_play_at", 1_730_000_000L)
-        put("official_total_matches", 76L)
         put("is_favorited", true)
     }
 
