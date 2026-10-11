@@ -44,7 +44,7 @@ class VisibilityFilterTest {
             match(self, 20L, MatchResults.FINISHED),
             match(peer, 20L, MatchResults.LOSE),
         )
-        assertEquals(rows, filterVisibleRows(rows, self, ignoreFinished = false))
+        assertEquals(rows, filterVisibleRows(rows, setOf(self), ignoreFinished = false))
     }
 
     /** 打开忽略：自己的 FINISHED 被移除；自己的 WIN / UNFINISHED 保留。 */
@@ -56,7 +56,7 @@ class VisibilityFilterTest {
             match(self, 20L, MatchResults.UNFINISHED),
             match(self, 10L, MatchResults.LOSE),
         )
-        val visible = filterVisibleRows(rows, self, ignoreFinished = true)
+        val visible = filterVisibleRows(rows, setOf(self), ignoreFinished = true)
         assertEquals(
             listOf(MatchResults.WIN, MatchResults.UNFINISHED, MatchResults.LOSE),
             visible.map { it.result },
@@ -71,15 +71,15 @@ class VisibilityFilterTest {
             match(peer, 30L, MatchResults.FINISHED),
             match(peer, 20L, MatchResults.WIN),
         )
-        val visible = filterVisibleRows(rows, self, ignoreFinished = true)
+        val visible = filterVisibleRows(rows, setOf(self), ignoreFinished = true)
         assertEquals(rows, visible)
     }
 
     /** 空列表：两种口径都返回空。 */
     @Test
     fun emptyListStaysEmpty() {
-        assertTrue(filterVisibleRows(emptyList(), self, ignoreFinished = true).isEmpty())
-        assertTrue(filterVisibleRows(emptyList(), self, ignoreFinished = false).isEmpty())
+        assertTrue(filterVisibleRows(emptyList(), setOf(self), ignoreFinished = true).isEmpty())
+        assertTrue(filterVisibleRows(emptyList(), setOf(self), ignoreFinished = false).isEmpty())
     }
 
     /** 混合：同秒 own FINISHED + peer 行 ⇒ own 行消失后只剩 peer 行（整卡随之消失由上游分组决定）。 */
@@ -91,7 +91,7 @@ class VisibilityFilterTest {
             match("300000003", t, MatchResults.UNFINISHED),
             match(self, t, MatchResults.FINISHED),
         )
-        val visible = filterVisibleRows(rows, self, ignoreFinished = true)
+        val visible = filterVisibleRows(rows, setOf(self), ignoreFinished = true)
         assertEquals(2, visible.size)
         assertTrue(visible.none { it.gameUid == self })
         assertEquals(setOf(peer, "300000003"), visible.map { it.gameUid }.toSet())

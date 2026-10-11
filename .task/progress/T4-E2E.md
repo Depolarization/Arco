@@ -8,7 +8,7 @@
 | # | 项 | 证据 |
 |---|---|---|
 | ① | 换票链路 | function_edge_logs：16:29:26 `[arco-auth] verify ok uid=c1edea6a` → **POST 200**；exp=1791750566（12h TTL）✓ |
-| ② | 上行落库 | REST 以 `sub=u261958214` 读：arco_accounts 1 行（昵称 Oscuro、千星头像 900002）/ arco_matches 5 行（kv/四态正确）/ arco_level_stats 1 行（total_play_seconds=1409324），cloud_uid 全部 =u261958214 |
+| ② | 上行落库 | REST 以 `sub=u261958214` 读：arco_accounts 1 行（昵称 Oscuro、千星头像 900002）/ arco_matches 5 行（kv/四态正确）/ arco_level_stats 1 行（total_play_seconds=1409324 **= 391.5 h，与官方 391 小时吻合**），cloud_uid 全部 =u261958214。⚠️ 换库文档曾写「≈16.3 小时」系把秒误除以 86400 的算术错误，已作废（2026-10-11 用户核实官方值 391h/3678 局） |
 | ③ | RLS 写隔离 | 跨 uid INSERT（A 的票写 u9999999999 的行）→ **403 42501** RLS 拒；自己 uid INSERT → 201（哨兵行已用 Management API 清除） |
 | ⑧ | 凭据失效口径 | cookie_token 过期 → 401 → app 日志「云登录凭据无效（需重新扫码登录）」✓；重新扫码后无需重启即恢复 ✓（Disabled 不冷却） |
 | — | 档位闸推进 | `cloud_sync_at_261958214` = 16:30:11（同步全成功才推进，之后 16:30:45 起不再打云端 ✓） |

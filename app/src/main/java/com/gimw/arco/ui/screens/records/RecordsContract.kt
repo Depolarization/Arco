@@ -41,26 +41,29 @@ fun dayEntries(ownMatchesDesc: List<MatchEntity>, boundaryHour: Int): List<DayEn
         .sortedByDescending { it.day }
 
 /**
- * R-06 可见性过滤：忽略完成对局时，只移除「自己的 FINISHED 行」（整卡随之消失）；
+ * R-06 可见性过滤：忽略完成对局时，只移除「本机任一登录账号的 FINISHED 行」（整卡随之消失）；
  * 他人（peer）任何结果一律保留（完成局仍上云，他人侧不受影响）。
+ * selfUids = 本机全部登录账号 uid 集合（不止当前），同秒另一自己账号的 FINISHED 行同样被隐藏。
  */
 fun filterVisibleRows(
     allRowsDesc: List<MatchEntity>,
-    selfUid: String,
+    selfUids: Set<String>,
     ignoreFinished: Boolean,
 ): List<MatchEntity> =
     if (!ignoreFinished) allRowsDesc
-    else allRowsDesc.filterNot { it.gameUid == selfUid && it.result == MatchResults.FINISHED }
+    else allRowsDesc.filterNot { it.gameUid in selfUids && it.result == MatchResults.FINISHED }
 
 /**
  * 选定天的对局分组（§6.3 精确秒、无容差）：先按 dayBoundsEpoch 闭区间裁行，再按 playAt 相等聚合。
- * 组内自己的行是 own；同秒其它 uid 出 PeerPlayer（资料查不到 ⇒ 三字段全 null，组照旧成立）。
- * 没有 own 行的纯 peer 秒不产出（防御：own 只会被自己写入，理论不会缺）。
+ * own = 当前 uid（selfUid）那一行；peers = 同秒且 uid ∉ selfUids 的行（本机另一登录账号的同秒行
+ * 不算同玩，直接忽略，不进 peers 也不丢 own）。资料查不到 ⇒ 三字段全 null，组照旧成立。
+ * 没有 own 行（当前 uid 缺席）的秒不产出（防御：own 只会被自己写入，理论不会缺）。
  */
 fun groupGames(
     selectedDay: LocalDate,
     boundaryHour: Int,
     selfUid: String,
+    selfUids: Set<String>,
     allRowsDesc: List<MatchEntity>,
     profileOf: (String) -> ProfileEntity?,
 ): List<GameGroup> {
@@ -70,7 +73,7 @@ fun groupGames(
         .groupBy { it.playAt }
         .mapNotNull { (playAt, rows) ->
             val own = rows.firstOrNull { it.gameUid == selfUid } ?: return@mapNotNull null
-            val peers = rows.filter { it.gameUid != selfUid }.map { row ->
+            val peers = rows.filter { it.gameUid !in selfUids }.map { row ->
                 val profile = profileOf(row.gameUid)
                 PeerPlayer(
                     gameUid = row.gameUid,

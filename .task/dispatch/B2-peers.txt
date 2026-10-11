@@ -1,0 +1,27 @@
+# 施工单 B：逐局弹窗玩家串号修复
+
+工程：D:\AndroidStudioProjects\Arco（Android/Compose，关卡 7027512957 专用）
+
+## Bug 现象
+
+用户登录两个账号后，逐局记录页点开任意一局详情，弹窗「同玩玩家」里显示的是自己登录的两个账号——荒谬（不可能同时操控自己两个账号打一局）。
+
+## 根因（已定位，勿另起炉灶）
+
+同玩玩家与本机各账号的对局都落在同一张 Room `MatchEntity` 表（同玩来自云端视图 `PeerRepository.publicRowToMatchEntity`，自己的来自同步落库）。
+`ui/screens/records/RecordsContract.kt` 的 `groupGames`（:72-73）与 `filterVisibleRows`（:52-53）只用**当前** `selfUid` 过滤 ⇒ 本机**另一个**登录账号的同秒行被误判为 peer。
+
+## 修法（用户已裁决）
+
+peer 的排除口径从「≠ 当前 uid」改为「∉ 本机全部登录账号 uid 集合」：
+
+1. `RecordsContract.kt`：`groupGames` / `filterVisibleRows` 签名加 `selfUids: Set<String>`（纯函数，保持零 Android 依赖）；分组时 own 取 `selfUids` 内任一行（若同秒有两个自己账号的行，主行取当前 uid 的，其余自己的行**不进 peers 也不丢**——附注在 own 行下方如何取舍需你给出并说明：建议 own 仍取当前 uid 那行，同秒其它自己 uid 的行直接忽略，不计入同玩）。
+2. `RecordsViewModel.kt`：注入全部账号 uid 集合。注意 `LocalAccounts` 是 Compose 层，ViewModel 里应从 `LocalRepository`/账号存储取全量 uid（先读 `ui/login/` 与 `data/local/` 找既有账号源，别造新表）。
+3. 单测：`RecordsContractTest` 补用例——①两个账号同秒各有一局 ⇒ 互不为 peer，各自卡片 own 正确；②真实第三方 peer 同秒 ⇒ 正常显示；③单账号行为与旧版一致。
+
+## 硬约束
+
+- 🔴 不新增任何用户可见文本。
+- 单测全绿：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew :app:testDebugUnitTest`（基线 257 例）。
+- 只动本单范围文件；**不要 commit**（主代理验收后提交）。
+- 输出：改动文件清单、单测结果、`git status --short` 快照、同秒多个自己账号行的取舍说明。
