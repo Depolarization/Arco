@@ -1,0 +1,29 @@
+# 任务 R4：第三方静态审查 —— 客户端换库 Supabase（T17 阶段3）
+
+你是**只读审查方**。只允许读文件与跑只读命令（git status/log/diff、grep）；**禁止修改任何工程文件、禁止 commit**。产出是最后的审查报告文本。
+
+## 背景（自包含）
+- 工程 D:\AndroidStudioProjects\Arco。阶段 3 = 客户端从 CloudBase（盐派生口令链）整体换到 Supabase：
+  JWT 由已部署的 Edge Function `/functions/v1/arco-auth` 签发（POST `{cookieToken, accountId, gameUid}` →
+  `{token, expiresAt}`，错误码 400/401/403/500），客户端带 `apikey` 头（**无 Authorization**）调它；
+  REST 走 `{SUPABASE_URL}/rest/v1/{t}` + `apikey` + `Bearer JWT`；RLS 按 JWT `sub=u<gameUid>` 隔离。
+- 权威文档：`ARCO-云侧安全加固方案.md`；子代理施工实录 `.task/progress/C3.md`（先读）。
+- 主要改动：新增 `data/cloud/ArcoAuthClient.kt` / `CloudAccess.kt`；重写 `CloudBaseHttp.kt` / `CloudBaseGateway.kt`；
+  删 `CloudCredentials.kt`；4 个消费点换判据（见 C3.md §一表）；commit 链 `9bd94de`→`4d457f3`→`b6ce3b1`→`9b91fba`。
+
+## 审查判据（逐条 PASS/FAIL + 文件:行号证据）
+1. **盐链删净**：`grep -rniE "ARCO_CLOUD_SALT|SaltProvider|BuildConfigSaltProvider|cloudPassword|SigninSession|CloudCredentials" app/` 与 `app/build.gradle.kts` 应为 0 命中（DsSigner 的米哈游官方 DS 盐除外）。
+2. **端点与头正确**：`CloudBaseHttp.kt` 路径为 `/rest/v1/{t}`；每请求带 `apikey` + `Bearer`；旧 `/v1/rdb/rest` 与 signin/ENV_ID 残留为 0。
+3. **arco-auth 调用安全**：`ArcoAuthClient.kt` 带 `apikey` 头且**不带** `Authorization`；请求体字段与函数契约一致；`toString`/日志不出现 cookieToken/JWT 原文。
+4. **JWT 不持久化**：`CloudAccess.kt` 只内存缓存；grep 确认 JWT/token 没写进 DataStore/Room/文件。
+5. **401 重放封顶**：`CloudBaseGateway` 401 → 作废 → 重取 → 只重放一次，仍失败不再重试（两次封顶）。
+6. **消费点判据完整**：`SyncOrchestrator` / `PeerRepository` / `AppGate` / `CloudBaseGateway` 四处的旧盐判据全部换成新判据（档位 ∧ 通道可用），且与 C3.md §一表一致；无遗漏的第五处。
+7. **不谎报成功**：不存在「Noop 网关返回 ok=true」类路径；Disabled/失败都按失败上报（C3 决策点 1 声称修了旧 bug——验证确实修了）。
+8. **表/行语义未动**：`CloudGateway` 接口、表名、行拼装、`Prefer: resolution=ignore-duplicates` 与换库前一致（用 git diff 对照 `9bd94de^..9b91fba` 中这些文件）。
+9. **切号判定**：`CloudAccess` 按凭据源/GID 分区，切号后旧 true 不残留（C3 ②b）。
+10. **无凭据硬编码**：publishable key 允许；任何 cookieToken/私钥/JWT 样本不得硬编码。
+
+## 纪律
+- 判据验效果不验实现方式；注释里的负面声明（如「盐派生链已作废」）不算残留。
+- 否定性结论必须穷举；没把握写「未确认」。
+- 报告 ≤250 字：首行 `VERDICT: PASS`/`FAIL`；逐条一句话+行号；FAIL 给修复建议。
