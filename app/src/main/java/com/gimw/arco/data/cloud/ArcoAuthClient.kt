@@ -182,8 +182,8 @@ class ArcoAuthClient(
 /**
  * 用 App 内既有的 [AuthManager] 造凭据源（云封装层不反向掌控登录态，只接一个 lambda）。
  *
- * 🔴 只服务**当前活跃账号**：请求的 gameUid 与登录态不一致时返回 null（旧盐派生能给任意 UID 开票，
- * 换库后这条路封死——云端 RLS 本来也只放行自己的行）。
+ * 🔴 只服务**当前活跃账号**：请求的 gameUid 与登录态不一致时返回 null（换库前只要能派生凭据就能给任意
+ * UID 开票，换库后这条路封死——云端 RLS 本来也只放行自己的行）。
  */
 fun credentialSourceFromAuth(auth: AuthManager): suspend (String) -> ScanCredential? = { gameUid ->
     val credential = auth.creatorCallCredential()
