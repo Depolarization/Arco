@@ -190,4 +190,8 @@ Python 读字节 + `bytes.count()`；Windows 原生 Python 不认 MSYS `/tmp` �
 - 📌 **已建项目（2026-10-11）**：名 **`arco`** · 地区 **东北亚（东京）**（🔴 **创建后不可改**）·
   勾选「启用数据 API」+「自动显示新表」+「启用自动 RLS」（后两者**成对** ⇒ 忘写 policy 也只会**默认拒绝**，安全）。
   🔴 创建时生成的**数据库密码 = `postgres` 管理密码**（非客户端凭据）；客户端用 `publishable` key；`secret` key **绝不入客户端**。
+- 📌 **project_ref = `auvlvmmvelfdovwbhlvv`**（`https://auvlvmmvelfdovwbhlvv.supabase.co`）。
+  Supabase MCP 已写入 **`~/.workbuddy-ai/mcp.json`**（`streamableHttp`）⇒ **需在连接器页「自定义连接器」入口点「信任」才生效**；
+  认证可选 OAuth 或**受限 PAT + Bearer header**（推荐）。
+  官方 agent-skills（**`supabase`** + **`supabase-postgres-best-practices`**，已审计 P2 安全）已装到 `~/.workbuddy-ai/skills/`。
 

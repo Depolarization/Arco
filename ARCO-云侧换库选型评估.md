@@ -278,3 +278,33 @@ Supabase Edge Functions：免费 **50 万次/月**，**无 3s 这种硬钉**（D
 | 3 | 跑迁移 | 先建表 → 再跑 `p0-hardening.sql`（§1–§4、§6）→ 验 §5.4 的 `request.jwt.claims` GUC |
 
 > ⚠️ **顺序不可颠倒**：**先测延迟，再改客户端**。否则延迟不可接受时客户端白改。
+
+### 9.3 MCP 服务器与 Agent Skills 配置（2026-10-11 落地）
+
+**① Supabase MCP（已写入 `~/.workbuddy-ai/mcp.json`，作为第 4 个 server）**
+
+```json
+"supabase": {
+  "type": "streamableHttp",
+  "url": "https://mcp.supabase.com/mcp?project_ref=auvlvmmvelfdovwbhlvv&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching",
+  "timeout": 120000
+}
+```
+
+- 🔴 **不会自动生效** ⇒ 需到 **连接器管理页 → 右上角「自定义连接器」入口 → 对 `supabase` 点「信任」**。
+- 🔴 **认证两种方式**（`supabase` skill 第 92/112 行给出官方口径）：
+  - **OAuth（浏览器授权）**：简单，但**会拿到全账号权限的 token**；
+  - **受限 PAT + `Authorization: Bearer` header**（**推荐**）：权限可 scope 到单个项目，更符合本工程「最小权限」纪律。
+- ⚠️ **能力边界（务必知悉）**：`database` feature 允许 AI **执行任意 SQL（含 `DROP`）**；`development`/`branching` 可创建分支环境。该 MCP **只作用于 `project_ref` 限定的本项目**。
+
+**② Agent Skills（已装到 `~/.workbuddy-ai/skills/`）**
+
+| skill | 内容 | 与本工程的关系 |
+|---|---|---|
+| **`supabase-postgres-best-practices`** | 33 篇 PG 规则（RLS / 索引 / 触发器 / schema 设计 / 锁 / 连接池 / 监控） | 🔴 **直接对口** —— P0 的 SQL 闸与 RLS policy 编写 |
+| **`supabase`** | Supabase 全产品使用与排错（Auth / Edge Functions / RLS 调试 / 日志） | 🔴 对口 P1 的 Edge Function 与 RLS 排障 |
+
+- 来源：`github.com/supabase/agent-skills`（**Supabase 官方**，MIT 许可）
+- 🔴 **已做安装前安全审计**：纯 markdown 文档、**skill 内零可执行脚本**、危险模式命中项全部是**教学文字**（如「用 curl 探活，401 是预期的」）⇒ **P2（安全）**，已安装。
+- ⚠️ **需重启 WorkBuddy 会话**后才会出现在 skill 列表中（当前会话列表尚未包含）。
+- 📌 该 skill 印证了 §9.1 的判断（原文）：「newly created tables **may not be automatically exposed** via the Data (REST) API... `anon` and `authenticated` roles will need to be **explicitly granted** access.」
