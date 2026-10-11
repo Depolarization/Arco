@@ -14,9 +14,6 @@ import javax.crypto.spec.SecretKeySpec
  * 🔴 零 Android 依赖，纯 JVM 可单测。盐与派生出的密码**绝不进任何日志/异常消息/toString**。
  */
 
-/** 云用户名：`u<gameUid>`，例 `u261958214`。 */
-fun cloudUsername(gameUid: String): String = "u$gameUid"
-
 /**
  * 云密码 = `"Aa1" + base32(HmacSHA256(salt, gameUid)).take(29)`（总长 32）。
  *

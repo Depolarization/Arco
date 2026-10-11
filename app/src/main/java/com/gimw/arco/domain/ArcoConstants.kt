@@ -2,7 +2,7 @@ package com.gimw.arco.domain
 
 import java.time.ZoneId
 
-// 🔴 全部魔数只允许定义在这一处（规格 §12.8）。ARCO_CLOUD_SALT 不在此（敏感、不落盘，见 §4.2）。
+// 🔴 全部魔数只允许定义在这一处（规格 §12.8）。
 object ArcoConstants {
     // ── 业务标识 ──
     const val LEVEL_ID = "7027512957"                 // 猛弓；本期唯一关卡（§1.2）
@@ -27,8 +27,12 @@ object ArcoConstants {
     // ── 语义映射（§4.3，schemaVersion 改这里要同步 +1）──
     const val MAPPING_SCHEMA_VERSION = 2
 
-    // ── 云 ──
-    const val CLOUD_ENV_ID = "mw-mb1-d0g66zqrs01c46114"     // 原样使用
+    // ── 云（Supabase，T17 阶段 3 换库）──
+    const val SUPABASE_URL = "https://auvlvmmvelfdovwbhlvv.supabase.co"
+    // 🔴 publishable key 是**公开键**（前端可分发、RLS 照样生效），故可入 git；私钥/凭据一律不入库。
+    const val SUPABASE_ANON_KEY = "sb_publishable_r5EaKDOYUWZA2dwdvqxnxw_tML4tfkG"
+    const val SUPABASE_REST_PREFIX = "/rest/v1"                   // PostgREST：{SUPABASE_URL}{prefix}/{table}
+    const val ARCO_AUTH_FN = "/functions/v1/arco-auth"            // Edge Function：换 ES256 JWT
     const val CLOUD_USERNAME_PREFIX = "u"                   // u<gameUid>（§4.2）
 
     // ── 关于页（D-10）──

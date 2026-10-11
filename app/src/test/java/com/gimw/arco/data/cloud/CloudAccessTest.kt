@@ -1,0 +1,171 @@
+package com.gimw.arco.data.cloud
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 全 fake：假 Edge Function + 假时钟，不碰外网也不看墙钟。 */
+class CloudAccessTest {
+
+    private class FakeAuth(
+        var result: Result<CloudToken> =
+            Result.success(CloudToken("jwt-1", "u261958214", EXPIRES_AT_SEC)),
+    ) : ArcoAuthHttp {
+        var calls = 0
+        var lastCredential: ScanCredential? = null
+
+        override suspend fun fetchJwt(credential: ScanCredential): CloudToken {
+            calls++
+            lastCredential = credential
+            val signed = result.fold({ it }, { throw it })
+            // sub 由凭据归属决定（真函数就是这么签的），否则按 uid 分区的用例测不出东西
+            return signed.copy(jwt = "${signed.jwt}#$calls", uid = cloudUsername(credential.gameUid))
+        }
+    }
+
+    private class Clock(var millis: Long = 1_730_000_000_000L) {
+        fun now(): Long = millis
+        fun advanceMs(delta: Long) { millis += delta }
+    }
+
+    private fun access(
+        auth: ArcoAuthHttp,
+        clock: Clock,
+        credential: ScanCredential? = CRED,
+    ): CloudAccess = CloudAccess(auth, clock::now).apply {
+        if (credential != null) useCredentialSource { uid -> credential.copy(gameUid = uid) }
+    }
+
+    // ------------------------------------------------------------------ 复用
+
+    @Test
+    fun token_secondCallWithinExpiryWindow_reusesCache_andProbesOnce() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        val first = cloud.token(GAME_UID)
+        val second = cloud.token(GAME_UID)
+        assertEquals(1, auth.calls)
+        assertEquals(first.jwt, second.jwt)
+        assertTrue(cloud.cachedAvailable())
+    }
+
+    @Test
+    fun token_afterExpiryMinusSkew_refetches() = runTest {
+        val auth = FakeAuth()
+        val clock = Clock()
+        val cloud = access(auth, clock)
+        cloud.token(GAME_UID)
+        // 距 expiresAt 只剩 299s（< 300s 提前量）⇒ 视为过期，重取
+        clock.advanceMs((EXPIRES_AT_SEC - 299 - clock.now() / 1000L) * 1000L)
+        cloud.token(GAME_UID)
+        assertEquals(2, auth.calls)
+    }
+
+    @Test
+    fun invalidate_forcesRefetch_usedByThe401RetryPath() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        cloud.token(GAME_UID)
+        cloud.invalidate(GAME_UID)
+        assertFalse("作废后判定立刻转负", cloud.cachedAvailable())
+        val refreshed = cloud.token(GAME_UID)
+        assertEquals(2, auth.calls)
+        assertTrue(refreshed.jwt, refreshed.jwt.contains("#2"))
+    }
+
+    // ------------------------------------------------------------------ 不重试风暴
+
+    @Test
+    fun failure_isCoolededDown_andRepeatedCallsMakeOnlyOneRequest() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.InvalidCredentials(401)))
+        val clock = Clock()
+        val cloud = access(auth, clock)
+        repeat(3) {
+            val thrown = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
+            assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
+        }
+        assertEquals("冷却期内绝不重复打 Edge Function", 1, auth.calls)
+        assertFalse(cloud.cachedAvailable())
+
+        // 冷却结束（与函数侧 60s 防重放同口径）才允许再试一次
+        clock.advanceMs(61_000L)
+        runCatching { cloud.token(GAME_UID) }
+        assertEquals(2, auth.calls)
+    }
+
+    @Test
+    fun missingCredential_isDisabled_neverHitsNetwork_andNeverEntersCooldown() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock(), credential = null)
+        repeat(3) {
+            val thrown = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
+            assertEquals(CloudException.Disabled, thrown)
+        }
+        assertEquals(0, auth.calls)
+        assertFalse(cloud.cachedAvailable())
+    }
+
+    @Test
+    fun credentialSourceAbsent_isDisabled() = runTest {
+        val auth = FakeAuth()
+        val cloud = CloudAccess(auth, Clock()::now)
+        val thrown = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
+        assertEquals(CloudException.Disabled, thrown)
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
+    fun probe_nullGameUid_isFalseWithoutNetwork() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        assertFalse(cloud.probe(null))
+        assertFalse(cloud.probe(""))
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
+    fun probe_trueAfterChannelWorks_andFalseAfterAuthFailure() = runTest {
+        val auth = FakeAuth()
+        val clock = Clock()
+        val cloud = access(auth, clock)
+        assertTrue(cloud.probe(GAME_UID))
+        assertEquals(1, auth.calls)
+        assertTrue("判定命中缓存：探测不再发请求", cloud.probe(GAME_UID))
+        assertEquals(1, auth.calls)
+
+        cloud.invalidate(GAME_UID)
+        auth.result = Result.failure(CloudException.Transport(503))
+        assertFalse(cloud.probe(GAME_UID))
+        assertFalse(cloud.availability.value)
+    }
+
+    @Test
+    fun tokens_arePartitionedPerGameUid() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        val mine = cloud.token(GAME_UID)
+        val other = cloud.token("261958215")
+        assertEquals(2, auth.calls)
+        assertEquals(GAME_UID, mine.uid.removePrefix("u"))
+        assertEquals("u261958215", other.uid)
+    }
+
+    @Test
+    fun credentialSource_firstOneWins() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        cloud.useCredentialSource { null } // 后来的不该覆盖首个
+        assertTrue(cloud.probe(GAME_UID))
+        assertEquals(CRED, auth.lastCredential)
+    }
+
+    private companion object {
+        const val GAME_UID = "261958214"
+        val CRED = ScanCredential("cookie-token-value-0123456789", "100878814", GAME_UID)
+
+        /** 假票到期时刻：起点墙钟之后 12h（与函数默认 TTL 同量级）。 */
+        val EXPIRES_AT_SEC = 1_730_000_000L + 12 * 60 * 60
+    }
+}
