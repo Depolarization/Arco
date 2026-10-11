@@ -24,7 +24,7 @@ class CloudResultStore(context: Context) {
      * 本轮**按用户设置没有走云端**（选了「永不」，或还没到设定的间隔）。
      *
      * 🔴 既不是成功也不是失败：`ok = false` 且消息固定为下面两个标识之一，
-     * UI 必须按标识显示「仅本地 / 未同步」，**不得**显示成同步成功。
+     * UI 不得把它显示成同步成功（My 页云同步行只展示时刻，不消费这些标识）。
      */
     fun recordSkipped(gameUid: String, reason: String) {
         record(gameUid, ok = false, uploadedMatches = 0, message = reason)

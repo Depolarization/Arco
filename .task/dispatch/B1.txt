@@ -1,0 +1,61 @@
+# 批1 施工单：My 页同步状态修复（反馈项 1.1 / 1.2 / 2.3）
+
+工程：D:\AndroidStudioProjects\Arco（千星奇域关卡 7027512957 端外数据平台，Android/Compose）
+
+## 背景与目标
+
+用户真机试用后对 My 页「云端同步」卡提出三项修复。本单只做这三项，不动其他代码。
+
+## 硬约束（违反即 FAIL）
+
+1. 🔴 **除本单明确列出的两条行标签文案外，严禁在应用内新增任何用户可见文本**（不新增 string 资源、不新增 Toast/Snackbar/日志级 UI 文案）。两条批准文案如下（已获用户默认裁决，🟡）：
+   - `my_cloud_sync_last_local` = 「上次本地同步」
+   - `my_cloud_sync_last_cloud` = 「上次云同步」
+2. 既有 string 资源**只删不改**：本单要删掉 `my_cloud_sync_last` 的使用处；`my_cloud_sync_status_*` 中不再被引用的可一并删除（先全工程 grep 确认无引用）。
+3. 单测必须全绿：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew :app:testDebugUnitTest`（当前基线 249 例）。
+4. **不要 commit**——主代理验收后统一提交。完成时输出改动文件清单 + `git status --short` 快照。
+5. UI 一律走 Material 3 既有角色色/排版，不引入颜色常量（规格 §0 约束 6）。
+
+## 修复项
+
+### 1.1 「上次同步」一行拆两行，独立推进
+
+现状：`app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt` CloudSyncCard 内（约 :276-298）把云同步时间与状态拼成一行 `my_cloud_sync_last, "$lastText · $statusText"`。
+
+改法：拆成两行独立展示——
+- 行A「上次本地同步」：取米哈游层本地同步成功时刻（`SyncUiState.Idle.lastSuccessAtMs`，即本地战绩上次成功拉取落库的时间；AppGate `reloadSyncIdle` 已有）。为空显示沿用现有「从未同步」口径的既有资源 `my_cloud_sync_never_synced`。
+- 行B「上次云同步」：取 `lastCloudAtMs`（现有逻辑不动）。为空同样显示 `my_cloud_sync_never_synced`。
+- 两行各自独立推进，行A只随本地同步变，行B只随云上行变。
+- 行标签用上面批准的两条新资源；时间格式沿用 `cloudSyncTimeFormatter`。
+
+### 1.2 立即同步：加载态 + 禁用 + 1 小时节流 + 首登即同步
+
+现状：`MyScreen.kt` :301-320 「立即同步」行可无限连点、无任何加载反馈；`AppGate.syncCloudNow()` 直接 `launchSync(force=true, forceCloud=true)`；首登/冷启动的 `autoSync()`（AppGate:171, :237）`forceCloud=false`。
+
+改法：
+- **加载态**：`SyncUiState.Running` 时该行末尾显示小号 `CircularProgressIndicator`（16-20dp，无文字），且 `clickable` 禁用（Running 时 `syncCloudNow` 本就有 `if (Running) return` 守卫，UI 层同时禁掉即可）。「永不」档下行为不变（不显示 spinner，点击无效维持现状）。
+- **1 小时节流**：手动 `syncCloudNow()` 增加节流——距该账号上次**云上行成功**（`SettingsPreferences.lastCloudSyncAtMs`）不足 1 小时则不发起云上行（本地全量仍执行或直接整体跳过，二选一，选实现最简且语义干净者，并在派单回复里说明选择）。节流判定放 `CloudSyncPolicy`（新纯函数 + 单测），UI/门面只调用。🔴 节流**只作用于手动按钮**，不改自动档位判定 `shouldSyncCloud` 的既有语义。
+- **首登即同步**：登录成功后的首次自动同步（AppGate 内登录成功分支→`autoSync` 路径）改为 `forceCloud = true`——新账号登录立即触发一次云上行（绕过节流与档位到期判定，走既有 forceCloud 通道）。注意别把**每次冷启动**都变成强制云上行：只对「本次进程内刚完成登录」生效，冷启动恢复已有会话仍走 `forceCloud=false`。
+
+### 2.3 删「仅本地」状态
+
+现状：`MyScreen.kt` :283-285 把 `MSG_SKIPPED_NEVER`/`MSG_SKIPPED_NOT_DUE` 映射为「仅本地」（`my_cloud_status_local_only`）。
+
+改法：1.1 拆行后，行B只显示时间（或从未同步）；不再有「仅本地」状态拼接。删除对应 when 分支与失效资源。
+
+## 验收标准
+
+1. 三项修复全部落地，diff 不含本单范围外改动。
+2. 新增/修改逻辑有对应单测（节流纯函数必测：刚成功→1h 内按钮不触发云上行；>1h→触发；NEVER→不触发；首登 forceCloud 路径若有可测纯逻辑也补）。全部单测绿。
+3. `grep` 全工程确认：无「仅本地」残留引用；新增 string 仅 `my_cloud_sync_last_local` / `my_cloud_sync_last_cloud` 两条。
+4. 输出：改动文件清单、单测结果（例数）、git status 快照、节流实现选择的说明。
+
+## 参考文件
+
+- `app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt`（CloudSyncCard）
+- `app/src/main/java/com/gimw/arco/ui/login/AppGate.kt`（sync 状态机/launchSync）
+- `app/src/main/java/com/gimw/arco/ui/sync/SyncContract.kt`
+- `app/src/main/java/com/gimw/arco/domain/sync/CloudSyncPolicy.kt`
+- `app/src/main/java/com/gimw/arco/data/settings/SettingsPreferences.kt`（lastCloudSyncAtMs）
+- `app/src/main/java/com/gimw/arco/data/sync/SyncOrchestrator.kt`
+- 规格权威：`ARCO-产品设计规格.md` §8.5.2（云端同步分区）

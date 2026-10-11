@@ -389,8 +389,8 @@ class SyncOrchestrator private constructor(
         }
 
         // ── 云端闸门（规格 §8.5.2「数据同步」四档：3 / 7 / 20 天 / 永不）──
-        // 🔴 只控云端这一层：米哈游战绩上面已落本地，跳过后本轮就是「仅本地」，
-        //    记 skipped 留痕，绝不记成功（UI 不得只显「同步成功」）。
+        // 🔴 只控云端这一层：米哈游战绩上面已落本地，跳过后本轮没有云备份（UI 的云同步行只显时间，不显状态）。
+        //    记 skipped 留痕，绝不记成功。
         val cloudIntervalDays = settings.cloudSyncIntervalDays.first()
         val lastCloudAtMs = settings.lastCloudSyncAtMs(gameUid).first()
         val cloudDue = shouldSyncCloud(cloudIntervalDays, lastCloudAtMs, startedMs, forceCloud)

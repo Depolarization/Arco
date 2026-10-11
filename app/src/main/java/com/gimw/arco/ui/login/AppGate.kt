@@ -37,6 +37,7 @@ import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.sync.CloudSyncInterval
+import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
 import com.gimw.arco.R
 import com.gimw.arco.ui.navigation.ArcoNavHost
 import com.gimw.arco.ui.sync.CloudRestore
@@ -57,6 +58,7 @@ import com.gimw.arco.ui.update.UpdateUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -70,6 +72,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
         AuthHttp(),
     )
     private val local = LocalRepository(app)
+    private val settings = SettingsPreferences(app)
     private val orchestrator = SyncOrchestrator.get(app)
 
     private val _accounts = MutableStateFlow<List<ArcoAccount>>(emptyList())
@@ -215,6 +218,10 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             _gateState.value = GateState.Main(false)
             KeepAliveSchedule.schedule(getApplication())
             probeCloudChannel()
+            // 首登即同步：本次进程内刚完成登录 ⇒ 走 forceCloud 通道放行一次云上行
+            // （绕过节流与档位到期判定；「永不」档仍由 shouldSyncCloud 挡下）。
+            // 🔴 冷启动恢复已有会话不走这里，仍是 autoSync 的 forceCloud=false。
+            launchSync(force = true, forceCloud = true)
         }
     }
 
@@ -239,8 +246,22 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
     /** 米哈游层强制全量；云端仍按用户设定的间隔走（两层不传导）。 */
     fun syncNow() = launchSync(force = true, forceCloud = false)
 
-    /** 我的 → 云端同步 → [立即同步]：云端这一层也放行一次。 */
-    fun syncCloudNow() = launchSync(force = true, forceCloud = true)
+    /** 我的 → 云端同步 → [立即同步]：云端这一层也放行一次，受 1 小时手动节流。 */
+    fun syncCloudNow() {
+        viewModelScope.launch {
+            // 节流期内退化为「米哈游层全量、不发云端上行」：按钮照常刷新本地战绩，语义与 syncNow 一致。
+            // 🔴 launchSync 的 Running 守卫与置位之间无挂起点，连点不会双开。
+            launchSync(force = true, forceCloud = manualCloudAllowed())
+        }
+    }
+
+    /** 手动按钮是否放行本轮云上行；判据是纯函数，见 [shouldAllowManualCloudSync]。 */
+    private suspend fun manualCloudAllowed(): Boolean {
+        val uid = _accounts.value.firstOrNull { it.isCurrent }?.gameUid ?: return false
+        val intervalDays = settings.cloudSyncIntervalDays.first()
+        val lastCloudAtMs = settings.lastCloudSyncAtMs(uid).first()
+        return shouldAllowManualCloudSync(intervalDays, lastCloudAtMs, System.currentTimeMillis())
+    }
 
     private fun launchSync(force: Boolean, forceCloud: Boolean) {
         if (_syncState.value is SyncUiState.Running) return

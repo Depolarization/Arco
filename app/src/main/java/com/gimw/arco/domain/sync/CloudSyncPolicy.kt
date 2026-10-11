@@ -58,3 +58,31 @@ fun shouldSyncCloud(
     if (elapsed < 0) return true
     return elapsed >= intervalDays.toLong() * CLOUD_DAY_MS
 }
+
+/** 手动「立即同步」的云上行节流窗口：1 小时。 */
+internal const val MANUAL_CLOUD_SYNC_THROTTLE_MS = 60L * 60L * 1000L
+
+/**
+ * 手动「立即同步」本轮是否放行**云上行**。
+ *
+ * 🔴 只作用于手动按钮，与 [shouldSyncCloud]（自动档位判定）互不影响：
+ * 档位判定管「到期没到期」，本函数管「按钮按得太密」。
+ *
+ * 判据（先命中先返回）：
+ * 1. [intervalDays] <= 0（永不）⇒ false —— 「彻底禁用」对手动同样成立；
+ * 2. [lastCloudAtMs] == null（该账号从未云上行成功过）⇒ true —— 首次备份不能被节流挡死；
+ * 3. 墙钟回拨（上次成功时刻落在 [nowMs] 之后）⇒ true —— 与 [shouldSyncCloud] 同口径，防永久停摆；
+ * 4. 否则：距上次云上行成功 ≥ [throttleMs] ⇒ true。
+ */
+fun shouldAllowManualCloudSync(
+    intervalDays: Int,
+    lastCloudAtMs: Long?,
+    nowMs: Long,
+    throttleMs: Long = MANUAL_CLOUD_SYNC_THROTTLE_MS,
+): Boolean {
+    if (intervalDays <= 0) return false
+    if (lastCloudAtMs == null) return true
+    val elapsed = nowMs - lastCloudAtMs
+    if (elapsed < 0) return true
+    return elapsed >= throttleMs
+}

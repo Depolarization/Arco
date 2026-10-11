@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,8 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.annotation.StringRes
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.domain.ArcoConstants
@@ -53,6 +56,8 @@ import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.login.LocalAutostartActions
 import com.gimw.arco.ui.login.LocalAutostartEnabled
 import com.gimw.arco.ui.sync.LocalSyncActions
+import com.gimw.arco.ui.sync.LocalSyncState
+import com.gimw.arco.ui.sync.SyncUiState
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -201,7 +206,7 @@ fun MyScreen(
 }
 
 /**
- * 「云端同步」分区（规格 §8.5.2 落地）：四档频率 + 上次同步 + 立即同步。
+ * 「云端同步」分区（规格 §8.5.2 落地）：四档频率 + 上次本地同步 / 上次云同步 + 立即同步。
  *
  * 🔴 这里控的**只有云端那一层**：米哈游网关拉战绩落本地不受它影响，
  * 所以选「永不」只是不再有云备份，App 照常能看战绩。
@@ -211,8 +216,8 @@ private fun CloudSyncCard(currentUid: String?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { SettingsPreferences(context) }
-    val cloudResults = remember(context) { CloudResultStore(context) }
     val syncActions = LocalSyncActions.current
+    val syncState = LocalSyncState.current
 
     val intervalDays by prefs.cloudSyncIntervalDays
         .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
@@ -221,8 +226,18 @@ private fun CloudSyncCard(currentUid: String?) {
     }
     val lastCloudAtMs by lastCloudFlow.collectAsStateWithLifecycle(initialValue = null)
 
-    // 同步结束后 lastCloudAtMs 会变 ⇒ 触发重组 ⇒ 这里自然取到最新一次上行结果。
-    val lastUpload = currentUid?.let { cloudResults.snapshot(it) }
+    // 行A：米哈游层本地落库成功时刻，只随本地同步推进；与行B（云上行）各自独立。
+    // Running 期间状态机不携带时刻 ⇒ 留住上一个已知值，避免同步过程中这一行闪成「从未」。
+    val lastLocalAtMs = remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(syncState) {
+        val atMs = when (val s = syncState) {
+            is SyncUiState.Idle -> s.lastSuccessAtMs
+            is SyncUiState.Success -> s.finishedAtMs
+            is SyncUiState.Failed -> s.lastSuccessAtMs
+            is SyncUiState.Running -> null
+        }
+        if (atMs != null) lastLocalAtMs.value = atMs
+    }
 
     SectionCard(title = stringResource(R.string.my_section_cloud_sync)) {
         Column(
@@ -273,34 +288,13 @@ private fun CloudSyncCard(currentUid: String?) {
                 )
             }
         } else {
-            val lastText = lastCloudAtMs?.let { millis ->
-                ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis), ArcoConstants.ZONE)
-                    .format(cloudSyncTimeFormatter)
-            } ?: stringResource(R.string.my_cloud_sync_never_synced)
-            val statusText = when {
-                lastUpload == null -> stringResource(R.string.my_cloud_sync_never_synced)
-                // 按用户设置没走云端：既不是成功也不是失败，显示「仅本地」。
-                lastUpload.message == CloudResultStore.MSG_SKIPPED_NEVER ||
-                    lastUpload.message == CloudResultStore.MSG_SKIPPED_NOT_DUE ->
-                    stringResource(R.string.my_cloud_status_local_only)
-                lastUpload.ok -> stringResource(R.string.my_cloud_status_success)
-                else -> stringResource(R.string.my_cloud_status_failed)
-            }
-            Row(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.my_cloud_sync_last, "$lastText · $statusText"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            SyncTimeRow(R.string.my_cloud_sync_last_local, lastLocalAtMs.value)
+            SyncTimeRow(R.string.my_cloud_sync_last_cloud, lastCloudAtMs)
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            val isSyncing = syncState is SyncUiState.Running
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable { syncActions.syncCloudNow() }
+                    .clickable(enabled = !isSyncing) { syncActions.syncCloudNow() }
                     .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -308,9 +302,42 @@ private fun CloudSyncCard(currentUid: String?) {
                     stringResource(R.string.my_cloud_sync_now),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
                 )
+                if (isSyncing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
+    }
+}
+
+/** 左标签、右时刻一行：时刻为空 ⇒ 走既有「从未」口径。 */
+@Composable
+private fun SyncTimeRow(@StringRes labelRes: Int, atMs: Long?) {
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = MyRowHorizontalPadding, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(labelRes),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            atMs?.let { millis ->
+                ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis), ArcoConstants.ZONE)
+                    .format(cloudSyncTimeFormatter)
+            } ?: stringResource(R.string.my_cloud_sync_never_synced),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

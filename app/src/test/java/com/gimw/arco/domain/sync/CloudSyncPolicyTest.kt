@@ -123,4 +123,58 @@ class CloudSyncPolicyTest {
         assertTrue(CloudSyncInterval.isEnabled(7))
         assertTrue(CloudSyncInterval.isEnabled(20))
     }
+
+    // ── 手动「立即同步」1 小时节流（只挡云上行，不改上面的档位判定）──
+
+    private val hour = MANUAL_CLOUD_SYNC_THROTTLE_MS
+
+    @Test
+    fun `18 manual - just succeeded is throttled`() {
+        assertFalse(shouldAllowManualCloudSync(7, now - 1_000L, now))
+        assertFalse(shouldAllowManualCloudSync(7, now - hour + 1L, now))
+    }
+
+    @Test
+    fun `19 manual - one hour elapsed is allowed again`() {
+        assertTrue(shouldAllowManualCloudSync(7, now - hour, now))
+        assertTrue(shouldAllowManualCloudSync(7, now - hour - 1L, now))
+    }
+
+    @Test
+    fun `20 manual - long ago is allowed`() {
+        assertTrue(shouldAllowManualCloudSync(3, now - 5 * day, now))
+    }
+
+    @Test
+    fun `21 manual - never tier is not allowed even with no history`() {
+        assertFalse(shouldAllowManualCloudSync(CloudSyncInterval.NEVER, null, now))
+        assertFalse(shouldAllowManualCloudSync(CloudSyncInterval.NEVER, now - 10 * hour, now))
+    }
+
+    @Test
+    fun `22 manual - never synced account is not blocked by throttle`() {
+        // 首登/新账号必须能立刻上行，节流不能把第一次备份挡死。
+        for (days in listOf(3, 7, 20)) {
+            assertTrue(shouldAllowManualCloudSync(days, null, now))
+        }
+    }
+
+    @Test
+    fun `23 manual - clock rolled back does not freeze the button forever`() {
+        assertTrue(shouldAllowManualCloudSync(7, now + hour, now))
+    }
+
+    @Test
+    fun `24 manual - throttle independent of tier due state`() {
+        // 档位远未到期（3 天档，2 天前刚上行）⇒ 手动仍放行：节流只看 1 小时，不看档位。
+        assertTrue(shouldAllowManualCloudSync(3, now - 2 * day, now))
+        assertFalse(shouldSyncCloud(3, now - 2 * day, now, force = false))
+    }
+
+    @Test
+    fun `25 manual - custom window is honoured`() {
+        // 窗口放大到 3 小时 ⇒ 2 小时前那次仍被挡；窗口就是 1 小时 ⇒ 2 小时前已放行。
+        assertFalse(shouldAllowManualCloudSync(7, now - 2 * hour, now, throttleMs = 3 * hour))
+        assertTrue(shouldAllowManualCloudSync(7, now - 2 * hour, now, throttleMs = hour))
+    }
 }
