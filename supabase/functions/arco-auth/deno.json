@@ -1,0 +1,8 @@
+{
+  "imports": {
+    "jose": "npm:jose@5.9.6"
+  },
+  "compilerOptions": {
+    "strict": true
+  }
+}
