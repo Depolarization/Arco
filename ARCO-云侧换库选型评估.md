@@ -204,10 +204,10 @@ Supabase Edge Functions：免费 **50 万次/月**，**无 3s 这种硬钉**（D
 
 | # | 事项 | 为什么关键 | 怎么验 |
 |---|---|---|---|
-| **1** | 🔴 **中国大陆真机访问延迟** | 第三方从大陆阿里云节点实测：**3/3 请求成功，中位 TTFB 393 ms，LCP 2.2 s**（**非被墙**）⇒ 是「慢但可用」。但 App 的同步体验能否接受**必须自己测** | 真机（Redmi K30 5G）在**移动数据 + 家宽**两种网络下，对 `https://{project}.supabase.co/rest/v1/...` 打 20 次，记录 P50/P95 |
+| **1** | ✅ **已验（§10.1）** · 🔴 **中国大陆真机访问延迟** | 第三方从大陆阿里云节点实测：**3/3 请求成功，中位 TTFB 393 ms，LCP 2.2 s**（**非被墙**）⇒ 是「慢但可用」。但 App 的同步体验能否接受**必须自己测** | 真机（Redmi K30 5G）在**移动数据 + 家宽**两种网络下，对 `https://{project}.supabase.co/rest/v1/...` 打 20 次，记录 P50/P95 |
 | **2** | 免费项目 **7 天不活跃自动暂停** | 官方：**连续 7 天无数据库请求**即暂停（需手动恢复）。200 人日常使用**不会触发**；但「小圈子放假一周」有风险 | 配**保活**（GitHub Actions 定时 `curl` 或 UptimeRobot）；**恢复窗口 1 年**，数据不丢 |
-| **3** | 2026-10-30 起**需显式 Postgres grants** | 官方变更：新项目（2026-05-30 后）必须为 PostgREST 显式 `GRANT`；现有项目 **10-30 起受影响** | 建库时**主动写全 GRANT**，不要依赖自动暴露 |
-| **4** | `request.jwt.claims` GUC 是否可用 | 决定 RLS policy **能否零改动** | 建库后在 SQL 编辑器 `select current_setting('request.jwt.claims', true);`（带 JWT 的请求下） |
+| **3** | ✅ **已验（§10.2）** · 2026-10-30 起**需显式 Postgres grants** | 官方变更：新项目（2026-05-30 后）必须为 PostgREST 显式 `GRANT`；现有项目 **10-30 起受影响** | 建库时**主动写全 GRANT**，不要依赖自动暴露 |
+| **4** | ✅ **已验（§10.5）** · `request.jwt.claims` GUC 是否可用 | 决定 RLS policy **能否零改动** | 建库后在 SQL 编辑器 `select current_setting('request.jwt.claims', true);`（带 JWT 的请求下） |
 | **5** | Edge Functions **超时/内存上限**实际值 | 决定 `arco-auth` 调米哈游的超时设计 | 查 Supabase 官方文档（**不在本文档写死**） |
 | **6** | 非对称签名密钥的**签发与轮换**流程 | 这是新安全模型的根 | 查 `JWT Signing Keys` 文档；密钥**永不入客户端** |
 | **7** | 数据出境合规（PIPL） | 数据存境外（**Supabase 无大陆 region**，最近东京/首尔）。**< 10 万人非敏感信息豁免**安全评估/标准合同/认证 ⇒ 本项目 200 人**豁免** | 知悉即可；本项目规模不触发 |
@@ -308,3 +308,102 @@ Supabase Edge Functions：免费 **50 万次/月**，**无 3s 这种硬钉**（D
 - 🔴 **已做安装前安全审计**：纯 markdown 文档、**skill 内零可执行脚本**、危险模式命中项全部是**教学文字**（如「用 curl 探活，401 是预期的」）⇒ **P2（安全）**，已安装。
 - ⚠️ **需重启 WorkBuddy 会话**后才会出现在 skill 列表中（当前会话列表尚未包含）。
 - 📌 该 skill 印证了 §9.1 的判断（原文）：「newly created tables **may not be automatically exposed** via the Data (REST) API... `anon` and `authenticated` roles will need to be **explicitly granted** access.」
+
+---
+
+## 10. Supabase 落地记录（2026-10-11 全部实跑，非纸面推演）
+
+> 项目：`arco` · project_ref **`auvlvmmvelfdovwbhlvv`** · 地区东北亚（东京）
+> 执行方式：**Supabase MCP**（`apply_migration` / `execute_sql`），三次 migration 均已入项目 migration 历史。
+
+### 10.1 §5.1 国内延迟实测（唯一的一票否决项）—— ✅ **通过**
+
+| 场景 | 网络 | P50 | P95 | max | 判定 |
+|---|---|---|---|---|---|
+| 真机 Redmi K30 5G（`adb shell curl` × 20） | 家宽 WiFi `TP-LINK_5G_BD78` | **391 ms** | **473 ms** | 689 ms | ✅ 可接受 |
+| 真机 ICMP（`ping -c 5`） | 同上 | **90 ms** RTT | — | 93 ms | 与第三方「大陆 TTFB 中位 393 ms」**几乎完全吻合** |
+| PC 对照（`curl` × 5） | 家宽 | TTFB 278 ms | — | 530 ms | 解析到 Cloudflare 边缘 `104.18.38.10` |
+| 真机 | **移动数据** | ⚠️ **未测** | | | 🔴 见下方取证说明 |
+
+🔴 **取证纪律（不要写错）**：移动数据一栏标 **「未测」**，**不是「不通」**。
+失败现象是 `ping: unknown host` / `curl` 全部 `000`，根因已查实为 **`gsm.sim.state = ABSENT,ABSENT`（两个卡槽均无 SIM）+ `mobile_data=0`** ⇒ **这台测试机根本没有可用的移动网络**。
+未被排除的假设是「各运营商到 Cloudflare 边缘的质量」⇒ **上线前必须用带 SIM 的手机补测**，但该项**不足以否决**本次选型（家宽已通过，且移动数据与家宽通常同量级）。
+
+**判读**：单次请求 ≈ 400 ms；首同步 200 行 = 1 批 ⇒ **< 1 s**；日常增量 1–5 行/批 = 1 次请求 ⇒ **体验可接受**。
+
+### 10.2 三次 migration
+
+| # | name | 内容 |
+|---|---|---|
+| 001 | `arco_init_schema` | 5 张表 + 主键 + 4 个索引 + **显式 GRANT** + `arco_public_games` 视图 + 显式 `ENABLE ROW LEVEL SECURITY` |
+| 002 | `arco_init_rls` | **8 条 RLS policy**（4 表 × SELECT/INSERT） |
+| 003 | `arco_p0_guards` | `p0-hardening.sql` **§1 / §3 / §4 原样移植**（服务端时间戳 · 2 个 CHECK · 守卫函数 + 3 个语句级触发器） |
+
+**表与列**（列定义全部来自 `app/src/main/java/com/gimw/arco/data/cloud/CloudBaseGateway.kt` 的 `matchRow` / `levelStatRow` / `accountRow` / `seasonRow`）：
+
+| 表 | 主键 | 说明 |
+|---|---|---|
+| `arco_matches` | `(cloud_uid, game_uid, play_at)` | 逐局记录：`kill` / `death` / `assist` / `result` / `result_raw` / `raw_kv` / `schema_version` / `synced_at` |
+| `arco_level_stats` | `(cloud_uid, game_uid, captured_at)` | 关卡累计：`total_play_seconds` / `last_play_at` / `official_total_matches` / `is_favorited` |
+| `arco_accounts` | `(cloud_uid, game_uid)` | 千星档案：`nickname` / `avatar_type` / `avatar_full_key` / `avatar_thumb_key` / `fetched_at` |
+| `arco_seasons` | `season_key` | **全局表，无 `cloud_uid`**：`ann_id` / `source` / `parsed_by` / 六段时间戳 |
+| `arco_public_games` | — | **视图**（非表）：只暴露 `play_at` / `game_uid` / `result` / `nickname` / `avatar_type` / `avatar_thumb_key`，**无 K/D/A** |
+
+- 🔴 **RLS policy 一律用 `current_setting('request.jwt.claims', true)::json->>'sub'`，不走 `auth.uid()`** —— Supabase 的 `auth.uid()` 返回 **uuid**，而本工程 `sub` 是文本 `u<gameUid>`。
+- `arco_seasons` 的 INSERT 用 `WITH CHECK (true)`，靠客户端 `Prefer: resolution=ignore-duplicates` 去重（撞 `season_key` 主键时静默忽略）。
+- `arco_seasons` **不挂守卫触发器**，对齐 `p0-hardening.sql` §4 原文（全局表，增长受真实赛季约束）。⚠️ 这是**已知缺口**：P1 上线后需复查其无限插入风险。
+
+### 10.3 §0 预检：守卫函数能否看到全表 —— **三条判据全过**
+
+| 项 | 实测 | 期望 | 判定 |
+|---|---|---|---|
+| `pg_version` | **17.11** | ≥ 10（转换表触发器是 PG 10 引入） | ✅ |
+| `editor_role` / `matches_owner` | `postgres` / `postgres` | 相同 | ✅ |
+| `editor_bypassrls` | **true** | true | ✅ |
+| `matches_force_rls` / `relrowsecurity` | false / **true** | false / true | ✅ |
+
+⇒ **SECURITY DEFINER 守卫函数可见全表 ⇒ 全表硬闸有效**（否则 `count(*)` 只看得到自己那几行，闸形同虚设）。
+
+### 10.4 落地核对
+
+**触发器 3** ✅（`arco_matches_guard` / `arco_level_stats_guard` / `arco_accounts_guard`，`tgenabled='O'`）
+**CHECK 2** ✅（`arco_matches_raw_kv_len` / `arco_matches_text_len`）
+**policy 8** ✅（`r`=SELECT / `a`=INSERT，四表各一对）
+**索引 4** ✅ + 4 个主键索引
+
+### 10.5 正负向测试（全部在**真路径**下跑：`SET LOCAL ROLE authenticated` + `request.jwt.claims`）
+
+| # | 用例 | 期望 | 实测 |
+|---|---|---|---|
+| C1 | 正向：写自己的行 | 成功 | ✅ `rows_i_can_see = 1` |
+| C2 | 负向：写别人的 `cloud_uid` | RLS 拒 | ✅ `new row violates row-level security policy for table "arco_matches"` |
+| C3 | 负向：一次插 **501** 行 | 批量闸拒 | ✅ `arco_guard[arco_matches]: batch too large: 501 rows (max 500)` |
+| C4 | 负向：`raw_kv` = **4097 B** | CHECK 拒 | ✅ `violates check constraint "arco_matches_raw_kv_len"` |
+| C5 | 正向：一次插 **500** 行 | 接受（证明闸没设过紧） | ✅ `should_be_500 = 500` |
+| C6 | 负向：一批跨 2 个 `cloud_uid` | 拒 | ✅ `batch must target exactly one cloud_uid (got 2)` |
+| C7 | 零污染 | 4 表均 0 行 | ✅ 全部 `rows = 0` |
+
+> C1–C6 全部以 `BEGIN … ROLLBACK` 收尾 ⇒ **真实表零残留**。
+
+### 10.6 §5「必须现场验证的事」状态更新
+
+| # | 事项 | 状态 |
+|---|---|---|
+| 1 | 🔴 中国大陆真机延迟 | ✅ **家宽 WiFi 通过**（P50 391 ms）；⚠️ 移动数据**未测**（本机无 SIM），上线前补测 |
+| 2 | 免费项目 7 天不活跃暂停 | 🔴 **待办** —— 配保活（GitHub Actions 定时 `curl` / UptimeRobot） |
+| 3 | 2026-10-30 起需显式 GRANT | ✅ **已在 migration 001 写全**（`anon` / `authenticated` 显式授权，不给 `anon` 表权限） |
+| 4 | `request.jwt.claims` GUC 是否可用 | ✅ **可用** —— C1/C2 正是用它跑通的，postgREST 语义与 CloudBase 一致 |
+| 5 | Edge Functions 超时/内存上限 | 🔴 **待查**（决定 `arco-auth` 调米哈游的超时设计） |
+| 6 | 非对称签名密钥的签发与轮换 | 🔴 **待做**（P1 的根；私钥永不入客户端） |
+| 7 | 数据出境合规（PIPL） | ✅ 200 人**豁免**，知悉即可 |
+
+### 10.7 下一步（按 §8 顺序，第 2 步已完成）
+
+1. ✅ §5.1 延迟实测 —— **通过**
+2. ✅ 建库 + P0 闸门迁移 + §5.4 GUC 验证 —— **完成**（本节）
+3. 🔜 **P1：`arco-auth` 重写为 Supabase Edge Function**（Deno，非对称私钥签 JWT，`sub = u<gameUid>`，`role = authenticated`）
+4. 🔜 **客户端改造**：base URL → `https://auvlvmmvelfdovwbhlvv.supabase.co`、路径 `/v1/rdb/rest/{t}` → `/rest/v1/{t}`、登录改签 JWT、新增 `apikey` 头、🔴 **删除 `ARCO_CLOUD_SALT` 与密码派生**
+5. 🔜 数据迁移（现有 CloudBase 1 个用户 ≈200 行）+ `arco-auth` 上线后**端到端真机复测**（含真实 REST 而非 SQL 模拟）
+6. 🔜 保活配置 + 按 Supabase 重做 §5.3 平台侧能力核查
+
+> ⚠️ **顺序仍然不可颠倒**：3 未完成之前不动 4 —— 客户端没有 JWT 来源，改了也连不上。
