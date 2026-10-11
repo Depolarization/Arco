@@ -1,0 +1,30 @@
+# 任务 R3：第三方静态审查 —— Supabase Edge Function `arco-auth`（T17 阶段2）
+
+你是**只读审查方**。只允许读文件、跑只读 git 命令（status/log/diff）与语法检查；**禁止修改任何工程文件、禁止 commit、禁止写文件**。你的全部产出是最后输出的审查报告文本。
+
+## 审查对象
+`supabase/functions/arco-auth/index.ts`（+ `supabase/functions/arco-auth/deno.json`，1–2 文件，Deno Edge Function）
+
+## 背景（自包含）
+- 该函数是千星奇域工程换库 Supabase 的鉴权入口：客户端 POST `{cookieToken, accountId, gameUid}` →
+  函数调米哈游 `getUserGameRolesByCookie?game_biz=hk4e_cn` 验证归属 → 成功则用 ES256 私钥签 JWT
+  （`sub=u<gameUid>`、`role/aud=authenticated`）返回给客户端，客户端拿它直连 Supabase PostgREST（RLS 按 `sub` 隔离）。
+- 三条核心纪律（来自安全方案）：① `game_uid_not_owned` 类拒绝必须显式分支（不得笼统并入「验证失败」）；
+  ② 上游 5s 超时且**不重试**（防放大器）；③ 凭据（cookieToken/accountId/请求体）绝不落日志与响应体。
+
+## 审查判据（逐条给结论：PASS / FAIL + 行号证据）
+1. **验证链正确**：retcode 0 且角色列表命中 `game_uid == gameUid` 才放行；两者缺一即拒绝。
+2. **not_owned 显式分支**：存在对「不属于该账号」类返回的显式识别与专用错误码（403 语义），与普通验证失败（401）区分。
+3. **超时不重试**：上游 fetch 有 5s 超时且任何失败路径都不重试。
+4. **凭据零落日志/响应**：grep 全文，确认 cookieToken / accountId / 请求体原文不出现在任何 console.*、Response 体、错误消息中（gameUid 哈希打码允许）。
+5. **JWT 签发正确**：ES256 非对称（非 HS256）、`sub=u<gameUid>`、role=authenticated、有 exp；私钥/kid 从环境变量读，缺失返回错误码不 panic。
+6. **防重放缓存**：60s 内同 (accountId,gameUid) 复用结果；缓存 key 不含明文凭据（哈希/打码）；注意检查缓存语义是否有明显错误（如把配置类故障也缓存导致修复后 60s 内仍报错）。
+7. **输入有界**：请求体大小、字段格式有校验；JSON 解析失败不会崩。
+8. **无凭据硬编码**：任何密钥/token/真实 uid 写死在代码里 = 直接 FAIL。
+
+## 纪律
+- 判据验效果不验实现方式：语义等价的写法不算 FAIL。
+- 注释感知：区分注释与真实代码声明。
+- 否定性结论（如「凭据泄漏」）必须穷举所有出现点再下结论；没把握写「未确认」。
+- 报告 ≤200 字，最后输出，格式：
+  第一行 `VERDICT: PASS` 或 `VERDICT: FAIL`；随后逐条判据一句话结论 + 问题行号；如有 FAIL，给出具体修复建议。

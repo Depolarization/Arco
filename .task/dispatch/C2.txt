@@ -1,0 +1,61 @@
+# 任务 C2：编写 Supabase Edge Function `arco-auth`（阶段 2 · T17）
+
+你是本工程的编码子代理。只做本派单描述的事，不要扩大范围。
+
+## 背景（自包含，工程内可查文档）
+- 工程：D:\AndroidStudioProjects\Arco（千星奇域关卡「元素战争：猛弓」端外数据平台，Android）
+- 本任务属于 T17 阶段 2：把云端鉴权从 CloudBase 自定义登录换成 Supabase Edge Function 签发 JWT。
+- Supabase 项目 ref = `auvlvmmvelfdovwbhlvv`（https://auvlvmmvelfdovwbhlvv.supabase.co）。
+- 权威文档（先读，再动手）：
+  - `ARCO-云侧安全加固方案.md`（威胁模型、P1 目标）
+  - `ARCO-云侧P0加固-执行清单.md`（既有 SQL 闸的口径）
+  - `.workbuddy-ai/memory/MEMORY.md`（工程约定，尤其「🔴 下一步顺序不可颠倒」一节）
+- 客户端现状：App 直连 PostgREST，无服务端代码；JWT 必须由本函数签发，客户端拿它当 `Authorization: Bearer` 用。
+
+## 交付物（只建这两个文件 + 一个探针文件）
+1. `supabase/functions/arco-auth/index.ts` —— Deno Edge Function。
+2. `supabase/functions/arco-auth/deno.json` —— 依赖/import map（如需要）。
+3. `.task/progress/C2.md` —— 施工探针：做了什么、决策点、遗留问题、必须现场验证清单。
+
+## 函数契约
+- 路由：`POST /functions/v1/arco-auth`，请求体 JSON：
+  `{ "cookieToken": string, "accountId": string, "gameUid": string }`
+- 成功响应 200：`{ "token": "<JWT>", "expiresAt": <unix seconds> }`
+- 失败：4xx，`{ "error": "<短码>" }`，错误码区分：无效请求体 / 凭据验证失败 / gameUid 不属于该账号 / 服务端配置缺失。
+
+## 验证链（核心逻辑）
+1. 用 cookieToken+accountId 调米哈游 `https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hk4e_cn`
+   （Header：`Cookie: account_id=<accountId>; cookie_token=<cookieToken>`）。
+2. 校验返回的角色列表中存在 `game_uid == 请求的 gameUid`。
+   🔴 必须显式处理官方的 `game_uid_not_owned` 类返回分支（retcode/message 含此标识时 → 判「不属于该账号」，
+   不得笼统当「验证失败」）。retcode 0 且列表命中才算通过。
+3. HTTP 客户端：**5 秒超时、失败不重试**（防上游拖垮函数）。
+4. 🔴 凭据零落日志：请求体、cookieToken、accountId 不得出现在任何 console.log/error 与响应体中；
+   日志只允许打「验证成功/失败 + gameUid 前缀哈希或打码」级别信息。
+5. 60 秒防重放缓存：同一 (accountId+gameUid) 组合 60s 内重复请求 → 直接复用上次结果（成功复用 token 或失败复用错误码），
+   不再打米哈游。用模块级 Map 即可（Edge Function 实例内存，够用）。
+
+## JWT 签发
+- 算法 ES256（非对称，🔴 禁 HS256——Supabase 网关按 kid 轮换非对称密钥验证）。
+- 私钥从环境变量读：`ARCO_JWT_PRIVATE_KEY`（PEM，含 `\n` 转义或 base64 都行，代码里兼容两种）；
+  `ARCO_JWT_KID` 作为 header 的 kid。环境变量缺失 → 返回「服务端配置缺失」错误码，**禁止 panic 崩掉**。
+- payload：`sub = "u" + gameUid`，`role = "authenticated"`，`aud = "authenticated"`，`iat`，`exp`（默认 12h，可用常量调整）。
+- 🔴 **不确定的外部依赖不写死**：Supabase 对外部签发 JWT 的验收口径（是否要求特定 claim 如 `iss`/`aud`、kid 格式、
+  ES256 vs RS256 接受范围）以官方文档为准，本机无法端到端验证。把这些不确定项逐条列进 C2.md 的
+  「必须现场验证清单」（至少含：① 公钥导入 Signing Keys 后网关是否认外部签的 token；② claim 集合是否被 RLS
+  `current_setting('request.jwt.claims',true)::json->>'sub'` 正确读到；③ exp 上限是否受限）。
+- 实现：用 `jose`（deno.land/x 或 npm:jose 均可，写明版本）；不要自己手写 ES256。
+
+## 硬纪律
+- 只许新建/修改上述 3 个文件；禁止碰 app/、禁止 gradle、禁止真机/adb。
+- 分步 commit，前缀 `T17:`（例如 `T17: C2 arco-auth Edge Function`）。commit 前自检：
+  `git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$"` 输出必须为空。
+- 代码里的注释用中文，简明；不要写任何真实密钥/凭据进代码或文档。
+- TypeScript 语法自查（tsc/deno check 不可用时至少人工核对 import 与类型）；本机无 Deno 运行时，**不要求能跑通**，
+  但结构必须完整可部署。
+
+## 完成判据
+1. `supabase/functions/arco-auth/index.ts` 存在且包含：cookieToken 验证调用、`game_uid_not_owned` 显式分支、
+   5s 超时不重试、60s 缓存、ES256+jose 签发、env 读私钥、凭据不出现在日志/响应。
+2. `.task/progress/C2.md` 写明全部决策点与「必须现场验证清单」。
+3. git log 里有 `T17:` 前缀的提交，工作区干净。
