@@ -8,10 +8,18 @@
 > `ARCO-产品设计规格.md`（唯一权威规格）· `.task/DOC-INDEX.md`（材料路由）·
 > `.task/PITFALLS.md`（踩坑总账）· `.task/任务清单-main.md`（协调文件）· `.task/SUBAGENT_HANDBOOK.md`（子代理必读）
 >
+> 🔴 **当前活跃批次（2026-10-11 起）：批3 反馈修复 —— 开工先读 `.task/progress/B3-总控.md`**
+> （六项反馈全文、串号落库事故根因、进度看板都在里面；随执行实时更新。）
+
 > 二期及后续：
 > `ARCO-段位系统-数据获取技术文档.md`（段位数据侧唯一权威）· `ARCO-段位系统-执行提示词.md`（二期委派说明书）·
 > **`ARCO-追加需求清单.md`**（2026-10-10 用户追加的 13 条，含图表缺陷 / 忽略完成对局 / 登录页 / 逐局记录精简）·
 > `ARCO-保活提示词.md` · `ARCO-好友端点调研.md`（**能力登记，用户裁决先遗留**）
+
+> 🔴 **云侧安全权威（2026-10-11 新增）**：`ARCO-安全评估-2026-10-11.md` —— **动 Supabase / RLS / GRANT / 视图 / 混淆前必读**。
+> 含已实测的高危修复（`arco_public_games` 曾可被匿名写/删）、`revoke … from public` 踩坑、
+> 以及「不要套 NP 控流混淆 / dex2c」的裁决依据。
+> 威胁模型与分期见 `ARCO-云侧安全加固方案.md`；手工执行清单见 `ARCO-云侧P0加固-执行清单.md`。
 
 ---
 
@@ -27,6 +35,12 @@
 | 6 | skill **`subagent-cli-ops`**（`D:\Agent\skill\subagent-cli-ops\SKILL.md`） | CLI 子代理**怎么派、怎么守、怎么救**（命令、回退链、并发上限） |
 | 7 | `.task/任务清单-main.md` | 唯一权威协调文件（事件总表 / 文件占用锁 / 任务区块 + 完成标准） |
 | 8 | `.task/SUBAGENT_HANDBOOK.md` | 若你要**派子代理**，把这份路径写进每份派单，要求子代理开工前必读 |
+
+🔴 **按题目追加必读**：
+
+| 题目 | 必读 |
+|---|---|
+| 改 Supabase / RLS / GRANT / 视图 / 客户端混淆强度 | **`ARCO-安全评估-2026-10-11.md`** |
 
 按需读（用到才读）：skill `android-mcp`（构建 + adb 操控）· `android-adb-testbed-tuning`（真机调优）· `local-dev-env`（本机环境红线）· `workbuddy-share-transcript`（从分享链接接续别人工作）· `brainstorming`（**本工程设计已定稿，不需要再用**）。
 
