@@ -10,7 +10,10 @@ import com.gimw.arco.data.cloud.PublicGameRow
 import com.gimw.arco.data.local.ArcoDatabase
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
+import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.domain.sync.CloudSyncInterval
+import kotlinx.coroutines.flow.first
 
 /** peer 数据的落库出口；拆出来才能在没有 Android/Room 的环境里单测。 */
 interface PeerStore {
@@ -26,8 +29,11 @@ interface PeerStore {
 class PeerRepository(
     private val gateway: CloudGateway,
     private val store: PeerStore,
+    private val cloudEnabled: suspend () -> Boolean = { true },
 ) {
     suspend fun fetchAndStore(selfGameUid: String, fromSec: Long, toSec: Long) {
+        // 「永不」= 彻底禁用云端（用户裁决）：同玩公开对局也是云端请求，必须一起被闸掉。
+        if (!cloudEnabled()) return
         val result = gateway.fetchPublicGames(selfGameUid, fromSec, toSec)
         if (!result.ok) return
         val peers = result.rows.filter { it.gameUid != selfGameUid }
@@ -86,7 +92,14 @@ private class RoomPeerStore(context: Context) : PeerStore {
 fun createPeerRepository(context: Context): PeerRepository {
     val app = context.applicationContext
     val salt = BuildConfigSaltProvider()
+    val settings = SettingsPreferences(app)
     val gateway: CloudGateway =
         if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
-    return PeerRepository(gateway, RoomPeerStore(app))
+    return PeerRepository(
+        gateway,
+        RoomPeerStore(app),
+        cloudEnabled = {
+            CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) && salt.available()
+        },
+    )
 }

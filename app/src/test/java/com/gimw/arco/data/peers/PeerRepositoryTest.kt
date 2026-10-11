@@ -135,6 +135,42 @@ class PeerRepositoryTest {
         assertEquals(0, store.profileCalls)
     }
 
+    @Test
+    fun fetchAndStore_cloudDisabled_neverTouchesGateway() = runTest {
+        // 「永不」档：即使网关数据 ok=true，也必须一个云端请求都不发。
+        val gateway = FakeGateway(
+            PublicGamesResult(ok = true, rows = listOf(row("peer-a"), row("peer-b"))),
+        )
+        val store = RecordingStore()
+        PeerRepository(gateway, store, cloudEnabled = { false }).fetchAndStore(SELF_UID, 0L, 10L)
+
+        assertEquals(0, gateway.calls)
+        assertEquals(0, store.matchCalls)
+        assertEquals(0, store.profileCalls)
+        assertTrue("闸门下不得有任何行", store.matches.isEmpty() && store.profiles.isEmpty())
+    }
+
+    @Test
+    fun fetchAndStore_cloudEnabled_stillFetches() = runTest {
+        val gateway = FakeGateway(
+            PublicGamesResult(
+                ok = true,
+                rows = listOf(
+                    row(SELF_UID, playAt = 1_730_000_001L),
+                    row("peer-a", playAt = 1_730_000_001L),
+                    row("peer-b", playAt = 1_730_000_002L),
+                ),
+            ),
+        )
+        val store = RecordingStore()
+        PeerRepository(gateway, store, cloudEnabled = { true }).fetchAndStore(SELF_UID, 1_730_000_000L, 1_730_086_399L)
+
+        assertEquals(1, gateway.calls)
+        assertEquals(1, store.matchCalls)
+        assertEquals(1, store.profileCalls)
+        assertEquals(listOf("peer-a", "peer-b"), store.matches.map { it.gameUid })
+    }
+
     // ------------------------------------------------------------------ 行 → 实体
 
     @Test
