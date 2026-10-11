@@ -389,8 +389,11 @@ class SyncOrchestrator private constructor(
             cloudResults.recordSkipped(gameUid, skipReason)
         }
 
-        if (cloudDue) {
+        val restoreOutcome = if (cloudDue) {
             restoreFromCloud(gameUid, levelId, startedMs, onCloudRestore)
+        } else {
+            // 占位值：跳过分支前面已 recordSkipped，不再重复 record。
+            CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NOT_DUE)
         }
 
         // 段位重算（§10.5.2 补丁 5）：必须在云恢复之后（云恢复也会补 matches/seasons）、
@@ -422,7 +425,10 @@ class SyncOrchestrator private constructor(
                     cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
                 }
                 // 只有真跑通才推进「上次云端同步」计时起点；失败不推进，下次仍按到期处理。
-                settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
+                // 下行失败 ⇒ 不推进计时：下轮尽快重试恢复（上行已 ok，不会丢数据）。
+                if (restoreOutcome !is CloudRestoreOutcome.Failed) {
+                    settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
+                }
             } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
                 // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
                 Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
@@ -551,6 +557,12 @@ class SyncOrchestrator private constructor(
     suspend fun restoreFromCloudManually(
         onProgress: ((restored: Int, total: Int) -> Unit)? = null,
     ): CloudRestoreOutcome {
+        // 手动下行同样受「永不」闸控制：接口当前无 UI 消费者，先把闸设上，
+        // 防止日后接上按钮就绕过用户裁决。
+        val days = settings.cloudSyncIntervalDays.first()
+        if (!CloudSyncInterval.isEnabled(days)) {
+            return CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
+        }
         val accountKey = auth.activeAccountKey()
             ?: return CloudRestoreOutcome.Failed("relogin_required")
         val cred = auth.loadCredential(accountKey)
