@@ -1,0 +1,54 @@
+# 任务 E2E-A：真机执行棒 —— ⑪「永不」零请求 + ⑬ 日志脱敏 + ⑫ release 混淆冒烟（T17 阶段4）
+
+你是执行子代理，做机械测试执行与记录。**只做本派单内的事**。
+
+## 环境（自包含）
+- 工程 D:\AndroidStudioProjects\Arco；构建 `JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew <task>`
+- adb：`~/AppData/Local/Android/Sdk/platform-tools/adb.exe`（🔴 Git Bash 下 push 远端路径要加
+  `MSYS2_ARG_CONV_EXCL="*"`，远端路径写在 adb shell 引号内则不用）
+- 真机：序列号 `2162f16c`，已 root（Magisk）。MIUI 不允许 adb 安装 ⇒ **安装一律 root 法**：
+  push 到 `/data/local/tmp/`（不要 /sdcard，system_server 读不了 sdcardfs）→ `adb shell "su -c 'chmod 644 <path> && pm install -r <path>'"`
+  → 🔴 **验证装对包**：debug 包名 `com.gimw.arco.debug`、release 包名 `com.gimw.arco`（applicationIdSuffix），
+  用 `dumpsys package <包名>` 的 lastUpdateTime + `pm path` codePath 确认装的是哪个。
+- 云侧计数（判定金标准，**不看 logcat 计数**）：Supabase 函数请求日志用 Management API：
+  `GET https://api.supabase.com/v1/projects/auvlvmmvelfdovwbhlvv/analytics/endpoints/logs?sql=<url编码>&iso_timestamp_start=...&iso_timestamp_end=...`
+  Header：`Authorization: Bearer <token>`，token 在 `.agent_work/jwt_keys/access_token.txt`（gitignored，**不得入库/不得写进任何将提交的文件**）。
+  SQL（ClickHouse，注意列名是 source 不是 source_name）：
+  `select timestamp, event_message from logs where source = 'function_edge_logs' order by timestamp desc limit 20`
+  （event_message 形如 `POST | 200 | https://.../functions/v1/arco-auth`）。
+  若返回 "Backend error"：重试 2 次；仍失败换更简单的 SQL（如 `select count() from logs where source='function_edge_logs'`）。
+- 当前手机 debug 包已登录（gameUid 261958214），档位 7 天。
+
+## 步骤
+
+### A. ⑪「永不」档零请求
+1. `adb shell am force-stop com.gimw.arco.debug` → 冷启动（`monkey -p com.gimw.arco.debug -c android.intent.category.LAUNCHER 1`）。
+2. `uiautomator dump` + `input tap`（用 dump 出的 bounds 算中心，每步确认后再点）：进「我的」→「云端同步」卡片 → 选 **永不**。
+3. 记录 function_edge_logs 中 arco-auth 最新 POST 时间戳（基线）。
+4. 触发本地全量同步：下拉刷新战绩页（或 force-stop 后冷启动触发 autoSync）。
+5. 等 30s 再查日志：**基线后不得出现任何新 arco-auth POST** ⇒ ⑪ PASS/FAIL；logcat 里应有跳过类日志（辅助）。
+6. **把档位改回 7 天**（恢复现场，dump 确认）。
+
+### B. ⑬ 日志脱敏扫描
+7. `logcat -c`，冷启动，正常操作 2 分钟（等自动同步 + 进我的页 + 进战绩页）。
+8. `logcat -d` 全量导出到文件，grep：`cookie_token=`、`eyJ` 开头 JWT、publishable key 完整值、`account_id=`。
+   米哈游 SDK / 系统进程日志里米哈游自身的 cookie 不算 app 违规（写明来源 pid/tag）。
+9. 判定 ⑬ PASS/FAIL + 命中明细。
+
+### C. ⑫ release R8 混淆冒烟
+10. `JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew assembleRelease`（签名走 shell 里的 ARCO_* 环境变量；
+    🔴 若报签名缺失，**停**，在探针写明，不要伪造）。
+11. **混淆三铁律**：
+    a. `app/build/outputs/mapping/release/mapping.txt` 查 `ArcoAuthClient`/`CloudAccess` 是否改短名；
+    b. 用 Python `zipfile` 解出 release APK 的 classes*.dex，`bytes.count()` 查 `ARCO_CLOUD_SALT`（应 0）与 `/rest/v1`（应 >0）——
+       🔴 直接在 APK 原始字节上扫会因 dex 压缩全 0 = 假阴性；
+    c. mapping.txt 归档到 `.agent_work/mapping/`（不入库）。
+12. root 安装 release 包（覆盖旧 0.1.0，不清数据；装前记录 `dumpsys package com.gimw.arco` 的 lastUpdateTime 旧值）。
+    冷启动观察 logcat：不崩溃、正常渲染。🔴 release 包是独立数据，很可能停在登录墙——
+    **不崩溃 + 登录墙正常渲染 + 无盐残留 = 通过**，登录后的云同步不在本棒范围（写明状态即可）。
+13. 判定 ⑫ PASS/FAIL/部分。
+
+## 产出
+- `.task/progress/E2E-A.md`：三项各自 PASS/FAIL、证据（日志片段/计数/哈希）、坑、现场恢复确认。
+- git 变更只允许新增 `.task/progress/E2E-A.md`；禁改代码；禁 commit（主代理验收后统一提交）。
+- 🔴 卡死（权限/崩溃/签名缺失）就停下如实记录，禁止绕过或伪造结果。

@@ -1,0 +1,33 @@
+# 任务 C4：调查并修复「失败冷却在 token() 路径疑似失效」（T17 阶段4）
+
+你是本工程的编码子代理。只做本派单描述的事。
+
+## 背景（自包含）
+- 工程 D:\AndroidStudioProjects\Arco。阶段 3 换库后，JWT 由 `data/cloud/ArcoAuthClient.kt`（POST Edge Function）
+  获取、`data/cloud/CloudAccess.kt` 做内存缓存与失败冷却（设计：失败后 60s 冷却，冷却期内不发网络请求；
+  单测 `CloudAccessTest`「失败 3 次只 1 次网络」通过）。
+- **真机证据（2026-10-11 16:28 本地）**：Supabase `function_edge_logs` 显示 arco-auth 收到 3 个 POST，
+  时间 16:28:12 / 16:28:17 / 16:28:22（间隔 5s），全部 401（凭据过期）。与此同时 app logcat 打了 3 条
+  「Cloud upload failed: 云登录凭据无效」（16:28:23 / 16:28:31 / 16:28:33）。
+  ⇒ 60s 冷却**疑似没有挡住** token() 路径的重复网络请求（单测却过了，说明有场景差异）。
+- 权威文档：`.task/progress/C3.md`（决策点 3：正缓存到 expiresAt-300s，负冷却 60s）。
+
+## 你要做的事
+1. **读代码定位差异**：`CloudAccess.kt`（token/probe/冷却实现）、调用方 `CloudBaseGateway.call`、
+   `SyncOrchestrator`（runOnce 的 uploadNew/restoreFromCloud 路径）。找出为什么真机 3 次连续 401 都发了网络：
+   候选假设（逐一验证，不要只验一个就下结论）：① 冷却 key 与实际调用 key 不一致（如按凭据对象实例而非内容）；
+   ② 冷却只挂在 probe() 而 token() 未挂；③ 每次调用传了不同 ScanCredential/credentialSource 导致绕过；
+   ④ 协程并发绕过（Mutex 只包换票、不包冷却判断）；⑤ 冷却写在 Shared 外的单例实例上（测试用同一实例、生产用多实例）。
+2. **修复合适的层**：目标是「任何 token()/probe() 失败后 60s 内，无论从哪个调用方进来都不再发网络请求」
+   （Disabled 例外：Disabled 不是失败、不冷却，登录后立即可用——保持现状）。
+3. **补/改单测**：模拟真机场景——连续 3 次失败调用（模拟不同 sync run）⇒ 网络请求只有 1 次；
+   原「失败 3 次只 1 次网络」用例保留；全部 `./gradlew test` 全绿。
+4. **commit**：前缀 `T17: C4`。禁碰真机/adb、禁碰 supabase/、禁碰 Room/同步频率闸门。
+5. **探针** `.task/progress/C4.md`：根因（引用行号）、修法、为什么单测当初没抓到（「本可如何避免」）、现场复验方法。
+
+## 纪律
+- 🔴 结论必须基于代码+复现，不许从现象反推就收工；否定性结论要穷举候选假设。
+- 构建命令：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew test`。
+- commit 前自检 `git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$"` 为空。
+- 只许改 `app/src/main/java/com/gimw/arco/data/cloud/**`、`app/src/test/java/com/gimw/arco/data/cloud/**`
+  与探针文件；其他文件发现有问题就写进探针，别越界。
