@@ -1,5 +1,6 @@
 package com.gimw.arco.data.cloud
 
+import com.gimw.arco.domain.ArcoConstants
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -11,6 +12,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+/**
+ * Supabase PostgREST 契约（T17 阶段 3 换库）：路径 `/rest/v1/{table}`、`apikey` 公开键 + `Authorization: Bearer <JWT>`、
+ * Content-Range 解析、401/403 ⇒ Unauthorized、非白名单表直接拒绝。
+ */
 class CloudBaseHttpImplTest {
 
     private lateinit var server: MockWebServer
@@ -26,34 +31,6 @@ class CloudBaseHttpImplTest {
     @After
     fun tearDown() {
         server.shutdown()
-    }
-
-    // ------------------------------------------------------------------ signin
-
-    @Test
-    fun signin_uidFromSub() = runTest {
-        server.enqueue(MockResponse()
-            .setResponseCode(200)
-            .setHeader("Content-Type", "application/json")
-            .setBody("""{"access_token":"tok-abc","sub":"2108002008697171969"}"""))
-
-        val session = http.signin("user", "pass")
-        assertEquals("tok-abc", session.accessToken)
-        assertEquals("2108002008697171969", session.uid)
-
-        val recorded = server.takeRequest()
-        assertEquals("POST", recorded.method)
-        assertTrue(recorded.path!!.endsWith("/auth/v1/signin"))
-    }
-
-    @Test
-    fun signin_uidMissing_isNull() = runTest {
-        server.enqueue(MockResponse()
-            .setResponseCode(200)
-            .setBody("""{"access_token":"tok"}"""))
-        val session = http.signin("u", "p")
-        assertEquals("tok", session.accessToken)
-        assertEquals(null, session.uid)
     }
 
     // ------------------------------------------------------------------ pgInsert
@@ -74,8 +51,9 @@ class CloudBaseHttpImplTest {
 
         val req = server.takeRequest()
         assertEquals("POST", req.method)
-        assertTrue(req.path!!.endsWith("/v1/rdb/rest/arco_matches"))
+        assertEquals("${ArcoConstants.SUPABASE_REST_PREFIX}/arco_matches", req.path)
         assertEquals("Bearer my-token", req.getHeader("Authorization"))
+        assertEquals(ArcoConstants.SUPABASE_ANON_KEY, req.getHeader("apikey"))
         assertEquals("resolution=ignore-duplicates,return=minimal", req.getHeader("Prefer"))
         assertTrue("body must be JSON array", req.body.readUtf8().trimStart().startsWith("["))
     }
@@ -97,14 +75,25 @@ class CloudBaseHttpImplTest {
     }
 
     @Test
+    fun pgInsert_401_throwsUnauthorized() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid jwt"}"""))
+        assertThrowsUnauthorized { http.pgInsert("tok", "arco_matches", listOf(buildJsonObject { put("game_uid", "1") })) }
+    }
+
+    @Test
     fun pgInsert_403_throwsUnauthorized() = runTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":40300}"""))
-        val rows = listOf(buildJsonObject { put("game_uid", "1") })
+        assertThrowsUnauthorized { http.pgInsert("tok", "arco_matches", listOf(buildJsonObject { put("game_uid", "1") })) }
+    }
+
+    @Test
+    fun pgInsert_500_throwsTransportWithStatus() = runTest {
+        server.enqueue(MockResponse().setResponseCode(500))
         try {
-            http.pgInsert("tok", "arco_matches", rows)
+            http.pgInsert("tok", "arco_matches", listOf(buildJsonObject { put("game_uid", "1") }))
             assertTrue("should have thrown", false)
-        } catch (e: CloudException.Unauthorized) {
-            // expected
+        } catch (e: CloudException.Transport) {
+            assertEquals("云请求失败（HTTP 500）", e.message)
         }
     }
 
@@ -116,6 +105,7 @@ class CloudBaseHttpImplTest {
         } catch (e: IllegalStateException) {
             // expected
         }
+        assertEquals("白名单校验在发请求之前", 0, server.requestCount)
     }
 
     // ------------------------------------------------------------------ pgSelect
@@ -131,9 +121,17 @@ class CloudBaseHttpImplTest {
 
         val req = server.takeRequest()
         assertEquals("GET", req.method)
-        assertTrue(req.path!!.contains("/v1/rdb/rest/arco_matches?"))
+        assertTrue(req.path!!.startsWith("${ArcoConstants.SUPABASE_REST_PREFIX}/arco_matches?"))
         assertTrue(req.path!!.contains("order=play_at.asc"))
         assertEquals("Bearer tok", req.getHeader("Authorization"))
+        assertEquals(ArcoConstants.SUPABASE_ANON_KEY, req.getHeader("apikey"))
+    }
+
+    @Test
+    fun pgSelect_emptyQuery_noTrailingQuestionMark() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        http.pgSelect("tok", "arco_accounts", "")
+        assertEquals("${ArcoConstants.SUPABASE_REST_PREFIX}/arco_accounts", server.takeRequest().path)
     }
 
     @Test
@@ -146,6 +144,26 @@ class CloudBaseHttpImplTest {
             assertTrue("should have thrown", false)
         } catch (e: CloudException.ProtocolChanged) {
             assertEquals("pg_select_body", e.missing)
+        }
+    }
+
+    @Test
+    fun pgSelect_disallowedTable_throws() = runTest {
+        try {
+            http.pgSelect("tok", "arco_secrets", "")
+            assertTrue("should have thrown", false)
+        } catch (e: IllegalStateException) {
+            // expected
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    private inline fun assertThrowsUnauthorized(block: () -> Unit) {
+        try {
+            block()
+            assertTrue("should have thrown", false)
+        } catch (e: CloudException.Unauthorized) {
+            // expected
         }
     }
 }

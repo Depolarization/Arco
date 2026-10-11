@@ -6,14 +6,14 @@ import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
-import com.gimw.arco.data.cloud.BuildConfigSaltProvider
+import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudDataMapper
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.cloud.CloudSnapshot
-import com.gimw.arco.data.cloud.NoopCloudGateway
+import com.gimw.arco.data.cloud.credentialSourceFromAuth
 import com.gimw.arco.data.gateway.GatewayClient
 import com.gimw.arco.data.gateway.LevelFullInfoClient
 import com.gimw.arco.data.gateway.OwnRecordsClient
@@ -80,9 +80,11 @@ class SyncOrchestrator private constructor(
             val fullInfoClient = LevelFullInfoClient(
                 cookieProvider = { auth.creatorCallCredential()?.cookie }
             )
-            val salt = BuildConfigSaltProvider()
-            val cloud: CloudGateway =
-                if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
+            // 云通道判据 = 「Edge Function 可达 ∧ JWT 获取成功」，判定与票面缓存都在 CloudAccess（进程内共享）。
+            // 本方法是同步单例创建、探测是 suspend ⇒ 这里一律装真网关：拿不到凭据时它一个请求都不发，
+            // 直接按 Disabled 上报（旧 NoopCloudGateway 那条路会把上行谎报成成功，换库后不再存在）。
+            CloudAccess.Shared.useCredentialSource(credentialSourceFromAuth(auth))
+            val cloud: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl())
             return SyncOrchestrator(
                 auth, records, fullInfoClient, LocalRepository(app), cloud, CloudResultStore(app),
                 SettingsPreferences(app),
@@ -91,6 +93,19 @@ class SyncOrchestrator private constructor(
     }
 
     private val runMutex = Mutex()
+
+    /**
+     * 云通道判据（T17 阶段 3 换库）：Edge Function 可达 ∧ JWT 获取成功。
+     *
+     * 🔴 判定与票面都缓存在 [CloudAccess]（正例到票面到期、负例 60s 冷却），重复调用**不发请求**；
+     * 「我的」页的云入口只读这个判定，不参与同步决策链路。
+     */
+    suspend fun cloudChannelAvailable(): Boolean = CloudAccess.Shared.probe(activeGameUid())
+
+    private suspend fun activeGameUid(): String? {
+        val accountKey = auth.activeAccountKey() ?: return null
+        return auth.loadCredential(accountKey)?.gameUid
+    }
 
     /**
      * @param force 米哈游层：跳过「已是最新」探测，强制全量（下拉刷新 / 手动同步）。

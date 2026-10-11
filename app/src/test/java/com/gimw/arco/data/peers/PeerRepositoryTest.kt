@@ -142,7 +142,7 @@ class PeerRepositoryTest {
             PublicGamesResult(ok = true, rows = listOf(row("peer-a"), row("peer-b"))),
         )
         val store = RecordingStore()
-        PeerRepository(gateway, store, cloudEnabled = { false }).fetchAndStore(SELF_UID, 0L, 10L)
+        PeerRepository(gateway, store, cloudEnabled = { _ -> false }).fetchAndStore(SELF_UID, 0L, 10L)
 
         assertEquals(0, gateway.calls)
         assertEquals(0, store.matchCalls)
@@ -163,8 +163,12 @@ class PeerRepositoryTest {
             ),
         )
         val store = RecordingStore()
-        PeerRepository(gateway, store, cloudEnabled = { true }).fetchAndStore(SELF_UID, 1_730_000_000L, 1_730_086_399L)
+        // 判据必须拿到自己的 UID（换库后「云通道是否可用」是按 UID 探测的，不能传空）。
+        var probedUid: String? = null
+        PeerRepository(gateway, store, cloudEnabled = { uid -> probedUid = uid; true })
+            .fetchAndStore(SELF_UID, 1_730_000_000L, 1_730_086_399L)
 
+        assertEquals(SELF_UID, probedUid)
         assertEquals(1, gateway.calls)
         assertEquals(1, store.matchCalls)
         assertEquals(1, store.profileCalls)

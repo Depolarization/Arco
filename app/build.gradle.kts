@@ -47,14 +47,6 @@ android {
         testInstrumentationRunner = "com.gimw.arco.debug.DebugCredentialInjector"
         // debug 共存：debug 包名加 .debug 后缀，与正式版同机共存；启动器标签一并区分
         manifestPlaceholders["appLabel"] = "Arco"
-
-        // 云密码派生盐（规格 §4.2）：只从环境变量读，**缺省空串** ⇒ SaltProvider.available()=false
-        // ⇒ 云封装层整体走 disabled 分支（不崩、不请求）。盐值不进任何入库文件、不进日志（§12.8）。
-        // 未配置时构建照常通过——这是 M5 代码先行、现场验证等 SALT 的既定安排。
-        val arcoCloudSalt = (System.getenv("ARCO_CLOUD_SALT") ?: "")
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-        buildConfigField("String", "ARCO_CLOUD_SALT", "\"$arcoCloudSalt\"")
     }
 
     signingConfigs {
@@ -75,7 +67,7 @@ android {
         release {
             // 2026-10-11 起开启 R8 混淆 + 资源裁剪（用户裁决：小圈子 200-300 人 + 云端隐私数据，须提高逆向门槛）。
             // 🔴 配套 keep 规则见 app/proguard-rules.pro；每次发版必须归档 mapping.txt 并做 release 真机冒烟。
-            // ⚠️ R8 不改字符串常量：BuildConfig.ARCO_CLOUD_SALT 仍是明文，混淆 ≠「盐不可提取」（见规格 §3.1/§4.2）。
+            // ⚠️ R8 不改字符串常量：Supabase 端点与 publishable key 仍是明文（公开键，本就允许前端持有）。
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

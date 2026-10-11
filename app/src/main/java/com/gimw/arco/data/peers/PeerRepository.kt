@@ -1,11 +1,10 @@
 package com.gimw.arco.data.peers
 
 import android.content.Context
-import com.gimw.arco.data.cloud.BuildConfigSaltProvider
+import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudGateway
-import com.gimw.arco.data.cloud.NoopCloudGateway
 import com.gimw.arco.data.cloud.PublicGameRow
 import com.gimw.arco.data.local.ArcoDatabase
 import com.gimw.arco.data.local.entity.MatchEntity
@@ -29,11 +28,11 @@ interface PeerStore {
 class PeerRepository(
     private val gateway: CloudGateway,
     private val store: PeerStore,
-    private val cloudEnabled: suspend () -> Boolean = { true },
+    private val cloudEnabled: suspend (selfGameUid: String) -> Boolean = { true },
 ) {
     suspend fun fetchAndStore(selfGameUid: String, fromSec: Long, toSec: Long) {
         // 「永不」= 彻底禁用云端（用户裁决）：同玩公开对局也是云端请求，必须一起被闸掉。
-        if (!cloudEnabled()) return
+        if (!cloudEnabled(selfGameUid)) return
         val result = gateway.fetchPublicGames(selfGameUid, fromSec, toSec)
         if (!result.ok) return
         val peers = result.rows.filter { it.gameUid != selfGameUid }
@@ -91,15 +90,16 @@ private class RoomPeerStore(context: Context) : PeerStore {
 
 fun createPeerRepository(context: Context): PeerRepository {
     val app = context.applicationContext
-    val salt = BuildConfigSaltProvider()
     val settings = SettingsPreferences(app)
-    val gateway: CloudGateway =
-        if (salt.available()) CloudBaseGateway(CloudBaseHttpImpl(), salt) else NoopCloudGateway()
+    val gateway: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl())
     return PeerRepository(
         gateway,
         RoomPeerStore(app),
-        cloudEnabled = {
-            CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) && salt.available()
+        // 判据 = 用户档位放行 ∧ 云通道可用（Edge Function 可达 ∧ 拿到 JWT）。
+        // 🔴 [CloudAccess.probe] 自带缓存（正例到票面到期、负例 60s 冷却）⇒ 拉数据不会因为开关本身反复探测。
+        cloudEnabled = { selfGameUid ->
+            CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) &&
+                CloudAccess.Shared.probe(selfGameUid)
         },
     )
 }

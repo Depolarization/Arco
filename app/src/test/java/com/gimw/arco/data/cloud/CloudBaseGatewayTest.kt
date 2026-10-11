@@ -16,16 +16,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * 网关 = 「JWT + PostgREST」薄封装。全 fake 票源、全 fake HTTP：不碰外网、不碰 Room。
+ *
+ * T17 阶段 3 换库：原「派生云口令 + signin」相关用例随那条链路一起作废，
+ * 由「Disabled 一票不发」「401 只重取一张票」两类用例替代。
+ */
 class CloudBaseGatewayTest {
 
-    private class FakeHttp(
-        var session: SigninSession? = SigninSession(accessToken = "tok-1", uid = "cloud-uid-9"),
-    ) : CloudBaseHttp {
-        var signinCalls = 0
-        var lastSigninUsername: String? = null
-        var lastSigninPassword: String? = null
+    private class FakeHttp : CloudBaseHttp {
+        var unauthorizedTimes = 0
+        var selectFailsWith: CloudException? = null
 
-        data class InsertCall(val table: String, val rows: List<JsonObject>)
+        data class InsertCall(val jwt: String, val table: String, val rows: List<JsonObject>)
         val inserts = ArrayList<InsertCall>()
 
         private val selectResponses = LinkedHashMap<String, List<JsonObject>>()
@@ -35,31 +38,45 @@ class CloudBaseGatewayTest {
             selectResponses[table] = rows
         }
 
-        override suspend fun signin(username: String, password: String): SigninSession {
-            signinCalls++
-            lastSigninUsername = username
-            lastSigninPassword = password
-            return session ?: throw CloudException.InvalidCredentials(4043)
+        private fun rejectUnauthorized(): Boolean {
+            if (unauthorizedTimes <= 0) return false
+            unauthorizedTimes--
+            return true
         }
 
-        override suspend fun pgInsert(accessToken: String, table: String, rows: List<JsonObject>): Int {
-            inserts.add(InsertCall(table, rows))
+        override suspend fun pgInsert(jwt: String, table: String, rows: List<JsonObject>): Int {
+            if (rejectUnauthorized()) throw CloudException.Unauthorized
+            inserts.add(InsertCall(jwt, table, rows))
             return rows.size
         }
 
-        override suspend fun pgSelect(accessToken: String, table: String, encodedQuery: String): List<JsonObject> {
+        override suspend fun pgSelect(jwt: String, table: String, encodedQuery: String): List<JsonObject> {
+            if (rejectUnauthorized()) throw CloudException.Unauthorized
+            selectFailsWith?.let { throw it }
             selectQueries.add("$table?$encodedQuery")
             val allRows = selectResponses[table] ?: return emptyList()
-            val offsetMatch = Regex("offset=(\\d+)").find(encodedQuery)
-            val offset = offsetMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val limitMatch = Regex("limit=(\\d+)").find(encodedQuery)
-            val limit = limitMatch?.groupValues?.get(1)?.toIntOrNull() ?: allRows.size
+            val offset = Regex("offset=(\\d+)").find(encodedQuery)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val limit = Regex("limit=(\\d+)").find(encodedQuery)?.groupValues?.get(1)?.toIntOrNull()
+                ?: allRows.size
             return allRows.drop(offset).take(limit)
         }
     }
 
-    private class FixedSalt(private val value: String) : SaltProvider {
-        override fun salt(): String = value
+    /** 假票源：真缓存策略由 CloudAccessTest 覆盖，这里只管「给不给票」。 */
+    private class FakeTokens(
+        var token: CloudToken? = CloudToken("jwt-1", cloudUsername(GAME_UID), Long.MAX_VALUE / 4),
+    ) : CloudTokens {
+        var calls = 0
+        var invalidations = 0
+
+        override suspend fun token(gameUid: String): CloudToken {
+            calls++
+            return token ?: throw CloudException.Disabled
+        }
+
+        override fun invalidate(gameUid: String) {
+            invalidations++
+        }
     }
 
     private fun match(playAt: Long = 1_730_000_000L) = MatchEntity(
@@ -96,34 +113,59 @@ class CloudBaseGatewayTest {
         fetchedAt = 1_730_000_700L,
     )
 
-    // ------------------------------------------------------------------ disabled
+    // ------------------------------------------------------------------ 一票不发（拿不到 JWT）
 
     @Test
-    fun emptySalt_uploadIsDisabled_andNoRequestAtAll() = runTest {
+    fun noJwt_uploadIsDisabled_andNoRequestAtAll() = runTest {
         val fake = FakeHttp()
-        val result = CloudBaseGateway(fake, FixedSalt("")).uploadNew(listOf(match()), levelStat, profile)
+        val tokens = FakeTokens(token = null)
+        val result = CloudBaseGateway(fake, tokens).uploadNew(listOf(match()), levelStat, profile)
         assertFalse(result.ok)
         assertEquals(CloudBaseGateway.MESSAGE_DISABLED, result.message)
-        assertEquals(0, fake.signinCalls)
+        assertEquals(1, tokens.calls)
         assertTrue(fake.inserts.isEmpty())
     }
 
     @Test
-    fun emptySalt_downloadIsDisabled_andNoRequestAtAll() = runTest {
+    fun noJwt_downloadIsDisabled_andNoRequestAtAll() = runTest {
         val fake = FakeHttp()
-        val snapshot = CloudBaseGateway(fake, FixedSalt("")).downloadCloudData(GAME_UID)
+        val snapshot = CloudBaseGateway(fake, FakeTokens(token = null)).downloadCloudData(GAME_UID)
         assertFalse(snapshot.ok)
         assertEquals(CloudBaseGateway.MESSAGE_DISABLED, snapshot.message)
-        assertEquals(0, fake.signinCalls)
+        assertTrue(fake.selectQueries.isEmpty())
+    }
+
+    @Test
+    fun noJwt_publicGamesAreDisabled_andNoRequestAtAll() = runTest {
+        val fake = FakeHttp()
+        val result = CloudBaseGateway(fake, FakeTokens(token = null)).fetchPublicGames(GAME_UID, 0L, 10L)
+        assertFalse(result.ok)
+        assertEquals(PublicGamesResult.DISABLED, result)
+        assertTrue(fake.selectQueries.isEmpty())
+    }
+
+    @Test
+    fun authFailure_uploadReportsFailure_notDisabled() = runTest {
+        val fake = FakeHttp()
+        val thrown = CloudException.InvalidCredentials(401)
+        // Edge Function 明确拒了扫码凭据 ⇒ 必须按失败上报（UI 显云失败），不能当「未启用」静默
+        val failing = object : CloudTokens {
+            override suspend fun token(gameUid: String): CloudToken = throw thrown
+            override fun invalidate(gameUid: String) = Unit
+        }
+        val result = CloudBaseGateway(fake, failing).uploadNew(listOf(match()), null, null)
+        assertFalse(result.ok)
+        assertEquals(thrown.message, result.message)
         assertTrue(fake.inserts.isEmpty())
     }
 
-    // ------------------------------------------------------------------ upload
+    // ------------------------------------------------------------------ 上行
 
     @Test
-    fun upload_signsInDerivedAccount_andInjectsCloudUidIntoEveryRow() = runTest {
+    fun upload_injectsJwtSubjectAsCloudUidIntoEveryRow() = runTest {
         val fake = FakeHttp()
-        val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(
+        val tokens = FakeTokens()
+        val result = CloudBaseGateway(fake, tokens).uploadNew(
             matches = listOf(match(1_730_000_001L), match(1_730_000_002L)),
             levelStat = levelStat,
             profile = profile,
@@ -131,14 +173,11 @@ class CloudBaseGatewayTest {
         assertTrue(result.message.orEmpty(), result.ok)
         assertEquals(2, result.uploadedMatches)
 
-        assertEquals(1, fake.signinCalls)
-        assertEquals(cloudUsername(GAME_UID), fake.lastSigninUsername)
-        assertEquals(cloudPassword(SALT, GAME_UID), fake.lastSigninPassword)
-
         assertEquals(3, fake.inserts.size)
         fake.inserts.forEach { call ->
+            assertEquals("jwt-1", call.jwt)
             call.rows.forEach { row ->
-                assertEquals("cloud-uid-9", row["cloud_uid"]?.jsonPrimitive?.content)
+                assertEquals("sub 即 cloud_uid", "u$GAME_UID", row["cloud_uid"]?.jsonPrimitive?.content)
             }
         }
         val matchRow = fake.inserts[0].rows[0]
@@ -151,51 +190,70 @@ class CloudBaseGatewayTest {
     fun upload_batchesAtMost200PerInsert() = runTest {
         val fake = FakeHttp()
         val many = (0 until 250).map { match(1_730_000_000L + it) }
-        val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(many, null, null)
+        val result = CloudBaseGateway(fake, FakeTokens()).uploadNew(many, null, null)
         assertTrue(result.message.orEmpty(), result.ok)
         assertEquals(250, result.uploadedMatches)
         assertEquals(listOf(200, 50), fake.inserts.map { it.rows.size })
     }
 
     @Test
-    fun upload_secondCall_reusesCachedSession() = runTest {
+    fun upload_emptyInput_neverTouchesTokenSource() = runTest {
         val fake = FakeHttp()
-        val gateway = CloudBaseGateway(fake, FixedSalt(SALT))
-        gateway.uploadNew(listOf(match()), null, null)
-        gateway.uploadNew(listOf(match(1_730_000_009L)), null, null)
-        assertEquals(1, fake.signinCalls)
+        val tokens = FakeTokens()
+        val result = CloudBaseGateway(fake, tokens).uploadNew(emptyList(), null, null)
+        assertTrue(result.ok)
+        assertEquals(CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD, result.message)
+        assertEquals("没数据就不该去换票", 0, tokens.calls)
+    }
+
+    // ------------------------------------------------------------------ 401 只重取一次
+
+    @Test
+    fun upload_401_refetchesOneTicket_andReplaysOnce() = runTest {
+        val fake = FakeHttp().apply { unauthorizedTimes = 1 }
+        val tokens = FakeTokens()
+        val result = CloudBaseGateway(fake, tokens).uploadNew(listOf(match()), null, null)
+        assertTrue(result.message.orEmpty(), result.ok)
+        assertEquals("首张 + 重取一张", 2, tokens.calls)
+        assertEquals(1, tokens.invalidations)
+        assertEquals(1, fake.inserts.size)
     }
 
     @Test
-    fun upload_signinFails_returnsNotOk_andNeverWrites() = runTest {
-        val fake = FakeHttp(session = null)
-        val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(listOf(match()), null, null)
+    fun upload_still401AfterRefetch_failsAndStopsRetrying() = runTest {
+        val fake = FakeHttp().apply { unauthorizedTimes = Int.MAX_VALUE }
+        val tokens = FakeTokens()
+        val result = CloudBaseGateway(fake, tokens).uploadNew(listOf(match()), null, null)
         assertFalse(result.ok)
+        assertEquals("绝不重试风暴：两次封顶", 2, tokens.calls)
+        assertEquals(1, tokens.invalidations)
         assertTrue(fake.inserts.isEmpty())
     }
 
     @Test
-    fun upload_withoutCloudUid_refusesToWrite() = runTest {
-        val fake = FakeHttp(session = SigninSession(accessToken = "tok", uid = null))
-        val result = CloudBaseGateway(fake, FixedSalt(SALT)).uploadNew(listOf(match()), levelStat, profile)
-        assertFalse(result.ok)
-        assertEquals(CloudBaseGateway.MESSAGE_NO_CLOUD_UID, result.message)
-        assertTrue(fake.inserts.isEmpty())
+    fun download_401_refetchesOneTicket_andSucceeds() = runTest {
+        val fake = FakeHttp().apply { unauthorizedTimes = 1 }
+        fake.enqueueSelect(CloudBaseGateway.TABLE_MATCHES, listOf(pgMatchRow(1_730_000_000L)))
+        val tokens = FakeTokens()
+        val snapshot = CloudBaseGateway(fake, tokens).downloadCloudData(GAME_UID)
+        assertTrue(snapshot.message.orEmpty(), snapshot.ok)
+        assertEquals(1, snapshot.matches.size)
+        assertEquals(2, tokens.calls)
     }
 
-    // ------------------------------------------------------------------ whitelist
+    // ------------------------------------------------------------------ 白名单
 
     @Test
     fun writeGate_forbiddenRow_throwsAndSendsNothing() = runTest {
         val fake = FakeHttp()
-        val gateway = CloudBaseGateway(fake, FixedSalt(SALT))
+        val gateway = CloudBaseGateway(fake, FakeTokens())
         val bad = buildJsonObject {
-            put("cloud_uid", "cloud-uid-9")
+            put("cloud_uid", "u$GAME_UID")
             put("game_uid", GAME_UID)
             put("password", "leak-me-not")
         }
         val thrown: Throwable? = try {
-            gateway.insertRows("tok-1", CloudBaseGateway.TABLE_MATCHES, listOf(bad))
+            gateway.insertRows("jwt-1", CloudBaseGateway.TABLE_MATCHES, listOf(bad))
             null
         } catch (t: Throwable) {
             t
@@ -204,7 +262,7 @@ class CloudBaseGatewayTest {
         assertTrue(fake.inserts.isEmpty())
     }
 
-    // ------------------------------------------------------------------ download
+    // ------------------------------------------------------------------ 下行
 
     @Test
     fun download_pagesMatches_andFetchesLevelStatsAndSeasons() = runTest {
@@ -215,7 +273,7 @@ class CloudBaseGatewayTest {
         fake.enqueueSelect(CloudBaseGateway.TABLE_LEVEL_STATS, listOf(pgLevelStatRow()))
         fake.enqueueSelect(CloudBaseGateway.TABLE_SEASONS, listOf(pgSeasonRow()))
 
-        val snapshot = CloudBaseGateway(fake, FixedSalt(SALT)).downloadCloudData(GAME_UID)
+        val snapshot = CloudBaseGateway(fake, FakeTokens()).downloadCloudData(GAME_UID)
 
         assertTrue(snapshot.message.orEmpty(), snapshot.ok)
         assertEquals(201, snapshot.matches.size)
@@ -223,47 +281,51 @@ class CloudBaseGatewayTest {
         assertEquals(1, snapshot.seasons.size)
 
         val matchQuery = fake.selectQueries.first { it.startsWith("arco_matches?") }
-        assertTrue(matchQuery.contains("cloud_uid=eq.cloud-uid-9"))
-        assertTrue(matchQuery.contains("game_uid=eq.$GAME_UID"))
-        assertTrue(matchQuery.contains("order=play_at.asc"))
-        assertTrue(matchQuery.contains("limit=200"))
+        assertTrue(matchQuery, matchQuery.contains("cloud_uid=eq.u$GAME_UID"))
+        assertTrue(matchQuery, matchQuery.contains("game_uid=eq.$GAME_UID"))
+        assertTrue(matchQuery, matchQuery.contains("order=play_at.asc"))
+        assertTrue(matchQuery, matchQuery.contains("limit=200"))
 
         val lsQuery = fake.selectQueries.first { it.startsWith("arco_level_stats?") }
-        assertTrue(lsQuery.contains("order=captured_at.desc"))
-        assertTrue(lsQuery.contains("limit=180"))
+        assertTrue(lsQuery, lsQuery.contains("order=captured_at.desc"))
+        assertTrue(lsQuery, lsQuery.contains("limit=180"))
 
         val seasonQuery = fake.selectQueries.first { it.startsWith("arco_seasons?") }
         assertFalse("seasons 查询不含 cloud_uid", seasonQuery.contains("cloud_uid"))
-        assertTrue(seasonQuery.contains("order=season_key.asc"))
+        assertTrue(seasonQuery, seasonQuery.contains("order=season_key.asc"))
     }
 
     @Test
     fun download_emptyResponse_yieldsEmptySnapshot() = runTest {
-        val fake = FakeHttp()
-        val snapshot = CloudBaseGateway(fake, FixedSalt(SALT)).downloadCloudData(GAME_UID)
+        val snapshot = CloudBaseGateway(FakeHttp(), FakeTokens()).downloadCloudData(GAME_UID)
         assertTrue(snapshot.ok)
         assertTrue(snapshot.matches.isEmpty())
     }
 
     @Test
     fun download_pgSelectFails_doesNotThrow() = runTest {
-        val fake = object : CloudBaseHttp {
-            override suspend fun signin(username: String, password: String) = SigninSession("tok", "uid-1")
-            override suspend fun pgInsert(accessToken: String, table: String, rows: List<JsonObject>): Int = 0
-            override suspend fun pgSelect(accessToken: String, table: String, encodedQuery: String): List<JsonObject> =
-                throw CloudException.Transport(500)
-        }
-        val snapshot = CloudBaseGateway(fake, FixedSalt(SALT)).downloadCloudData(GAME_UID)
+        val fake = FakeHttp().apply { selectFailsWith = CloudException.Transport(500) }
+        val snapshot = CloudBaseGateway(fake, FakeTokens()).downloadCloudData(GAME_UID)
         assertFalse(snapshot.ok)
     }
 
-    // ------------------------------------------------------------------ public games
+    @Test
+    fun download_tokenSourceFailure_reportsFailureNotThrow() = runTest {
+        val failing = object : CloudTokens {
+            override suspend fun token(gameUid: String): CloudToken = throw CloudException.Transport(null)
+            override fun invalidate(gameUid: String) = Unit
+        }
+        val snapshot = CloudBaseGateway(FakeHttp(), failing).downloadCloudData(GAME_UID)
+        assertFalse(snapshot.ok)
+    }
+
+    // ------------------------------------------------------------------ 公开对局
 
     @Test
     fun publicGames_queryIsPlayAtRangeAscendingWithPageSize() = runTest {
         val fake = FakeHttp()
         fake.enqueueSelect(CloudBaseGateway.TABLE_PUBLIC_GAMES, listOf(pgPublicRow(1_730_000_000L, "888")))
-        val result = CloudBaseGateway(fake, FixedSalt(SALT))
+        val result = CloudBaseGateway(fake, FakeTokens())
             .fetchPublicGames(GAME_UID, 1_730_000_000L, 1_730_086_399L)
 
         assertTrue(result.message.orEmpty(), result.ok)
@@ -280,7 +342,7 @@ class CloudBaseGatewayTest {
         val rows = (0 until 201).map { pgPublicRow(1_730_000_000L + it, "888") }
         fake.enqueueSelect(CloudBaseGateway.TABLE_PUBLIC_GAMES, rows)
 
-        val result = CloudBaseGateway(fake, FixedSalt(SALT))
+        val result = CloudBaseGateway(fake, FakeTokens())
             .fetchPublicGames(GAME_UID, 1_730_000_000L, 1_730_999_999L)
 
         assertTrue(result.message.orEmpty(), result.ok)
@@ -291,33 +353,9 @@ class CloudBaseGatewayTest {
     }
 
     @Test
-    fun emptySalt_publicGamesAreDisabled_andNoRequestAtAll() = runTest {
-        val fake = FakeHttp()
-        val result = CloudBaseGateway(fake, FixedSalt("")).fetchPublicGames(GAME_UID, 0L, 10L)
-        assertFalse(result.ok)
-        assertEquals(PublicGamesResult.DISABLED, result)
-        assertEquals(0, fake.signinCalls)
-        assertTrue(fake.selectQueries.isEmpty())
-    }
-
-    @Test
-    fun publicGames_signinFails_returnsNotOk_andNoSelect() = runTest {
-        val fake = FakeHttp(session = null)
-        val result = CloudBaseGateway(fake, FixedSalt(SALT)).fetchPublicGames(GAME_UID, 0L, 10L)
-        assertFalse(result.ok)
-        assertTrue(result.rows.isEmpty())
-        assertTrue(fake.selectQueries.isEmpty())
-    }
-
-    @Test
     fun publicGames_pgSelectFails_doesNotThrow() = runTest {
-        val fake = object : CloudBaseHttp {
-            override suspend fun signin(username: String, password: String) = SigninSession("tok", "uid-1")
-            override suspend fun pgInsert(accessToken: String, table: String, rows: List<JsonObject>): Int = 0
-            override suspend fun pgSelect(accessToken: String, table: String, encodedQuery: String): List<JsonObject> =
-                throw CloudException.Transport(500)
-        }
-        val result = CloudBaseGateway(fake, FixedSalt(SALT)).fetchPublicGames(GAME_UID, 0L, 10L)
+        val fake = FakeHttp().apply { selectFailsWith = CloudException.Transport(500) }
+        val result = CloudBaseGateway(fake, FakeTokens()).fetchPublicGames(GAME_UID, 0L, 10L)
         assertFalse(result.ok)
         assertEquals("云请求失败（HTTP 500）", result.message)
     }
@@ -423,6 +461,5 @@ class CloudBaseGatewayTest {
 
     private companion object {
         const val GAME_UID = "261958214"
-        const val SALT = "unit-test-salt-not-a-real-credential"
     }
 }

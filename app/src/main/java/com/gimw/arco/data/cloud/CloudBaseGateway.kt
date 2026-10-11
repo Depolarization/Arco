@@ -11,20 +11,23 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * CloudBase 网关（规格 §4.2 / §4.2.1 / §5.6 / §12.5）——`CloudGateway` 的真实现。
+ * Supabase PostgREST 网关（规格 §4.2 / §4.2.1 / §5.6 / §12.5）——`CloudGateway` 的真实现。
  *
- * **规格偏离（用户裁决）**：底层由文档数据库命令改为 PostgreSQL / PostgREST。
- * 表名不变（arco_matches / arco_level_stats / arco_accounts / arco_seasons），
- * 列名一律蛇形（cloud_uid / game_uid / …），bigint 直接发 JSON 数字（不再用 $numberLong EJSON）。
+ * T17 阶段 3 换库：底层由 CloudBase 网关换成 Supabase（PostgREST + Edge Function 签票），
+ * 表名不变（arco_matches / arco_level_stats / arco_accounts / arco_seasons / arco_public_games），
+ * 列名一律蛇形，bigint 直接发 JSON 数字。
  *
  * 三条硬约束不变：
- * 1. 没配盐 ⇒ 一个请求都不发（[CloudException.Disabled] 是正常状态）。
+ * 1. 拿不到 JWT（未登录 / 凭据不可得 / Edge Function 不通）⇒ 一个 REST 请求都不发
+ *    （[CloudException.Disabled] 是正常状态，不是错误）。
  * 2. 写库前唯一出口过白名单（§4.2.1）。
- * 3. 每条行注入 `cloud_uid`：RLS `cloud_uid = jwt.sub` 的判据。
+ * 3. 每条行注入 `cloud_uid` = JWT `sub`：RLS `cloud_uid = jwt->>'sub'` 的判据。
+ *
+ * 🔴 401 只重取一张票、只重放一次（[call]），绝不循环；仍失败就按 CloudResultStore 的失败语义上报。
  */
 class CloudBaseGateway(
     private val http: CloudBaseHttp,
-    private val salt: SaltProvider = BuildConfigSaltProvider(),
+    private val tokens: CloudTokens = CloudAccess.Shared,
 ) : CloudGateway {
 
     companion object {
@@ -35,7 +38,6 @@ class CloudBaseGateway(
         const val TABLE_PUBLIC_GAMES = "arco_public_games"
 
         const val MESSAGE_DISABLED = "cloud_disabled"
-        const val MESSAGE_NO_CLOUD_UID = "cloud_uid_unresolved"
         const val MESSAGE_NOTHING_TO_UPLOAD = "nothing_to_upload"
 
         /** 上行分批 & 下行页大小。 */
@@ -48,14 +50,20 @@ class CloudBaseGateway(
         const val MAX_PAGES = 1_000
     }
 
-    private var cached: Pair<String, SigninSession>? = null
-
-    private suspend fun ensureSession(gameUid: String): SigninSession {
-        cached?.takeIf { it.first == gameUid }?.let { return it.second }
-        if (!salt.available()) throw CloudException.Disabled
-        val fresh = http.signin(cloudUsername(gameUid), cloudPassword(salt.salt(), gameUid))
-        cached = gameUid to fresh
-        return fresh
+    /**
+     * 带票执行 [op]；票被网关拒（[CloudException.Unauthorized]）就作废重取一张、**只重放一次**。
+     *
+     * 重放的是整个 [op]，因此 op 必须幂等：写侧靠 `Prefer: resolution=ignore-duplicates`
+     * （同一批行重复提交只会全落空），读侧本就无副作用。
+     */
+    private suspend fun <T> call(gameUid: String, op: suspend (CloudToken) -> T): T {
+        val first = tokens.token(gameUid)
+        return try {
+            op(first)
+        } catch (e: CloudException.Unauthorized) {
+            tokens.invalidate(gameUid)
+            op(tokens.token(gameUid))
+        }
     }
 
     override suspend fun uploadNew(
@@ -67,28 +75,22 @@ class CloudBaseGateway(
         val gameUid = matches.firstOrNull()?.gameUid ?: profile?.gameUid ?: levelStat?.gameUid
             ?: return CloudUploadResult(ok = true, uploadedMatches = 0, message = MESSAGE_NOTHING_TO_UPLOAD)
 
-        val session = try {
-            ensureSession(gameUid)
-        } catch (e: CloudException.Disabled) {
-            return CloudUploadResult(ok = false, message = MESSAGE_DISABLED)
-        } catch (e: CloudException) {
-            return CloudUploadResult(ok = false, message = e.message)
-        }
-        val uid = session.uid
-            ?: return CloudUploadResult(ok = false, message = MESSAGE_NO_CLOUD_UID)
-
         return try {
-            var uploaded = 0
-            matches.map { matchRow(it, uid) }.chunked(PAGE_SIZE).forEach { batch ->
-                uploaded += insertRows(session.accessToken, TABLE_MATCHES, batch)
+            call(gameUid) { session ->
+                var uploaded = 0
+                matches.map { matchRow(it, session.uid) }.chunked(PAGE_SIZE).forEach { batch ->
+                    uploaded += insertRows(session.jwt, TABLE_MATCHES, batch)
+                }
+                levelStat?.let { insertRows(session.jwt, TABLE_LEVEL_STATS, listOf(levelStatRow(it, session.uid))) }
+                profile?.let { insertRows(session.jwt, TABLE_ACCOUNTS, listOf(accountRow(it, session.uid))) }
+                val eligibleSeasons = seasons.filter { it.annId != null && it.parsedBy >= 1 }
+                if (eligibleSeasons.isNotEmpty()) {
+                    insertRows(session.jwt, TABLE_SEASONS, eligibleSeasons.map { seasonRow(it) })
+                }
+                CloudUploadResult(ok = true, uploadedMatches = uploaded)
             }
-            levelStat?.let { insertRows(session.accessToken, TABLE_LEVEL_STATS, listOf(levelStatRow(it, uid))) }
-            profile?.let { insertRows(session.accessToken, TABLE_ACCOUNTS, listOf(accountRow(it, uid))) }
-            val eligibleSeasons = seasons.filter { it.annId != null && it.parsedBy >= 1 }
-            if (eligibleSeasons.isNotEmpty()) {
-                insertRows(session.accessToken, TABLE_SEASONS, eligibleSeasons.map { seasonRow(it) })
-            }
-            CloudUploadResult(ok = true, uploadedMatches = uploaded)
+        } catch (e: CloudException.Disabled) {
+            CloudUploadResult(ok = false, message = MESSAGE_DISABLED)
         } catch (e: IllegalStateException) {
             CloudUploadResult(ok = false, message = e.message)
         } catch (e: CloudException) {
@@ -97,47 +99,40 @@ class CloudBaseGateway(
     }
 
     override suspend fun downloadCloudData(gameUid: String): CloudSnapshot {
-        val session = try {
-            ensureSession(gameUid)
-        } catch (e: CloudException.Disabled) {
-            return CloudSnapshot.DISABLED
-        } catch (e: CloudException) {
-            return CloudSnapshot(ok = false, message = e.message)
-        }
-        val uid = session.uid
-            ?: return CloudSnapshot(ok = false, message = MESSAGE_NO_CLOUD_UID)
-
         return try {
-            val matches = pagedSelect(session.accessToken, TABLE_MATCHES) { offset ->
-                "cloud_uid=eq.${enc(uid)}&game_uid=eq.${enc(gameUid)}&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset"
+            call(gameUid) { session ->
+                val matches = pagedSelect(session.jwt, TABLE_MATCHES) { offset ->
+                    "cloud_uid=eq.${enc(session.uid)}&game_uid=eq.${enc(gameUid)}" +
+                        "&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset"
+                }
+                val levelStats = http.pgSelect(
+                    session.jwt, TABLE_LEVEL_STATS,
+                    "cloud_uid=eq.${enc(session.uid)}&game_uid=eq.${enc(gameUid)}" +
+                        "&order=captured_at.desc&limit=$LEVEL_STATS_KEEP",
+                ).map { pgRowToMap(it) }
+                val seasons = pagedSelect(session.jwt, TABLE_SEASONS) { offset ->
+                    "order=season_key.asc&limit=$PAGE_SIZE&offset=$offset"
+                }
+                CloudSnapshot(ok = true, matches = matches, levelStats = levelStats, seasons = seasons)
             }
-            val levelStats = http.pgSelect(
-                session.accessToken, TABLE_LEVEL_STATS,
-                "cloud_uid=eq.${enc(uid)}&game_uid=eq.${enc(gameUid)}&order=captured_at.desc&limit=$LEVEL_STATS_KEEP",
-            ).map { pgRowToMap(it) }
-            val seasons = pagedSelect(session.accessToken, TABLE_SEASONS) { offset ->
-                "order=season_key.asc&limit=$PAGE_SIZE&offset=$offset"
-            }
-            CloudSnapshot(ok = true, matches = matches, levelStats = levelStats, seasons = seasons)
+        } catch (e: CloudException.Disabled) {
+            CloudSnapshot.DISABLED
         } catch (e: CloudException) {
             CloudSnapshot(ok = false, message = e.message)
         }
     }
 
     override suspend fun fetchPublicGames(gameUid: String, fromSec: Long, toSec: Long): PublicGamesResult {
-        val session = try {
-            ensureSession(gameUid)
-        } catch (e: CloudException.Disabled) {
-            return PublicGamesResult.DISABLED
-        } catch (e: CloudException) {
-            return PublicGamesResult(ok = false, message = e.message)
-        }
         return try {
-            val rows = pagedSelect(session.accessToken, TABLE_PUBLIC_GAMES) { offset ->
-                "play_at=gte.${enc(fromSec.toString())}&play_at=lte.${enc(toSec.toString())}" +
-                    "&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset"
+            call(gameUid) { session ->
+                val rows = pagedSelect(session.jwt, TABLE_PUBLIC_GAMES) { offset ->
+                    "play_at=gte.${enc(fromSec.toString())}&play_at=lte.${enc(toSec.toString())}" +
+                        "&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset"
+                }
+                PublicGamesResult(ok = true, rows = rows.mapNotNull(::mapPublicGameRow))
             }
-            PublicGamesResult(ok = true, rows = rows.mapNotNull(::mapPublicGameRow))
+        } catch (e: CloudException.Disabled) {
+            PublicGamesResult.DISABLED
         } catch (e: CloudException) {
             PublicGamesResult(ok = false, message = e.message)
         }

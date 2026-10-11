@@ -27,7 +27,7 @@ import com.gimw.arco.data.keepalive.KeepAliveSchedule
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
-import com.gimw.arco.data.cloud.BuildConfigSaltProvider
+import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.sync.CloudRestoreOutcome
 import com.gimw.arco.data.sync.SyncOrchestrator
@@ -100,6 +100,12 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
 
+    /**
+     * 云通道判据（换库后的运行期判据，取代原先的编译期常量）：Edge Function 可达 ∧ JWT 获取成功。
+     * 判定缓存住在 [CloudAccess]（进程内共享），本 VM 只在登录态变化时触发探测。
+     */
+    val cloudReady: StateFlow<Boolean> = CloudAccess.Shared.availability
+
     private var reactivateUid: String? = null
 
     init {
@@ -109,6 +115,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
                 _gateState.value = GateState.Main(false)
                 KeepAliveSchedule.schedule(getApplication())
                 reloadSyncIdle()
+                probeCloudChannel()
             } else {
                 _gateState.value = GateState.Login
             }
@@ -157,6 +164,8 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             if (credKey != null) {
                 authManager.switchAccount(credKey)
                 refreshAccounts()
+                // 「通道可用」判定是全局的，切号后必须按新账号重算（票面缓存按 gameUid 独立，不冲突）。
+                probeCloudChannel()
                 // 方案 B（数据文档 §10.5.1）：切号即触发新账号自己的两段式同步。
                 // 活跃账户已切换，探测缓存按 gameUid 独立，必跑该账号的探测；不做 token 预热。
                 launchSync(force = false, forceCloud = false)
@@ -182,6 +191,8 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             if (credKey != null) {
                 authManager.logout(credKey)
             }
+            // 缓存的 JWT 与「通道可用」判定都属被登出的那个账号 ⇒ 一起作废，否则 UI 会留着一条死通道。
+            CloudAccess.Shared.invalidate(gameUid)
             refreshAccounts()
             if (authManager.activeAccountKey() == null) {
                 KeepAliveSchedule.cancel(getApplication())
@@ -203,7 +214,16 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             refreshAccounts()
             _gateState.value = GateState.Main(false)
             KeepAliveSchedule.schedule(getApplication())
+            probeCloudChannel()
         }
+    }
+
+    /**
+     * 触发一次云通道探测（结果写进 [cloudReady]，判据本身缓存在 [CloudAccess]）。
+     * 命中缓存时**一个请求都不发**；未登录时凭据取不到 ⇒ Disabled，同样不发请求。
+     */
+    private fun probeCloudChannel() {
+        viewModelScope.launch { orchestrator.cloudChannelAvailable() }
     }
 
     private suspend fun reloadSyncIdle() {
@@ -340,13 +360,13 @@ fun AppGate() {
     val app = vm.getApplication<Application>()
 
     // 云是否启用 = **运行期**用户选择（>0 天）∧ 云端通道可用。
-    // 第二个操作数在 P1 换库后会由「盐是否配了」改为「能否拿到 JWT」；
-    // 第一个操作数是本次新增的根本判据：选「永不」⇒ 云端入口整体消失（用户裁决：等同解绑）。
+    // 第二个操作数 = 换库后的判据「Edge Function 可达 ∧ JWT 获取成功」，读 [CloudAccess] 的缓存判定
+    // （探测在 VM 触发，这里不发请求）。第一个操作数是根本判据：选「永不」⇒ 云端入口整体消失（用户裁决：等同解绑）。
     val settings = remember(app) { SettingsPreferences(app) }
     val cloudIntervalDays by settings.cloudSyncIntervalDays
         .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
-    val cloudEnabled = CloudSyncInterval.isEnabled(cloudIntervalDays) &&
-        BuildConfigSaltProvider().available()
+    val cloudChannelReady by vm.cloudReady.collectAsStateWithLifecycle()
+    val cloudEnabled = CloudSyncInterval.isEnabled(cloudIntervalDays) && cloudChannelReady
     val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
     val cloudResultStore = remember { CloudResultStore(app) }
     val lastUpload = currentUid?.let { uid ->
