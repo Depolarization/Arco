@@ -1,0 +1,24 @@
+# 施工单 D：逐局记录页卡片三态重设计（用户已裁决版式）
+
+工程：D:\AndroidStudioProjects\Arco
+
+## 目标（用户裁决，勿改方向）
+
+逐局记录页（`ui/screens/records/RecordsScreen.kt`）的当天对局卡片改为 **Material 3 三态背景色**设计：
+
+1. **胜负/完成状态用卡片背景色表达，三态**：
+   - 胜（result=WIN）
+   - 负（result=LOSE）
+   - （未）完成（FINISHED / UNFINISHED / null 统一为一态）
+2. 卡片内容只保留：**本局时间（formatClock）+ KDA 行**；现有的 `ResultTagForResult` 徽章从**卡片**上移除（弹窗里保留）。
+3. **同玩人数不上卡片**（此前草稿的 👥 预览项被用户否决）；同玩只在详情对话框展示。
+4. 🔴 Material 3 规范：背景色用**容器色角色**映射三态（建议：胜=tertiaryContainer、负=errorContainer/secondaryContainer 按语义、完成=surfaceContainerHigh/surfaceVariant——你按语义最优选定并在报告说明映射表）；文字一律用对应 `on*Container` 色，保证对比度。**禁止颜色常量**（规格 §0 约束 6，全走 `MaterialTheme.colorScheme`）。
+5. 卡片形状/间距沿用 `ArcoShapes.card`/`ArcoSpacing`，信息清晰不拥堵（KDA 行在彩色底上用 `on*Container` 次级色：`on*Container` 加 alpha 或 `onSurfaceVariant` 混合——选定一种可读方案）。
+6. 详情对话框（`GameDetailDialog`）不动，除非编译连累（最小化）。
+
+## 硬约束
+
+- 🔴 **不新增任何用户可见文本**（删徽章不是加文本，允许）。
+- 🔴 `RecordsContract.kt` 逻辑不动（三态映射是纯展示层，可加纯函数 `containerColorFor(result): Color?` 放 Screen 文件内或 ui 层小工具，附单测覆盖四态+null 五分支——若放 Contract 文件则保持零 Android 依赖做不到（Color 是 compose 类），故放 Screen 文件并用 `@VisibleForTesting` 或直接肉眼+编译验证，说明取舍）。
+- 单测全绿：`JAVA_HOME=C:/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew :app:testDebugUnitTest`（基线 260）。
+- **不要 commit**。输出：改动文件、三态→容器色映射表、单测结果、`git status --short` 快照。

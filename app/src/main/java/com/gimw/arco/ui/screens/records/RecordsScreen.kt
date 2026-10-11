@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.R
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
@@ -249,12 +252,34 @@ private fun RecordsBody(
     }
 }
 
+// ── 卡片三态背景（施工单 D）：胜负/完成态用 M3 容器色角色表达，纯映射可单测 ──
+
+/** 卡片背景三态：胜 / 负 / （未）完成——FINISHED、UNFINISHED、null 及未识别值统一归 Done。 */
+internal enum class GameCardTone { Win, Lose, Done }
+
+/** result 原始串 → 三态。零 Compose 依赖（Color 是 compose 类，故色值映射留在 @Composable 侧）。 */
+internal fun cardToneFor(result: String?): GameCardTone = when (result) {
+    MatchResults.WIN -> GameCardTone.Win
+    MatchResults.LOSE -> GameCardTone.Lose
+    MatchResults.FINISHED, MatchResults.UNFINISHED, null -> GameCardTone.Done
+    else -> GameCardTone.Done
+}
+
+@Composable
+private fun GameCardTonePalette(tone: GameCardTone): Pair<Color, Color> = when (tone) {
+    GameCardTone.Win -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+    GameCardTone.Lose -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    GameCardTone.Done -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
+}
+
 @Composable
 private fun GameCard(group: GameGroup, onClick: () -> Unit) {
+    val (container, onContainer) = GameCardTonePalette(cardToneFor(group.own.result))
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(ArcoShapes.card),
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
     ) {
         Column(
             modifier = Modifier.padding(ArcoSpacing.lg),
@@ -265,24 +290,21 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
                     Icons.Outlined.Schedule,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(ArcoSpacing.sm))
                 Text(
                     formatClock(group.playAt),
                     style = MaterialTheme.typography.titleSmall.tabularNumbers(),
                 )
-                Spacer(Modifier.weight(1f))
-                ResultTagForResult(group.own.result)
             }
-            KdaLine(group.own)
+            KdaLine(group.own, secondary = onContainer.copy(alpha = 0.72f))
         }
     }
 }
 
 /** 无战绩（三值全 null）⇒ 不渲染任何替代文本（§6.2：「本局无战绩」文案已删）。 */
 @Composable
-private fun KdaLine(own: MatchEntity) {
+private fun KdaLine(own: MatchEntity, secondary: Color = Color.Unspecified) {
     if (own.kill == null && own.death == null && own.assist == null) return
     Text(
         stringResource(
@@ -292,6 +314,7 @@ private fun KdaLine(own: MatchEntity) {
             own.assist?.toString() ?: "—",
         ),
         style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+        color = secondary,
     )
 }
 
