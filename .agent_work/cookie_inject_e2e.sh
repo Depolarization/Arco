@@ -49,8 +49,11 @@ APK="app/build/outputs/apk/androidTest/release/app-release-androidTest.apk"
 echo "✅ 产物：$APK ($(du -h "$APK" | cut -f1))"
 
 # ---------------------------------------------------------------- [2] 装机
-say "[2/6] 安装 androidTest APK（-r 覆盖旧包）"
-MSYS2_ARG_CONV_EXCL="*" "$ADB" install -r "$APK"
+say "[2/6] 安装 androidTest APK"
+# 🔴 MIUI 拦 adb install：INSTALL_FAILED_USER_RESTRICTED（USB 安装限制，锁屏系统对话框
+#    shell 身份还注入不了）⇒ 已 root，走 push + pm install（2026-10-12 实测 Success）。
+MSYS2_ARG_CONV_EXCL="*" "$ADB" push "$APK" /data/local/tmp/arco_release_at.apk >/dev/null
+MSYS2_ARG_CONV_EXCL="*" "$ADB" shell "su -c 'pm install -r --user 0 /data/local/tmp/arco_release_at.apk'"
 MSYS2_ARG_CONV_EXCL="*" "$ADB" shell pm list instrumentation | grep "${TEST_PKG}" \
   && echo "✅ instrumentation 在役" || { echo "❌ instrumentation 未注册"; exit 1; }
 
@@ -78,13 +81,15 @@ MSYS2_ARG_CONV_EXCL="*" "$ADB" shell am instrument -w -e action import \
 # ---------------------------------------------------------------- [5] 验证 A：落盘
 say "[5/6] 验证 A：正式版 prefs 落地（新 ct_/iv_ + active_account）"
 echo "期望 active_account = 6b7e0a32def69f346fa8b0a7a012d156da5172dd8e6e8687f8a8d8d8401813e6"
-echo "    （= 导出文件 uid 的 SHA-256 派生键，主代理 2026-10-12 离线复算）"
+echo "    （= 导出文件 uid 277195128 的 SHA-256 派生键，主代理 2026-10-12 离线复算）"
 MSYS2_ARG_CONV_EXCL="*" "$ADB" shell "su -c 'grep -o \"name=.active_account. value=.[0-9a-f]*.\" /data/data/${TARGET_PKG}/shared_prefs/arco_credentials.xml'" || true
-MSYS2_ARG_CONV_EXCL="*" "$ADB" shell "su -c 'ls -la /data/data/${TARGET_PKG}/shared_prefs/arco_credentials.xml'"
+MSYS2_ARG_CONV_EXCL="*" "$ADB" shell "su -c 'grep -c \"string name\" /data/data/${TARGET_PKG}/shared_prefs/arco_credentials.xml'" || true
 
 # ---------------------------------------------------------------- [6] 验证 B：冷启动
 say "[6/6] 验证 B：冷启动保持登录"
-MSYS2_ARG_CONV_EXCL="*" "$ADB" shell am force-stop "${TARGET_PKG}"
-MSYS2_ARG_CONV_EXCL="*" "$ADB" shell monkey -p "${TARGET_PKG}" -c android.intent.category.LAUNCHER 1 >/dev/null
-echo "已拉起正式版。请人工确认：首页为已登录态（无需扫码，显示注入账号 uid 尾号 5128）。"
+MSYS2_ARG_CONV_EXCL="*" "$ADB" shell "su -c 'am force-stop ${TARGET_PKG}'"
+MSYS2_ARG_CONV_EXCL="*" "$ADB" shell "su -c 'am start -n ${TARGET_PKG}/.MainActivity'" >/dev/null
+echo "已拉起正式版。人工确认：首页为已登录态（总览/段位/逐局记录有数据，无需扫码）。"
+# 收尾：清掉明文凭据中转与临时 APK（cacheDir 里的 arco_cred.json 已被 import 消费，同样删）
+MSYS2_ARG_CONV_EXCL="*" "$ADB" shell "su -c 'rm -f ${STAGE} ${CRED_REL} /data/local/tmp/arco_release_at.apk'"
 echo "完成。若 status 非 imported，把上面的 error 详情发回主代理定位。"

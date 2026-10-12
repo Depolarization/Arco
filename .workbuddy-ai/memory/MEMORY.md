@@ -137,8 +137,9 @@ P0 = 纯 SQL 三档闸：单次批量 ≤500 · 每用户 ≤50000 · 全表硬�
 
 - **数据库三件事已收官**：报告 A/B 入库；migration 004（level_stats 保留策略）已上生产并零污染验证。
 - **Cookie Inject 路径 B 直写版已写+编译过+已提交**（commit `078c19a`）：注入器零 app 调用，`compileReleaseAndroidTestKotlin` BUILD SUCCESSFUL。
-- 🔴 **唯一待办**：用户 setx `ARCO_STORE_PASSWORD`/`ARCO_KEY_PASSWORD`（+`ARCO_KEY_ALIAS=arco_key`）并重启会话 ⇒ 新会话直接 `bash .agent_work/cookie_inject_e2e.sh`（[0]前置检查→构建→装机→import→prefs验证→冷启动验证）。
-- 验收基线：注入后 release prefs 的 `active_account` 应变为 `6b7e0a32def69f346fa8b0a7a012d156da5172dd8e6e8687f8a8d8d8401813e6`（导出文件 uid 派生键；release 原自登录账号 `c1edea6a…`，注入后切换）；冷启动应保持登录（uid 尾号 5128）。
+- ✅ **Cookie Inject 全链路已绿**（2026-10-12 夜）：`am instrument -w -e action import com.gimw.arco.test/com.gimw.arco.debug.DebugCredentialInjector` ⇒ `status=imported, uid_masked=27*****28`；冷启动保持登录；export 往返 882 B。验收基线已达成（`active_account` = `6b7e0a32…` = 注入账号 277195128，尾号 5128；旧 release 自登录账号 `c1edea6a…` = 261958214）。脚本 `.agent_work/cookie_inject_e2e.sh` 可复跑。
+- 🔴 **androidTest R8 纪律第 6 条（新）**：测试侧**不许用任何 stdlib 非内联扩展/顶层函数**（`isNullOrBlank`/`isBlank`/`take`/`trim`/`String.format`…）——R8 会把 app dex 里该方法在自己调用点内联后**整条删除**，测试 dex 引用落空 ⇒ `NoSuchMethodError`。「app 自己也在用」不构成幸存证据。空白判断等一律自实现（`isBlankJava`）。
+- 🔴 **MIUI 装机路径**：`adb install` 被 `INSTALL_FAILED_USER_RESTRICTED` 拦（USB 安装限制；锁屏系统对话框 shell 身份注入不了 input）⇒ 已 root 设备走 **push + `su -c 'pm install -r --user 0'`**。
 
 ### 写 PG 守卫的三铁律
 

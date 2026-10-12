@@ -89,6 +89,13 @@ import org.json.JSONObject
  *    测试侧编译期看到 virtual ⇒ IncompatibleClassChangeError（实测）。本地复算。
  * 5. 不调带默认参数的方法（编译成 xxx$default 合成静态方法，app 侧可能无调用方被裁）。
  *    `clear(null)` 显式传参就是这条纪律的产物（CredentialStore.clear(accountKey: String? = null)）。
+ * 6. 🔴 **不用任何 Kotlin stdlib 的非内联扩展/顶层函数**（2026-10-12 实测补录）：
+ *    `isNullOrBlank()` / `isBlank()` 等编译成对 stdlib 类的**静态方法调用**，app 侧 R8
+ *    把该方法在自己调用点内联后**整条删除** ⇒ 测试 dex 引用落空：
+ *    `NoSuchMethodError: No static method isBlank(Ljava/lang/CharSequence;)Z in class LC4/q`。
+ *    ⚠️ 「app 自己也在用」不构成幸存证据（ CredentialStore.kt:66 就用 isNullOrBlank，照样被删）。
+ *    同类侥幸幸存但不许依赖：`toByteArray(Charset)` / `arrayOf` / `Char.code`（内联或恰好保留）。
+ *    空白判断一律用本文件 [isBlankJava]（纯 java.lang）；其它需求先问「有没有自实现」。
  */
 class DebugCredentialInjector : Instrumentation() {
 
@@ -164,7 +171,12 @@ class DebugCredentialInjector : Instrumentation() {
             val accountKey = prefs.getString(PREF_ACTIVE_ACCOUNT, null)
             val ctHex = accountKey?.let { prefs.getString(PREF_CT_PREFIX + it, null) }
             val ivHex = accountKey?.let { prefs.getString(PREF_IV_PREFIX + it, null) }
-            if (accountKey == null || ctHex.isNullOrBlank() || ivHex.isNullOrBlank()) {
+            // 🔴 空白判断用自实现 isBlankJava，不用 stdlib 的 isNullOrBlank()：
+            //    实测 NoSuchMethodError（R8 把 app dex 里该方法内联后删除，isBlank(CharSequence)Z
+            //    在 C4/q 中不存在；测试 dex 的引用落空）。见文件头纪律 6。
+            if (accountKey == null || ctHex == null || ivHex == null ||
+                isBlankJava(ctHex) || isBlankJava(ivHex)
+            ) {
                 bundle.putString(RESULT_STATUS, "not_logged_in")
                 finish(Activity.RESULT_OK, bundle)
                 return
@@ -435,7 +447,12 @@ private fun parsePayloadFields(text: String): CredentialFields? = try {
     null
 }
 
-private fun String?.nullIfBlank(): String? = if (isNullOrBlank()) null else this
+/**
+ * 空串/全空白视作 null（等价 CredentialStore.decodePayload 的 nullIfBlank 语义）。
+ * 🔴 内部用自实现 isBlankJava，不用 Kotlin stdlib 的 isNullOrBlank()——
+ *    实测 NoSuchMethodError（见文件头纪律 6）。
+ */
+private fun String?.nullIfBlank(): String? = if (this == null || isBlankJava(this)) null else this
 
 /**
  * 载荷编码：键序与转义和 CredentialStore.encodePayload（:282-304）**逐字一致**——
