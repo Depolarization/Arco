@@ -133,6 +133,13 @@ P0 = 纯 SQL 三档闸：单次批量 ≤500 · 每用户 ≤50000 · 全表硬�
 - **MCP execute_sql 坑**：多语句只返回**最后一条**结果 ⇒ 要验中间结果用 DO 块 + `RAISE EXCEPTION` 把数字带进异常消息（异常即回滚=天然零污染线上测试法）。
 - **Write 工具坑（复发 2 次）**：大 content 会丢 content 参数 ⇒ 大文件用 `cat >> <<'EOF'` 分段写（quoted heredoc 防插值）。
 
+### 🔴 当前位置与下一步（2026-10-12 晚 · 新会话先读这条）
+
+- **数据库三件事已收官**：报告 A/B 入库；migration 004（level_stats 保留策略）已上生产并零污染验证。
+- **Cookie Inject 路径 B 直写版已写+编译过+已提交**（commit `078c19a`）：注入器零 app 调用，`compileReleaseAndroidTestKotlin` BUILD SUCCESSFUL。
+- 🔴 **唯一待办**：用户 setx `ARCO_STORE_PASSWORD`/`ARCO_KEY_PASSWORD`（+`ARCO_KEY_ALIAS=arco_key`）并重启会话 ⇒ 新会话直接 `bash .agent_work/cookie_inject_e2e.sh`（[0]前置检查→构建→装机→import→prefs验证→冷启动验证）。
+- 验收基线：注入后 release prefs 的 `active_account` 应变为 `6b7e0a32def69f346fa8b0a7a012d156da5172dd8e6e8687f8a8d8d8401813e6`（导出文件 uid 派生键；release 原自登录账号 `c1edea6a…`，注入后切换）；冷启动应保持登录（uid 尾号 5128）。
+
 ### 写 PG 守卫的三铁律
 
 1. **函数必须 `SECURITY DEFINER`** —— 否则函数里 `count(*)` 受调用者 RLS 限制只看得到自己那几行，**全表闸形同虚设**；
