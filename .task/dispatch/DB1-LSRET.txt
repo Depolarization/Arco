@@ -1,0 +1,57 @@
+[角色] 你是 DB1-LSRET 子代理；工作目录 D:\AndroidStudioProjects\Arco（Windows，Git Bash 可用）；技术栈 PostgreSQL 17 + PL/pgSQL + Python（embedded-postgres 本地验证台）。
+[必读] .agent_work/p0-hardening.sql（守卫函数/触发器/ACL/测试的既有模式，你的 SQL 要与它同风格）；.agent_work/cloud_probe/validate_p0_sql_locally.py（本地验证台既有实现，照它的骨架写你的验证脚本）；.agent_work/pg-ddl.sql（云端 schema 基线：5 表 + RLS policy）。
+[探针] .task/progress/DB1-LSRET.md（开工写 doing，每完成一小步即更新；收工 done）。
+
+═══════════════════════════════════════════════
+背景（已由主代理实测取证，2026-10-12，可直接采信，不要重新推断）
+═══════════════════════════════════════════════
+Arco 的云库是 Supabase（PG 17.11）。表 `arco_level_stats` 主键 (cloud_uid, game_uid, captured_at)。
+客户端每次云端同步上行该表 **1 行**（app/src/main/java/com/gimw/arco/data/cloud/CloudBaseGateway.kt:84 `levelStat?.let { insertRows(...) }`，capturedAt = 本次同步起始时刻）⇒ 每次同步 +1 行、永不更新旧行。
+客户端下行只读最近 180 条（同文件 :47 `LEVEL_STATS_KEEP = 180`，:108-112 `order=captured_at.desc&limit=180`）⇒ 超出 180 的历史行是**只写不读的死数据**，无限累积。
+主代理线上实测（2026-10-12）：arco_level_stats 现 3 行 / 2 账户（u277195128 已 2 行、u261958214 1 行，单行 96-104 B）；4 个守卫触发器在役；4 表**只有 SELECT/INSERT policy、没有 DELETE policy** ⇒ 保留函数必须 SECURITY DEFINER（否则 DELETE 被 RLS 挡掉、0 行）。
+既有守卫触发器 `arco_level_stats_guard`（函数 arco_guard_stmt，参数 '500','50000','5000000'）也在 AFTER INSERT FOR EACH STATEMENT 上 —— 你的新触发器与它共存，触发器按名顺延，新触发器名 `arco_level_stats_retention_trg` 排在 guard 之后（g < r），先校验后裁剪，语义正确。
+
+═══════════════════════════════════════════════
+[独占文件] 只有这些可写（均为新文件，不允许改任何既有文件）：
+  1. .agent_work/db-fix/level_stats_retention.sql
+  2. .agent_work/db-fix/validate_level_stats_retention.py
+  3. .task/progress/DB1-LSRET.md
+其它一律不碰 —— 尤其禁止：app/ 下任何源码、.agent_work/p0-hardening.sql、.agent_work/pg-ddl.sql、.agent_work/cloud_probe/ 下任何文件、任何 .md 报告。
+[目标独占] 只写本地嵌入式 PG；🔴 严禁连接/改动线上 Supabase（无凭据也不许试），线上迁移由主代理执行。
+
+═══════════════════════════════════════════════
+[要做什么]
+═══════════════════════════════════════════════
+写一份幂等、可回滚的迁移 SQL（migration 名：`arco_level_stats_retention`），给 arco_level_stats 加「每用户保留最新 180 行」的服务端保留策略；再写一个本地验证脚本，在**真 PG**（embedded-postgres）上把它跑通并全 PASS。
+
+SQL 算法规格（按此实现；表名可硬编码 public.arco_level_stats，不要求动态表名）：
+  - 函数 public.arco_level_stats_retention() RETURNS trigger，LANGUAGE plpgsql，SECURITY DEFINER，SET search_path = public, pg_temp。
+  - 保留量 v_keep：用 TG_ARGV[0]，默认 180（与客户端 LEVEL_STATS_KEEP 对齐；写法参照 arco_guard_stmt 的 coalesce(nullif(TG_ARGV[0],''),'180')::bigint）。
+  - 先判空批：IF NOT EXISTS (SELECT 1 FROM newtab) THEN RETURN NULL（PostgREST resolution=ignore-duplicates 全落空时转换表为空，必须放行 —— 与 arco_guard_stmt 同条铁律）。
+  - 删除规则：取 newtab 里 DISTINCT (cloud_uid, game_uid) 作为受影响用户集合；对每个受影响用户，按 captured_at DESC 排名，删掉第 180 名之后的全部行。实现要点：cutoff 取该用户第 v_keep 新的 captured_at（`ORDER BY captured_at DESC OFFSET v_keep-1 LIMIT 1`），删 `captured_at <= cutoff`；行数不足 180 时 subquery 返回空 ⇒ 必须 COALESCE 成 0（captured_at 是 epoch 毫秒恒正，<= 0 删不到任何行）—— 禁止用会把不足量用户数据删掉的写法。用主键 (cloud_uid, game_uid, captured_at) 定位删除，不用 ctid。
+  - 触发器：DROP TRIGGER IF EXISTS arco_level_stats_retention_trg ON public.arco_level_stats; CREATE TRIGGER ... AFTER INSERT ... REFERENCING NEW TABLE AS newtab FOR EACH STATEMENT EXECUTE FUNCTION public.arco_level_stats_retention('180');
+  - ACL（🔴 T17 踩坑教训：撤销要逐条显式撤 anon/authenticated/public，并以 proacl 实测为准，不能假定默认 PUBLIC 授权不存在）：GRANT EXECUTE 给 authenticated；REVOKE EXECUTE FROM anon, public（authenticated 保留）。函数无 OUT 参数、不可被 RPC 安全调用（离开触发器上下文 newtab 不存在）。
+  - 文件结构照 p0-hardening.sql：头部注释（目的/幂等/回滚指向）→ §1 函数 → §2 触发器 → §3 ACL → §4 正向/负向测试说明 → §5 回滚（DROP TRIGGER IF EXISTS + DROP FUNCTION IF EXISTS）。
+  - 幂等：CREATE OR REPLACE FUNCTION + DROP TRIGGER IF EXISTS，可重复执行。
+
+验证脚本 validate_level_stats_retention.py（照 validate_p0_sql_locally.py 骨架）：
+  - 用 venv 的 Python（路径见下）起嵌入式 PG，连接后灌入 .agent_work/pg-ddl.sql，再执行你的 SQL；随后按「真路径」复测：SET ROLE authenticated + set_config('request.jwt.claims', '<JWT json>', true) 下做插入。
+  - 🔴 用 `python` 解释器绝对路径：C:/Users/oscur/.workbuddy-ai/binaries/python/envs/default/Scripts/python.exe（venv 里已装 embedded-postgres + psycopg 3.3.6，主代理已实测 import 通过；不要另建环境、不要 pip install 全局）。
+  - 测试用例（每条打印 PASS/FAIL，任何 FAIL 即退出码非 0）：
+    T1 正向裁剪：以 authenticated 身份给一个用户插 185 行（captured_at 取互不相同的递增毫秒）⇒ 该用户剩 180 行，且被删的正是最旧 5 行（min(captured_at) 等于第 6 旧的输入值）。
+    T2 保留量边界：只插 179 行 ⇒ 一行不删（证明闸没设过紧）。
+    T3 空批放行：对同一用户把已存在的行用 ON CONFLICT DO NOTHING 重插 ⇒ 不报错、行数不变（180）。
+    T4 多用户隔离：一批 INSERT 同时写两个用户各 185 行 ⇒ 各自裁到 180、互不影响。
+    T5 不与既有 guard 互相干扰：插完后 arco_level_stats_guard 仍能正常放行/拦截（用正常量插入一次应成功；不要制造 5 万行，那没有意义，只验证共存即可）。
+    T6 RLS 真路径：全部插入以 authenticated + request.jwt.claims 完成，证明 SECURITY DEFINER 的 DELETE 在该上下文生效（这正是必须 SECURITY DEFINER 的原因）。
+    T7 零污染：测试只动 arco_level_stats；收尾核对 arco_matches/arco_accounts/arco_seasons 行数与你灌入 pg-ddl.sql 后的一致。
+    T8 ACL：应用 SQL 后查 pg_proc.proacl，确认 anon 无 EXECUTE、authenticated 有 EXECUTE。
+  - 全部用例在临时库里跑（嵌入式 PG 本来就是临时的），但脚本结束要能明确报告「PASS 8 / FAIL 0」。
+
+[改前闸门] 你的三个目标文件当前都不存在 ⇒ 若发现任何一个已存在，停手、在探针写 blocked、报告主代理，不要覆盖。
+[硬性禁止] 不碰线上 Supabase；不改 app/ 源码；不改 pg-ddl.sql / p0-hardening.sql；不跑 gradle；不 git add -A；不顺手重构；不「既然来了就一起做」。
+[验收门槛] ① 权威判据 = 运行你的验证脚本，退出码 0 且输出 PASS 8 / FAIL 0（以脚本为准）；② SQL 文件能被脚本完整执行两遍（第二遍证明幂等，不报错）；③ 脚本头部注释写清每条用例验的是什么。
+[提交] git add .agent_work/db-fix/level_stats_retention.sql .agent_work/db-fix/validate_level_stats_retention.py .task/progress/DB1-LSRET.md，然后 git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "DB1: arco_level_stats 每用户保留最新 180 行（SQL + embedded-postgres 本地验证 8/8）"（只 add 这三个文件）。
+[增量落盘] 探针开工 doing → SQL 草稿落盘 → 脚本跑第一遍 → 修到全 PASS → 自读两个文件确认 → commit → done。每步都写探针。
+[收工] 探针 done + report ≤200 字（结论 + commit hash + 验证结果路径）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

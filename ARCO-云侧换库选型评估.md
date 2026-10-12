@@ -331,13 +331,14 @@ Supabase Edge Functions：免费 **50 万次/月**，**无 3s 这种硬钉**（D
 
 **判读**：单次请求 ≈ 400 ms；首同步 200 行 = 1 批 ⇒ **< 1 s**；日常增量 1–5 行/批 = 1 次请求 ⇒ **体验可接受**。
 
-### 10.2 三次 migration
+### 10.2 四次 migration
 
 | # | name | 内容 |
 |---|---|---|
 | 001 | `arco_init_schema` | 5 张表 + 主键 + 4 个索引 + **显式 GRANT** + `arco_public_games` 视图 + 显式 `ENABLE ROW LEVEL SECURITY` |
 | 002 | `arco_init_rls` | **8 条 RLS policy**（4 表 × SELECT/INSERT） |
 | 003 | `arco_p0_guards` | `p0-hardening.sql` **§1 / §3 / §4 原样移植**（服务端时间戳 · 2 个 CHECK · 守卫函数 + 3 个语句级触发器） |
+| 004 | `arco_level_stats_retention` | **level_stats 保留策略**（2026-10-12）：`arco_level_stats_retention()`（SECURITY DEFINER 语句级触发器，每 `(cloud_uid, game_uid)` 只留最新 180 行）。本地 embedded-postgres 验证 8/8 + 线上真路径零污染（BEGIN…ROLLBACK，插 185 ⇒ 裁到 180）双通过。SQL：`.agent_work/db-fix/level_stats_retention.sql`；背景见 `ARCO-数据库问题报告-2026-10-12.md` 问题 1 |
 
 **表与列**（列定义全部来自 `app/src/main/java/com/gimw/arco/data/cloud/CloudBaseGateway.kt` 的 `matchRow` / `levelStatRow` / `accountRow` / `seasonRow`）：
 
@@ -366,7 +367,7 @@ Supabase Edge Functions：免费 **50 万次/月**，**无 3s 这种硬钉**（D
 
 ### 10.4 落地核对
 
-**触发器 3** ✅（`arco_matches_guard` / `arco_level_stats_guard` / `arco_accounts_guard`，`tgenabled='O'`）
+**触发器 4** ✅（`arco_matches_guard` / `arco_level_stats_guard` / `arco_accounts_guard` / **`arco_level_stats_retention_trg`**（migration 004，2026-10-12 在役），均 `tgenabled='O'`）
 **CHECK 2** ✅（`arco_matches_raw_kv_len` / `arco_matches_text_len`）
 **policy 8** ✅（`r`=SELECT / `a`=INSERT，四表各一对）
 **索引 4** ✅ + 4 个主键索引
