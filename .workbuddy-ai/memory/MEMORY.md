@@ -111,8 +111,9 @@ P0 = 纯 SQL 三档闸：单次批量 ≤500 · 每用户 ≤50000 · 全表硬�
   Supabase MCP 已写入 `~/.workbuddy-ai/mcp.json`（`streamableHttp`，**须在连接器页点「信任」**）；官方 agent-skills 已装（审计 P2）。
 - ✅ **实测（2026-10-11）**：真机家宽 WiFi `curl`×20 ⇒ **P50 391 ms / P95 473 ms / max 689 ms**（ICMP RTT 90 ms），与第三方 393 ms 吻合 ⇒ **唯一的一票否决项通过**。
   ⚠️ **移动数据未测**（本机 `gsm.sim.state=ABSENT,ABSENT` 无 SIM）⇒ 上线前用带 SIM 的手机补测。
-- ✅ **三次 migration 已入项目历史**：`arco_init_schema`（5 表 + 主键 + 4 索引 + **显式 GRANT** + `arco_public_games` 视图）·
-  `arco_init_rls`（8 条 policy）· `arco_p0_guards`（`p0-hardening.sql` §1/§3/§4 **原样移植**）。
+- ✅ **四次 migration 已入项目历史**：`arco_init_schema`（5 表 + 主键 + 4 索引 + **显式 GRANT** + `arco_public_games` 视图）·
+  `arco_init_rls`（8 条 policy）· `arco_p0_guards`（`p0-hardening.sql` §1/§3/§4 **原样移植**）·
+  `arco_level_stats_retention`（2026-10-12，**第 004 条**：每 `(cloud_uid,game_uid)` 只留最新 180 行，触发器在役，回滚见 SQL §5）。
 - ✅ `cloud_uid` = JWT `sub`（P1 后 = `u<gameUid>` 文本）⇒ 🔴 **RLS 一律用 `current_setting('request.jwt.claims',true)::json->>'sub'`，
   不用 `auth.uid()`**（后者返回 **uuid**，类型不符）。
 - ✅ **§0 预检全过**：PG **17.11** · `editor_role = matches_owner = postgres` · `bypassrls = true` · `force_rls = false`
@@ -124,6 +125,13 @@ P0 = 纯 SQL 三档闸：单次批量 ≤500 · 每用户 ≤50000 · 全表硬�
   → ③ 数据迁移（现 CloudBase 1 个用户 ≈200 行）+ **端到端真机复测**（走真实 REST，不只是 SQL 模拟）
   → ④ 配保活（7 天不活跃会暂停）+ 按 Supabase 重做平台侧能力核查。
   **① 未完成前不许动客户端**（客户端没有 JWT 来源，改了也连不上）。
+
+### 🔴 免费档运营事实与两份报告（2026-10-12 定论）
+
+- **两问题报告** `ARCO-数据库问题报告-2026-10-12.md`：① level_stats 无界累积（已修，004）② 全量拉取 egress 41–280 MB/月 ≪ 5 GB，优化只做**增量游标+定期全量对账**（gzip/列瘦身已证伪：raw_kv 省不掉）。
+- **长期运营评估** `ARCO-数据库长期运营评估-2026-10-12.md`：DB 12–14% / egress 0.8–5.6% / MAU 0.4% ⇒ **免费档可持续**；🔴 **egress 按组织累计不按项目**（官方文档）；真正风险是 **7 天低活跃暂停 ⇒ 保活 cron 必做**；DB 容量可 Actions 全自动告警、**egress 无 API 只能半自动**（客户端台账+Dashboard 巡检，任何「日志精确算 egress」的说法都是假的）；**「新增免费库+自动路由」四轴全输 ⇒ 不推荐**（免费项目上限 2 / 备库 7 天即暂停 / 拆公开墙），正解=单项目治理+Pro 预案（$25/月≈$0.125/人/月）。
+- **MCP execute_sql 坑**：多语句只返回**最后一条**结果 ⇒ 要验中间结果用 DO 块 + `RAISE EXCEPTION` 把数字带进异常消息（异常即回滚=天然零污染线上测试法）。
+- **Write 工具坑（复发 2 次）**：大 content 会丢 content 参数 ⇒ 大文件用 `cat >> <<'EOF'` 分段写（quoted heredoc 防插值）。
 
 ### 写 PG 守卫的三铁律
 
