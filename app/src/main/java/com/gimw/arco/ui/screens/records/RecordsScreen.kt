@@ -1,38 +1,34 @@
-// 逐局记录页（T9 §6.1/§6.2）：BottomSheetScaffold 常驻 dock（peek 96 = 手柄 48 + 标题栏 48）+ 当天对局卡片。
+// 逐局记录页（T9 §6.1/§6.2）：BottomSheetScaffold 常驻 dock（peek 80 = 手柄 24 + 标题栏 56）+ 当天对局表格行。
 // 🔴 档位由用户手势独占：本文件绝不 expand()/partialExpand()/animateTo 改 sheetState；切日只换内容。
 // 🔴 scaffold 底色走 surface（本页要底色，与 GIGI 透明场景不同）；0.6 展开高系数照 GIGI BoxWithConstraints 做法。
 package com.gimw.arco.ui.screens.records
 
 import android.app.Application
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.BottomSheetScaffold
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,11 +47,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -64,7 +64,6 @@ import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.ui.components.ArcoAvatar
-import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.ResultTag
 import com.gimw.arco.ui.components.tabularNumbers
@@ -107,12 +106,28 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
 
     BottomSheetScaffold(
         scaffoldState = dockState,
-        sheetPeekHeight = 96.dp,
+        sheetPeekHeight = 80.dp,
         containerColor = MaterialTheme.colorScheme.surface,
+        sheetDragHandle = {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(32.dp)
+                        .height(4.dp)
+                        .background(
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            RoundedCornerShape(2.dp),
+                        ),
+                )
+            }
+        },
         sheetContent = {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                // 展开态内容列高 = 0.6 容器 − 手柄 48（公式照 GIGI 实证），下限标题栏 48
-                val contentHeight = (maxHeight.value * 0.6f - 48f).coerceAtLeast(48f).dp
+                // 展开态内容列高 = 0.6 容器 − 手柄 24（手柄 24 + 标题栏 56 = peek 80），下限标题栏 56
+                val contentHeight = (maxHeight.value * 0.6f - 24f).coerceAtLeast(56f).dp
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -136,7 +151,7 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
         },
         content = { bodyPadding ->
             RecordsBody(
-                groups = state.groups,
+                state = state,
                 selectedDay = state.selectedDay,
                 modifier = Modifier
                     .fillMaxSize()
@@ -164,7 +179,7 @@ private fun RecordsDockTitleBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onPrev, enabled = canPrev) {
@@ -199,13 +214,17 @@ private fun RecordsPalette(
 ) {
     LazyColumn(modifier = modifier) {
         items(days, key = { it.day }) { entry ->
-            val selected = entry.day == selectedDay
+            val isSelected = entry.day == selectedDay
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelect(entry.day) }
+                    .semantics {
+                        selected = isSelected
+                        role = Role.RadioButton
+                    }
                     .then(
-                        if (selected) {
+                        if (isSelected) {
                             Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
                         } else {
                             Modifier
@@ -232,128 +251,256 @@ private fun RecordsPalette(
     }
 }
 
-// ── body：当天对局卡片（切天滚动归零）────────────────────────────────────
+// ── body：当天对局表格行（sticky 表头 + 切天滚动归零）─────────────────────
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordsBody(
-    groups: List<GameGroup>,
+    state: RecordsUiState,
     selectedDay: LocalDate?,
     modifier: Modifier = Modifier,
     onOpenDetail: (GameGroup) -> Unit,
 ) {
-    // palette 只列有对局的天 ⇒ 本页无空态；ready 之前 groups 为空，天然不画。
-    val scrollState = rememberScrollState()
-    LaunchedEffect(selectedDay) { scrollState.scrollTo(0) }
-    Column(
-        modifier = modifier
-            .verticalScroll(scrollState)
-            .padding(ArcoSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
-    ) {
-        groups.forEach { group ->
-            GameCard(group = group, onClick = { onOpenDetail(group) })
+    // 🔴 stickyHeader 仅 LazyColumn 可用 ⇒ 由 Column+verticalScroll 改来（F8 表头吸顶）。
+    val listState = rememberLazyListState()
+    LaunchedEffect(selectedDay) { listState.scrollToItem(0) }
+    when {
+        !state.ready -> RecordsLoading(modifier)
+        state.days.isEmpty() -> RecordsEmpty(modifier)
+        else -> LazyColumn(
+            state = listState,
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+        ) {
+            stickyHeader(key = "records-header") { RecordsTableHeader() }
+            items(state.groups, key = { it.playAt }) { group ->
+                GameCard(group = group, onClick = { onOpenDetail(group) })
+            }
         }
     }
 }
 
-// ── 卡片三态（施工单 D 背景 + F2 项1 减红）：胜=tertiary 容器铺底；负/完成=surfaceContainerHigh 打底，
-//    失败语义改由左侧 4dp error 竖条 + 行尾「失败」文本承载，不再整卡 errorContainer 大片红。纯映射可单测 ──
+/** 加载态：读本地数据期间居中转圈（复用首页既有文案，本页不新增 string）。 */
+@Composable
+private fun RecordsLoading(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = ArcoSpacing.xxl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
+        ) {
+            CircularProgressIndicator()
+            Text(
+                stringResource(R.string.home_loading_local),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
-/** 卡片背景三态：胜 / 负 / （未）完成——FINISHED、UNFINISHED、null 及未识别值统一归 Done。 */
-internal enum class GameCardTone { Win, Lose, Done }
+/** 空态：本地一天战绩都没有（无操作按钮，避免引入 syncActions 依赖）。 */
+@Composable
+private fun RecordsEmpty(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = ArcoSpacing.xxl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
+        ) {
+            Icon(
+                Icons.Outlined.Inbox,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                stringResource(R.string.home_empty_never_title),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                stringResource(R.string.home_empty_never_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
 
-/** result 原始串 → 三态。零 Compose 依赖（Color 是 compose 类，故色值映射留在 @Composable 侧）。 */
-internal fun cardToneFor(result: String?): GameCardTone = when (result) {
-    MatchResults.WIN -> GameCardTone.Win
-    MatchResults.LOSE -> GameCardTone.Lose
-    MatchResults.FINISHED, MatchResults.UNFINISHED, null -> GameCardTone.Done
-    else -> GameCardTone.Done
+// ── 列宽单一事实源（表头 + 数据行共用同一套；余量由 RecordsColumnMetricsTest 断言，不靠截图）──
+
+/**
+ * 逐局表格定宽列 + 色条尺寸。🔴 表头 [RecordsTableHeader] 与数据行 [GameCard] 都读这里，列宽必然一致。
+ * 余量估算常量（CJK/DIGIT/LATIN + 最坏位数）供 [RecordsColumnMetricsTest] 断言「定宽列装得下最坏内容
+ * 且总预算容得下最窄屏」，是粗粒度口径、非像素级字体度量（GIGI 纪律：列宽靠单测钉死，不靠肉眼）。
+ */
+internal object RecordsColumnMetrics {
+    val barWidth = 6.dp
+    val barHeight = 40.dp
+    val barCorner = 3.dp
+
+    // 左色条已删（2026-10-12 用户实测裁决：状态列「胜利/失败」已语义着色，左侧条冗余）⇒
+    //   leftInset 归零，时间列左缘直接落在页面 16dp 水平边距上，与其它内容左缘齐平。
+    // 右色条保留：完成/未完成中性灰档是状态列文字之外的第二编码（缺失侧留等宽透明槽保列对齐）。
+    val edgeInnerPad = 8.dp
+    val edgeOuterPad = 0.dp
+    val leftInset = 0.dp                                   // 0dp：无左条、无左内衬（左条已删）
+    val rightInset = edgeInnerPad + barWidth + edgeOuterPad   // 14dp
+
+    const val timeColumnWeight = 1f
+    val resultWidth = 48.dp
+    val scoreWidth = 50.dp
+    val kdaWidth = 28.dp
+
+    // —— 余量估算系数（labelSmall / tabularNumbers 口径）——
+    const val CJK_CHAR_DP = 14f
+    const val DIGIT_CHAR_DP = 9f
+    const val LATIN_CHAR_DP = 10f
+    const val RESULT_CJK_CHARS = 3   // 最坏内容 = 数据「未完成」3 字（表头「状态」2 字）
+    const val SCORE_HEADER_CJK_CHARS = 2
+    const val MAX_SCORE_DIGITS = 5
+    const val MAX_KDA_DIGITS = 2
+    const val MIN_MARGIN_DP = 4f
+
+    // 最窄支持屏与固定占位预算（列宽总预算守卫用）
+    const val NARROWEST_SCREEN_DP = 320f
+    const val H_PADDING_TOTAL_DP = 32f  // 左右各 ArcoSpacing.lg(16)
+    const val MIN_TIME_DP = 44f
+
+    fun cjkRun(chars: Int): Float = chars * CJK_CHAR_DP
+    fun digitRun(chars: Int): Float = chars * DIGIT_CHAR_DP
+    fun latinRun(chars: Int): Float = chars * LATIN_CHAR_DP
+}
+
+// ── sticky 表头：Row + surface 底色（🔴 不带底色行内容会从字缝穿出）──────────
+
+@Composable
+private fun RecordsTableHeader() {
+    val m = RecordsColumnMetrics
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = ArcoSpacing.lg)
+            .padding(vertical = ArcoSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 左色条已删 ⇒ 无左侧占位；表头与数据行都从 16dp 页面边距起排（时间列左缘对齐）。
+        HeaderCell(stringResource(R.string.records_col_time), Modifier.weight(m.timeColumnWeight))
+        HeaderCell(stringResource(R.string.records_col_result), Modifier.width(m.resultWidth))
+        HeaderCell(stringResource(R.string.records_col_score), Modifier.width(m.scoreWidth))
+        HeaderCell(stringResource(R.string.records_col_k), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(R.string.records_col_d), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(R.string.records_col_a), Modifier.width(m.kdaWidth))
+        Spacer(Modifier.width(m.rightInset))
+    }
 }
 
 @Composable
-private fun GameCardTonePalette(tone: GameCardTone): Pair<Color, Color> = when (tone) {
-    GameCardTone.Win -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-    // F2 项1 减红：负局不再 errorContainer 全铺，与完成态同一打底
-    GameCardTone.Lose -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
-    GameCardTone.Done -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
+private fun HeaderCell(text: String, modifier: Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+}
+
+// ── 单行材料（去边框化：Card + 圆角 + 容器底色 ⇒ Row + clickable + surface）──
+//    右条=完成/未知（中性灰满档）/未完成（中性灰浅档，与 SegmentedBar 同源）；缺失侧留透明槽保列对齐。
+//    左条（胜/负语义红绿）已删：状态列「胜利/失败」文字已带语义色，双编码冗余（2026-10-12 用户实测裁决）。
+
+/** 行三态 → 五档：胜/负（左条 + 状态列「胜利/失败」）；完成/未完成（右条中性灰 + 状态列灰字）；未知（按完成口径：右条同完成、状态列显示「完成」）。 */
+internal enum class GameCardTone { Win, Lose, Finished, Unfinished, Unknown }
+
+/**
+ * result 原始串 → 五档。零 Compose 依赖（色值映射留在 @Composable 侧）。
+ * FINISHED/UNFINISHED 分列（右条深浅两档），null 与未识别值归 Unknown（未知按完成口径）。
+ */
+internal fun cardToneFor(result: String?): GameCardTone = when (result) {
+    MatchResults.WIN -> GameCardTone.Win
+    MatchResults.LOSE -> GameCardTone.Lose
+    MatchResults.FINISHED -> GameCardTone.Finished
+    MatchResults.UNFINISHED -> GameCardTone.Unfinished
+    else -> GameCardTone.Unknown
 }
 
 @Composable
 private fun GameCard(group: GameGroup, onClick: () -> Unit) {
+    val m = RecordsColumnMetrics
     val tone = cardToneFor(group.own.result)
-    val (container, onContainer) = GameCardTonePalette(tone)
-    val cardShape = RoundedCornerShape(ArcoShapes.card)
-    if (tone == GameCardTone.Lose) {
-        // 减红承载：整行裁成卡片轮廓，左缘 4dp error 竖条 + 其余 surfaceContainerHigh 打底
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .height(IntrinsicSize.Min),
-        ) {
-            Box(
-                Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.error),
-            )
-            Card(
-                onClick = onClick,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(topEnd = ArcoShapes.card, bottomEnd = ArcoShapes.card),
-                colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
-            ) {
-                GameCardBody(group, tone, onContainer)
-            }
+    val semantic = LocalSemanticColors.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    // 左色条已删（见 RecordsColumnMetrics 注释）：行首直接是时间列。
+    val rightBarColor: Color? = when (tone) {
+        GameCardTone.Finished, GameCardTone.Unknown -> neutral
+        GameCardTone.Unfinished -> neutral.copy(alpha = 0.5f)
+        else -> null
+    }
+    val isNeutral = (tone == GameCardTone.Finished) || (tone == GameCardTone.Unfinished) || (tone == GameCardTone.Unknown)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = ArcoSpacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = formatClock(group.playAt),
+            modifier = Modifier.weight(m.timeColumnWeight),
+            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+            maxLines = 1,
+        )
+        when (tone) {
+            GameCardTone.Win -> DataCell(stringResource(R.string.result_win), Modifier.width(m.resultWidth), semantic.win)
+            GameCardTone.Lose -> DataCell(stringResource(R.string.result_lose), Modifier.width(m.resultWidth), semantic.lose)
+            GameCardTone.Finished, GameCardTone.Unknown -> DataCell(stringResource(R.string.result_finished), Modifier.width(m.resultWidth), neutral)
+            GameCardTone.Unfinished -> DataCell(stringResource(R.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
         }
-    } else {
-        Card(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth(),
-            shape = cardShape,
-            colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
-        ) {
-            GameCardBody(group, tone, onContainer)
-        }
+        DataCell(scoreCell(group.scoreAfter), Modifier.width(m.scoreWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.death), Modifier.width(m.kdaWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.assist), Modifier.width(m.kdaWidth))
+
+        Spacer(Modifier.width(m.edgeInnerPad))
+        if (rightBarColor != null) BarSlot(m, rightBarColor) else Spacer(Modifier.width(m.barWidth))
+        Spacer(Modifier.width(m.edgeOuterPad))
     }
 }
 
 @Composable
-private fun GameCardBody(group: GameGroup, tone: GameCardTone, onContainer: Color) {
-    val semantic = LocalSemanticColors.current
-    Column(
-        modifier = Modifier.padding(ArcoSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Outlined.Schedule,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(ArcoSpacing.sm))
-            Text(
-                formatClock(group.playAt),
-                style = MaterialTheme.typography.titleSmall.tabularNumbers(),
-            )
-            Spacer(Modifier.weight(1f))
-            // 卡片首行右端胜负文本（复用既有 result_win/result_lose；完成态不出字）
-            when (tone) {
-                GameCardTone.Win -> Text(
-                    stringResource(R.string.result_win),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = semantic.win,
-                )
-                GameCardTone.Lose -> Text(
-                    stringResource(R.string.result_lose),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = semantic.lose,
-                )
-                GameCardTone.Done -> Unit
-            }
-        }
-        KdaLine(group.own, secondary = onContainer.copy(alpha = 0.72f))
-    }
+private fun BarSlot(m: RecordsColumnMetrics, color: Color) {
+    Box(
+        Modifier
+            .width(m.barWidth)
+            .height(m.barHeight)
+            .background(color, RoundedCornerShape(m.barCorner)),
+    )
+}
+
+@Composable
+private fun DataCell(text: String, modifier: Modifier, color: Color = Color.Unspecified) {
+    Text(
+        text = text,
+        modifier = modifier,
+        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+        color = color,
+        maxLines = 1,
+    )
 }
 
 /** 无战绩（三值全 null）⇒ 不渲染任何替代文本（§6.2：「本局无战绩」文案已删）。 */

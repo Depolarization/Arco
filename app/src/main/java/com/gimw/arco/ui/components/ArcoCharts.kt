@@ -37,6 +37,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 // X 轴标签等间隔抽样（首末必显）：按可用宽度和估算标签宽算最多能放几个，再决定步长。
+// 🔴 末标签防挤：末索引若与上一个已选索引距离不足一个步长，**替换掉上一个**而非两个挤在右端
+//   （旧实现无条件 add(count-1)，20 点/步长 3 时 18 与 19 相邻 ⇒ 「10-09 10-12」叠字，实测）。
 private fun sampleLabelIndices(count: Int, maxLabels: Int): List<Int> {
     if (count <= 0) return emptyList()
     if (maxLabels < 2) return listOf(0)
@@ -44,11 +46,15 @@ private fun sampleLabelIndices(count: Int, maxLabels: Int): List<Int> {
     val stride = ceil((count - 1).toDouble() / (maxLabels - 1)).toInt().coerceAtLeast(1)
     val out = LinkedHashSet<Int>()
     var i = 0
-    while (i < count) {
+    while (i < count - 1) {
         out.add(i)
         i += stride
     }
-    out.add(count - 1) // 末必显
+    // 末必显；与上一个过近（< stride）则替换上一个，保证右端两个标签至少差一个步长
+    val last = count - 1
+    val prev = out.lastOrNull()
+    if (prev != null && last - prev < stride) out.remove(prev)
+    out.add(last)
     return out.toList().sorted()
 }
 
@@ -123,7 +129,15 @@ private fun DrawScope.drawFrame(
         sampleLabelIndices(xCount, maxLabels).forEach { i ->
             val m = measurer.measure(xLabels[i], labelStyle)
             val cx = xLabelAt(barW, i)
-            drawText(m, scheme.onSurfaceVariant, Offset(cx - m.size.width / 2f, cy - m.size.height / 2f))
+            // 🔴 边缘感知对齐（2026-10-12 实测修复）：标签盒限制在绘图区 [plotL, plotR] 内——
+            //    左端不越界（否则与 Y 轴「0」标签在原点相撞），右端不整体左移（旧实现右端
+            //    coerce 到画布宽会把末标签生生挤进倒数第二个标签怀里）。区间内保持锚点居中。
+            val left = when {
+                cx - m.size.width / 2f < frame.plotL -> frame.plotL
+                cx + m.size.width / 2f > frame.plotR -> frame.plotR - m.size.width
+                else -> cx - m.size.width / 2f
+            }
+            drawText(m, scheme.onSurfaceVariant, Offset(left, cy - m.size.height / 2f))
         }
     }
 }
@@ -136,10 +150,16 @@ private val labelReserve = 18.dp
 fun BarChart(
     data: List<Pair<String, Double>>,
     modifier: Modifier = Modifier,
+    contentDescription: String? = null,
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
     val isEmpty = data.isEmpty() || data.all { it.second <= 0.0 }
-    Box(modifier = modifier.fillMaxWidth().height(160.dp)) {
+    val mod = if (contentDescription != null) {
+        modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        modifier
+    }
+    Box(modifier = mod.fillMaxWidth().height(160.dp)) {
         if (isEmpty) {
             emptyContent?.invoke()
             return@Box
@@ -204,11 +224,17 @@ fun LineChart(
     yLabel: (Double) -> String = { String.format(Locale.US, "%.2f", it) },
     confidence: List<ClosedFloatingPointRange<Double>?> = List(data.size) { null },
     baseline: Double? = null,
+    contentDescription: String? = null,
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
     val present = data.filterNotNull()
     val isEmpty = present.isEmpty()
-    Box(modifier = modifier.fillMaxWidth().height(160.dp)) {
+    val mod = if (contentDescription != null) {
+        modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        modifier
+    }
+    Box(modifier = mod.fillMaxWidth().height(160.dp)) {
         if (isEmpty) {
             emptyContent?.invoke()
             return@Box
@@ -324,13 +350,19 @@ fun ActivityHoursChart(
     currentHour: Int,
     hourLabels: List<String>,
     modifier: Modifier = Modifier,
+    contentDescription: String? = null,
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
     require(hourLabels.size == HOUR_ANCHORS.size) {
         "hourLabels.size(${hourLabels.size}) must == HOUR_ANCHORS.size(${HOUR_ANCHORS.size})"
     }
     val isEmpty = counts.isEmpty() || counts.all { it <= 0 }
-    Box(modifier = modifier.fillMaxWidth().height(96.dp)) {
+    val mod = if (contentDescription != null) {
+        modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        modifier
+    }
+    Box(modifier = mod.fillMaxWidth().height(96.dp)) {
         if (isEmpty) {
             emptyContent?.invoke()
             return@Box

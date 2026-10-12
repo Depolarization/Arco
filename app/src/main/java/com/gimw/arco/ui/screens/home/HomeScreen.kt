@@ -61,6 +61,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -224,7 +228,8 @@ private fun HomeContent(vm: HomeViewModel) {
 
 // ── 个人信息卡（顶部：官方权威量 + 当前赛季段位身份）──────────────
 private val ProfileAvatarSize = 56.dp
-private val ProfileBadgeSize = 28.dp
+/** 与右侧两行文本等高（titleSmall 20dp + bodySmall 16dp）= 36dp。 */
+private val ProfileBadgeSize = 36.dp
 
 @Composable
 private fun ProfileCard(card: HomeProfileCard) {
@@ -248,13 +253,15 @@ private fun ProfileCard(card: HomeProfileCard) {
                         maxLines = 1,
                     )
                 }
-                // F2 项3.1：段位小徽章移到 段位名/分数 两行文本的左边（徽章 | 右对齐文本堆）
+                // F2 项3.1：段位小徽章移到 段位名/分数 两行文本的左边（徽章 | 文本堆）。
+                // F2.1（2026-10-12 用户实测）：文本堆改左对齐——右对齐时两行右端参差、
+                //    与徽章间距视觉失衡；左对齐后两行左缘齐整、紧跟徽章。
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     rank?.let {
                         RankBadge(tier = it.tier, size = ProfileBadgeSize)
                         Spacer(Modifier.width(ArcoSpacing.sm))
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    Column(horizontalAlignment = Alignment.Start) {
                         Text(
                             rank?.let { tierNameOf(it.tier) } ?: EM_DASH,
                             style = MaterialTheme.typography.titleSmall,
@@ -460,6 +467,10 @@ private fun SheetRow(label: String, subtitle: String? = null, selected: Boolean,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .semantics {
+                this.selected = selected
+                role = Role.RadioButton
+            }
             .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -486,8 +497,8 @@ private fun SheetRow(label: String, subtitle: String? = null, selected: Boolean,
 // ── 同步条件条（§8.3 状态表 2）────────────────────────────────────
 @Composable
 private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Unit) {
-    Card(shape = RoundedCornerShape(12.dp)) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Card(shape = RoundedCornerShape(ArcoShapes.card)) {
+        Column(modifier = Modifier.padding(ArcoSpacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.home_stale_sync_body, days),
@@ -624,6 +635,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
         when (metric) {
             TrendMetric.COUNTS -> BarChart(
                 data = buckets.map { it.label to it.matchCount.toDouble() },
+                contentDescription = stringResource(R.string.home_section_trend),
                 emptyContent = empty,
             )
 
@@ -639,6 +651,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                     if (b.winCount + b.loseCount > 0) wilsonBounds(b.winCount, b.loseCount) else null
                 },
                 baseline = 0.5,
+                contentDescription = stringResource(R.string.home_section_trend),
                 emptyContent = empty,
             )
 
@@ -656,6 +669,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                         if (kt.size >= 2 && kt[1] - kt[0] < 1.0) String.format(Locale.US, "%.1f", it)
                         else String.format(Locale.US, "%.0f", it)
                     },
+                    contentDescription = stringResource(R.string.home_section_trend),
                     emptyContent = empty,
                 )
             }
@@ -685,6 +699,7 @@ private fun RhythmSection(
                 counts = summary.hourCounts.toIntArray(),
                 currentHour = currentHour,
                 hourLabels = hourAnchors.map { stringResource(R.string.home_hour_label, it) },
+                contentDescription = stringResource(R.string.home_active_hours),
                 emptyContent = ChartEmpty(),
             )
         }
