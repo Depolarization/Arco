@@ -35,7 +35,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
 
@@ -253,7 +252,6 @@ fun LineChart(
     baseline: Double? = null,
     contentDescription: String? = null,
     emptyContent: (@Composable () -> Unit)? = null,
-    yGutterFloorPx: Float? = null,
 ) {
     val present = data.filterNotNull()
     val isEmpty = present.isEmpty()
@@ -277,9 +275,9 @@ fun LineChart(
             val labelGap = with(density) { 6.dp.toPx() }
             val edgePx = with(density) { 6.dp.toPx() }
             val yLabelWidth = axis.ticks.maxOf { t -> measurer.measure(yLabel(t), labelStyle).size.width }
-            // 左沟 = max(自测 Y 标签宽 + 间隙, section 公共下界) ⇒ 胜率/KDA 两图左缘严格一致
-            // （公共下界按胜率固定刻度 "100%" 测得；KDA 自测通常更窄， floor 保证两图对齐）
-            val plotLpx = max(yLabelWidth + labelGap, yGutterFloorPx ?: 0f)
+            // 左沟 = 本图 Y 标签实测宽 + 间隙（R5-b 2026-10-13 用户裁决：趋势三图各自成卡、
+            // 各图自测 gutter，不再套公共下界 ⇒ KDA（"15"）与场次（"40"）同档，胜率（"100%"）最宽）
+            val plotLpx = yLabelWidth + labelGap
             val plotRpx = size.width - edgePx
             // R3 零 inset + R4 桶心锚点：折线顶点/置信带/标签全部走 x_i = plotL + plotW·(i+0.5)/n，
             // 与 BarChart 柱心公式完全同构（旧端点式 i/(n-1) 使换指标时首元素位置跳 ~半槽）。

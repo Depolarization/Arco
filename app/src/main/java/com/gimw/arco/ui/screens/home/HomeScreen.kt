@@ -41,10 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -60,13 +57,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,13 +103,6 @@ import java.util.Locale
 private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
 
 private const val MILLIS_PER_DAY = 86_400_000L
-
-/**
- * 胜率刻度标签固定集（与 TrendSection 胜率图 yTicks 一一对应，%.0f%% 格式）。
- * 用于预算趋势区三张图的公共左沟宽度：它是三个指标里最宽的 Y 标签集，
- * 以其最宽项（"100%"）定沟宽 ⇒ 三图 plotL 严格一致、且任何图都不会被裁切。
- */
-private val WIN_RATE_TICK_LABELS = listOf("0%", "25%", "50%", "75%", "100%")
 
 @Composable
 fun HomeScreen() {
@@ -616,51 +604,23 @@ private fun LegendCell(label: String, count: Int, share: String, modifier: Modif
 }
 
 // ── 分区 B · 趋势 ────────────────────────────────────────────────
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrendSection(buckets: List<TrendBucket>) {
-    val metrics = TrendMetric.values()
-    var selectedIndex by rememberSaveable { mutableStateOf(0) }
-    // 🔴 公共左沟（2026-10-13）：仅对齐胜率与 KDA 两张折线图（两者 Y 标签都是数字刻度，
-    //    最宽的是胜率固定集 "100%"）。取其最宽 + 6dp 作为两图 plotL 下界 ⇒ 切换指标绘图区零跳变。
-    //    🔴 柱图（场次）不参与：实测强推公共左沟把场次绘图区左缘右移 ~120px、偏差更大，
-    //    用户裁决场次保留旧设计（自测左沟）——见 ArcoCharts.kt BarChart 回退注释。
-    val gutterMeasurer = rememberTextMeasurer()
-    val gutterLabelStyle = MaterialTheme.typography.labelSmall.tabularNumbers()
-    val yGutterFloorPx = with(gutterMeasurer) {
-        WIN_RATE_TICK_LABELS.maxOf { lbl ->
-            measure(lbl, gutterLabelStyle).size.width
-        } + with(LocalDensity.current) { 6.dp.toPx() }
-    }
-    SectionCard(R.string.home_section_trend) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            metrics.forEachIndexed { index, metric ->
-                SegmentedButton(
-                    selected = index == selectedIndex,
-                    onClick = { selectedIndex = index },
-                    shape = SegmentedButtonDefaults.itemShape(index, metrics.size),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        stringResource(metricLabelRes(metric)),
-                        maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(ArcoSpacing.md))
-        val metric = metrics[selectedIndex.coerceIn(metrics.indices)]
-        val empty: @Composable () -> Unit = ChartEmpty()
-        when (metric) {
-            TrendMetric.COUNTS -> BarChart(
+    // R5-b（2026-10-13 用户裁决）：三图各自成卡 ⇒ 无共容器、无 tab；每图按自身 Y 标签自测左沟，
+    // KDA（"15"）与场次（"40"）同档，胜率（"100%"）最宽。域/刻度/置信带/基准线参数逐字保留。
+    val empty: @Composable () -> Unit = ChartEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+        SectionCard(R.string.home_metric_counts) {
+            BarChart(
                 data = buckets.map { it.label to it.matchCount.toDouble() },
-                contentDescription = stringResource(R.string.home_section_trend),
+                contentDescription = stringResource(R.string.home_metric_counts),
                 emptyContent = empty,
             )
+        }
 
-            // 胜率：固定 0–100% 域 + 95% Wilson 置信带（D6），50% 基准虚线
-            TrendMetric.WIN_RATE -> LineChart(
+        // 胜率：固定 0–100% 域 + 95% Wilson 置信带（D6），50% 基准虚线
+        SectionCard(R.string.home_metric_win_rate) {
+            LineChart(
                 data = buckets.map { it.winRate },
                 xLabels = buckets.map { it.label },
                 fixedMin = 0.0,
@@ -671,39 +631,30 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                     if (b.winCount + b.loseCount > 0) wilsonBounds(b.winCount, b.loseCount) else null
                 },
                 baseline = 0.5,
-                contentDescription = stringResource(R.string.home_section_trend),
+                contentDescription = stringResource(R.string.home_metric_win_rate),
                 emptyContent = empty,
-                yGutterFloorPx = yGutterFloorPx,
             )
+        }
 
-            // KDA：0 基 + niceTicks 定域，步长 <1 时标签走 1 位小数
-            TrendMetric.KDA -> {
-                val kmax = buckets.mapNotNull { it.kda }.maxOrNull()
-                val kt = if (kmax != null) niceTicks(0.0, kmax) else listOf(0.0)
-                LineChart(
-                    data = buckets.map { it.kda },
-                    xLabels = buckets.map { it.label },
-                    fixedMin = 0.0,
-                    fixedMax = kt.last(),
-                    yTicks = kt,
-                    yLabel = {
-                        if (kt.size >= 2 && kt[1] - kt[0] < 1.0) String.format(Locale.US, "%.1f", it)
-                        else String.format(Locale.US, "%.0f", it)
-                    },
-                    contentDescription = stringResource(R.string.home_section_trend),
-                    emptyContent = empty,
-                    yGutterFloorPx = yGutterFloorPx,
-                )
-            }
+        // KDA：0 基 + niceTicks 定域，步长 <1 时标签走 1 位小数
+        SectionCard(R.string.home_metric_kda) {
+            val kmax = buckets.mapNotNull { it.kda }.maxOrNull()
+            val kt = if (kmax != null) niceTicks(0.0, kmax) else listOf(0.0)
+            LineChart(
+                data = buckets.map { it.kda },
+                xLabels = buckets.map { it.label },
+                fixedMin = 0.0,
+                fixedMax = kt.last(),
+                yTicks = kt,
+                yLabel = {
+                    if (kt.size >= 2 && kt[1] - kt[0] < 1.0) String.format(Locale.US, "%.1f", it)
+                    else String.format(Locale.US, "%.0f", it)
+                },
+                contentDescription = stringResource(R.string.home_metric_kda),
+                emptyContent = empty,
+            )
         }
     }
-}
-
-@StringRes
-private fun metricLabelRes(metric: TrendMetric): Int = when (metric) {
-    TrendMetric.COUNTS -> R.string.home_metric_counts
-    TrendMetric.WIN_RATE -> R.string.home_metric_win_rate
-    TrendMetric.KDA -> R.string.home_metric_kda
 }
 
 // ── 分区 C · 节奏（T9 §5：拆两张卡）────────────────────────────

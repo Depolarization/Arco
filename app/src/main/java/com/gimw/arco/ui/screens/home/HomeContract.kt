@@ -40,8 +40,6 @@ data class TrendBucket(
     val loseCount: Int,
 )
 
-enum class TrendMetric { COUNTS, WIN_RATE, KDA }
-
 /** §8.0.4 自适应粒度：窗口 ≤60 天按天、≤365 按周、>365 按月。 */
 enum class TrendGranularity { DAY, WEEK, MONTH }
 
