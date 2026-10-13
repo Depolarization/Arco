@@ -346,17 +346,13 @@ private fun RecordsEmpty(modifier: Modifier = Modifier) {
  * 且总预算容得下最窄屏」，是粗粒度口径、非像素级字体度量（GIGI 纪律：列宽靠单测钉死，不靠肉眼）。
  */
 internal object RecordsColumnMetrics {
-    val barWidth = 6.dp
-    val barHeight = 40.dp
-    val barCorner = 3.dp
-
-    // 左色条已删（2026-10-12 用户实测裁决：状态列「胜利/失败」已语义着色，左侧条冗余）⇒
-    //   leftInset 归零，时间列左缘直接落在页面 16dp 水平边距上，与其它内容左缘齐平。
-    // 右色条保留：完成/未完成中性灰档是状态列文字之外的第二编码（缺失侧留等宽透明槽保列对齐）。
-    val edgeInnerPad = 8.dp
+    // 双侧色条均已删（2026-10-13 用户实测裁决：左条与状态列「胜利/失败」着色冗余；
+    // 右条与状态列「完成/未完成」灰字冗余）⇒ 行首/行尾直接落在页面 16dp 水平边距上，
+    // 左右边距相等、各列与页面其它内容两缘齐平。
+    val edgeInnerPad = 0.dp
     val edgeOuterPad = 0.dp
-    val leftInset = 0.dp                                   // 0dp：无左条、无左内衬（左条已删）
-    val rightInset = edgeInnerPad + barWidth + edgeOuterPad   // 14dp
+    val leftInset = 0.dp
+    val rightInset = 0.dp
 
     const val timeColumnWeight = 1f
     val resultWidth = 48.dp
@@ -396,14 +392,13 @@ private fun RecordsTableHeader() {
             .padding(vertical = ArcoSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 左色条已删 ⇒ 无左侧占位；表头与数据行都从 16dp 页面边距起排（时间列左缘对齐）。
+        // 双侧色条均已删 ⇒ 无左右占位；表头与数据行都从 16dp 页面边距起排、到 16dp 收尾。
         HeaderCell(stringResource(R.string.records_col_time), Modifier.weight(m.timeColumnWeight))
         HeaderCell(stringResource(R.string.records_col_result), Modifier.width(m.resultWidth))
         HeaderCell(stringResource(R.string.records_col_score), Modifier.width(m.scoreWidth))
         HeaderCell(stringResource(R.string.records_col_k), Modifier.width(m.kdaWidth))
         HeaderCell(stringResource(R.string.records_col_d), Modifier.width(m.kdaWidth))
         HeaderCell(stringResource(R.string.records_col_a), Modifier.width(m.kdaWidth))
-        Spacer(Modifier.width(m.rightInset))
     }
 }
 
@@ -419,8 +414,8 @@ private fun HeaderCell(text: String, modifier: Modifier) {
 }
 
 // ── 单行材料（去边框化：Card + 圆角 + 容器底色 ⇒ Row + clickable + surface）──
-//    右条=完成/未知（中性灰满档）/未完成（中性灰浅档，与 SegmentedBar 同源）；缺失侧留透明槽保列对齐。
-//    左条（胜/负语义红绿）已删：状态列「胜利/失败」文字已带语义色，双编码冗余（2026-10-12 用户实测裁决）。
+//    双侧色条均已删（2026-10-13 用户实测裁决）：左条与状态列「胜利/失败」语义色冗余、
+//    右条与状态列「完成/未完成」灰字冗余；删后左右边距相等（各 16dp 页边）。
 
 /** 行三态 → 五档：胜/负（左条 + 状态列「胜利/失败」）；完成/未完成（右条中性灰 + 状态列灰字）；未知（按完成口径：右条同完成、状态列显示「完成」）。 */
 internal enum class GameCardTone { Win, Lose, Finished, Unfinished, Unknown }
@@ -443,12 +438,6 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
     val tone = cardToneFor(group.own.result)
     val semantic = LocalSemanticColors.current
     val neutral = MaterialTheme.colorScheme.onSurfaceVariant
-    // 左色条已删（见 RecordsColumnMetrics 注释）：行首直接是时间列。
-    val rightBarColor: Color? = when (tone) {
-        GameCardTone.Finished, GameCardTone.Unknown -> neutral
-        GameCardTone.Unfinished -> neutral.copy(alpha = 0.5f)
-        else -> null
-    }
     val isNeutral = (tone == GameCardTone.Finished) || (tone == GameCardTone.Unfinished) || (tone == GameCardTone.Unknown)
     Row(
         modifier = Modifier
@@ -459,6 +448,7 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
             .padding(horizontal = ArcoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 双侧色条均已删：行首时间列、行尾 A 列，左右都直接落在 16dp 页面边距上。
         Text(
             text = formatClock(group.playAt),
             modifier = Modifier.weight(m.timeColumnWeight),
@@ -475,21 +465,7 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
         DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth))
         DataCell(if (isNeutral) "/" else kdaCell(group.own.death), Modifier.width(m.kdaWidth))
         DataCell(if (isNeutral) "/" else kdaCell(group.own.assist), Modifier.width(m.kdaWidth))
-
-        Spacer(Modifier.width(m.edgeInnerPad))
-        if (rightBarColor != null) BarSlot(m, rightBarColor) else Spacer(Modifier.width(m.barWidth))
-        Spacer(Modifier.width(m.edgeOuterPad))
     }
-}
-
-@Composable
-private fun BarSlot(m: RecordsColumnMetrics, color: Color) {
-    Box(
-        Modifier
-            .width(m.barWidth)
-            .height(m.barHeight)
-            .background(color, RoundedCornerShape(m.barCorner)),
-    )
 }
 
 @Composable

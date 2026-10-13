@@ -141,6 +141,13 @@ P0 = 纯 SQL 三档闸：单次批量 ≤500 · 每用户 ≤50000 · 全表硬�
 - 🔴 **androidTest R8 纪律第 6 条（新）**：测试侧**不许用任何 stdlib 非内联扩展/顶层函数**（`isNullOrBlank`/`isBlank`/`take`/`trim`/`String.format`…）——R8 会把 app dex 里该方法在自己调用点内联后**整条删除**，测试 dex 引用落空 ⇒ `NoSuchMethodError`。「app 自己也在用」不构成幸存证据。空白判断等一律自实现（`isBlankJava`）。
 - 🔴 **MIUI 装机路径**：`adb install` 被 `INSTALL_FAILED_USER_RESTRICTED` 拦（USB 安装限制；锁屏系统对话框 shell 身份注入不了 input）⇒ 已 root 设备走 **push + `su -c 'pm install -r --user 0'`**。
 
+### 🔴 v0.1.0 首发状态（2026-10-13）
+
+- **评估结论**（`ARCO-首发可行性评估-2026-10-13.md`）：**可发布**；上线前 P0 保活 cron + P1 DB 容量日报（约 1 人天）；200 人免费档可支撑 6 个月+。
+- **推包位置**：`C:/Users/oscur/Desktop/Arco-0.1.0-release.apk`（4.12 MB，versionCode 1，315 单测全过，mapping 已归档 `.agent_work/mapping/` 不入库）。
+- **图表轴标签最终算法**（ArcoCharts.kt）：抽样 = 等分取整 `round(j*(count-1)/(n-1))`；绘图区两端按首末标签半宽 inset ⇒ 边缘标签也锚点居中（旧 clamp 会把首末内推半字宽 ⇒ 两端间距紧 ~25%）。像素取证法：`adb pull` + PIL 量标签盒中心距。
+- **逐局记录双侧色条均已删**（左=胜负语义色冗余、右=完成/未完成灰字冗余）⇒ 左右边距均 16dp。
+
 ### 写 PG 守卫的三铁律
 
 1. **函数必须 `SECURITY DEFINER`** —— 否则函数里 `count(*)` 受调用者 RLS 限制只看得到自己那几行，**全表闸形同虚设**；

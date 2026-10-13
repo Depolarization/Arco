@@ -50,24 +50,23 @@ class RecordsColumnMetricsTest {
         )
     }
 
-    /** 色条尺寸与时间权重合理性（防手滑改成 0/负）。左条已删 ⇒ leftInset 恒 0。 */
+    /** 双侧 inset 归零 + 时间权重合理（防手滑改成负）。左/右色条均已删（2026-10-13）。 */
     @Test
     fun barMetricsAreSane() {
-        assertTrue(m.barWidth.value > 0f)
-        assertTrue(m.barHeight.value > 0f)
         assertTrue(m.leftInset.value == 0f)
-        assertTrue(m.rightInset.value > 0f)
+        assertTrue(m.rightInset.value == 0f)
         assertTrue(m.timeColumnWeight > 0f)
     }
 
     /**
-     * 右色条外缘必须正好落在规格 §8.0.2 的「页面水平边距 16dp」上：
-     * 外层 Row 已有 padding(horizontal = ArcoSpacing.lg)=16dp ⇒ 内侧 edgeOuterPad 必须归零，
-     * 否则右色条会从 16dp 再往里缩、与页面其它内容右缘不齐（右侧总缩进 16 + (8+6+0) = 30dp）。
-     * （左侧条已删，行首直接是时间列，左缘同样落在 16dp 上。）
+     * 行首/行尾必须正好落在规格 §8.0.2 的「页面水平边距 16dp」上：
+     * 外层 Row 已有 padding(horizontal = ArcoSpacing.lg)=16dp ⇒ 内侧 edgeOuterPad /
+     * edgeInnerPad / 双侧色条占位都必须归零，否则内容会从 16dp 再往里缩、与页面其它内容
+     * 两缘不齐。（2026-10-13：左右边距相等，各 16dp。）
      */
     @Test
     fun edgeBarSitsOnPageHorizontalMargin() {
         assertTrue(m.edgeOuterPad.value == 0f)
+        assertTrue(m.edgeInnerPad.value == 0f)
     }
 }

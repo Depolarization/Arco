@@ -35,27 +35,53 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.round
 
-// X 轴标签等间隔抽样（首末必显）：按可用宽度和估算标签宽算最多能放几个，再决定步长。
-// 🔴 末标签防挤：末索引若与上一个已选索引距离不足一个步长，**替换掉上一个**而非两个挤在右端
-//   （旧实现无条件 add(count-1)，20 点/步长 3 时 18 与 19 相邻 ⇒ 「10-09 10-12」叠字，实测）。
+// X 轴标签抽样：先按可用宽度定步长，再**等分取整**把标签均匀撒到 [0, count-1] 上。
+// 🔴 旧实现「步进累加 + 末必显 add」会把余量全堆到末端（20 点/步长 3 ⇒ 18 与 19 相邻叠字），
+//    且抽样间隙本身不均。等分取整让首末必显、取整误差均摊到每个间隙（实测 7 点全显、
+//    21 点步长 4 ⇒ 0/4/8/12/16/20，中心间距完全一致）。
 private fun sampleLabelIndices(count: Int, maxLabels: Int): List<Int> {
     if (count <= 0) return emptyList()
     if (maxLabels < 2) return listOf(0)
     if (count <= maxLabels) return (0 until count).toList()
     val stride = ceil((count - 1).toDouble() / (maxLabels - 1)).toInt().coerceAtLeast(1)
+    // 该步长下实际放得下的标签数（≥2 才等分得开）
+    val n = ((count - 1) / stride + 1).coerceIn(2, count)
     val out = LinkedHashSet<Int>()
-    var i = 0
-    while (i < count - 1) {
-        out.add(i)
-        i += stride
+    var j = 0
+    while (j < n) {
+        out.add(round(j * (count - 1).toDouble() / (n - 1)).toInt().coerceIn(0, count - 1))
+        j++
     }
-    // 末必显；与上一个过近（< stride）则替换上一个，保证右端两个标签至少差一个步长
-    val last = count - 1
-    val prev = out.lastOrNull()
-    if (prev != null && last - prev < stride) out.remove(prev)
-    out.add(last)
     return out.toList().sorted()
+}
+
+/**
+ * 首末 X 标签的**居中所需半宽 inset**（左, 右）：把绘图区两端各让出半个标签宽，
+ * 边缘标签就能以锚点居中绘制且不出画布 ⇒ 标签间距与中间完全一致。
+ *
+ * 🔴 旧实现用「标签盒边界 clamp」防出界，首末标签各被内推半个字宽：7 天视图两端间隙
+ *    比中间小 ~25%（实测中心距 [101,122,132,129,123,103]），「10-07 10-08」糊成一片；
+ *    20 天视图同样「两边稠密、中间稀疏」。inset 方案让间隙回归锚点均匀。
+ *    附带收益：X 标签盒起点 ≥ yLabelWidth+gutter，与 Y 轴标签天然不再相撞。
+ * 柱图首锚点在 plotL+slot/2 处、离边界更近，只需补足与半字宽的差额。
+ */
+private fun edgeLabelInsets(
+    sampled: List<Int>,
+    xLabels: List<String>,
+    barSlots: Boolean,
+    plotW: Float,
+    xCount: Int,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    labelStyle: TextStyle,
+): Pair<Float, Float> {
+    if (sampled.isEmpty() || xLabels.isEmpty()) return 0f to 0f
+    val wFirst = measurer.measure(xLabels[sampled.first()], labelStyle).size.width
+    val wLast = measurer.measure(xLabels[sampled.last()], labelStyle).size.width
+    val edgeGap = if (barSlots) plotW / xCount.coerceAtLeast(1) / 2f else 0f
+    return max(0f, wFirst / 2f - edgeGap) to max(0f, wLast / 2f - edgeGap)
 }
 
 // ── 统一坐标骨架（T9 §4）────────────────────────────────────────
@@ -107,6 +133,7 @@ private fun DrawScope.drawFrame(
     xCount: Int,
     barSlots: Boolean,
     xLabels: List<String>,
+    sampled: List<Int>,
     xLabelAt: (Float, Int) -> Float,
     yLabel: (Double) -> String = ::fmtTick,
 ) {
@@ -122,21 +149,15 @@ private fun DrawScope.drawFrame(
     }
     drawLine(scheme.outlineVariant, Offset(frame.plotL, frame.plotB), Offset(frame.plotR, frame.plotB), axisW)
 
-    if (xLabels.isNotEmpty()) {
-        val maxLabels = (frame.plotW / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
+    if (sampled.isNotEmpty()) {
         val reservePx = with(density) { labelReserve.toPx() }
         val cy = frame.plotB + reservePx / 2f
-        sampleLabelIndices(xCount, maxLabels).forEach { i ->
+        // sampled 由调用方按「等分取整 + 边缘 inset 后的最终绘图区」预算；
+        // 边缘标签已被 inset 保证可以锚点居中，clamp 仅作理论兜底。
+        sampled.forEach { i ->
             val m = measurer.measure(xLabels[i], labelStyle)
             val cx = xLabelAt(barW, i)
-            // 🔴 边缘感知对齐（2026-10-12 实测修复）：标签盒限制在绘图区 [plotL, plotR] 内——
-            //    左端不越界（否则与 Y 轴「0」标签在原点相撞），右端不整体左移（旧实现右端
-            //    coerce 到画布宽会把末标签生生挤进倒数第二个标签怀里）。区间内保持锚点居中。
-            val left = when {
-                cx - m.size.width / 2f < frame.plotL -> frame.plotL
-                cx + m.size.width / 2f > frame.plotR -> frame.plotR - m.size.width
-                else -> cx - m.size.width / 2f
-            }
+            val left = (cx - m.size.width / 2f).coerceIn(0f, size.width - m.size.width)
             drawText(m, scheme.onSurfaceVariant, Offset(left, cy - m.size.height / 2f))
         }
     }
@@ -175,9 +196,18 @@ fun BarChart(
             val yLabelWidth = yAxis.ticks.maxOf { t -> measurer.measure(fmtTick(t), labelStyle).size.width }
             val plotLpx = yLabelWidth + labelGap
             val plotRpx = size.width - with(density) { 6.dp.toPx() }
+            val labels = data.map { it.first }
+            // 先抽样 + 量首末标签宽 ⇒ 两端各让半字宽（edgeLabelInsets），再建 frame。
+            // 顺序不可换：inset 要改 plotL/plotR，而 data 与 drawFrame 都按最终 frame 画。
+            val maxLabels = ((plotRpx - plotLpx) / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
+            val sampled = sampleLabelIndices(data.size, maxLabels)
+            val (insetL, insetR) = edgeLabelInsets(
+                sampled, labels, barSlots = true,
+                plotW = plotRpx - plotLpx, xCount = data.size, measurer = measurer, labelStyle = labelStyle,
+            )
             val frame = ChartFrame(
-                plotL = plotLpx,
-                plotR = plotRpx,
+                plotL = plotLpx + insetL,
+                plotR = plotRpx - insetR,
                 plotT = with(density) { 2.dp.toPx() },
                 plotB = size.height - with(density) { labelReserve.toPx() },
                 lo = yAxis.lo,
@@ -203,7 +233,8 @@ fun BarChart(
                 scheme = scheme,
                 xCount = data.size,
                 barSlots = true,
-                xLabels = data.map { it.first },
+                xLabels = labels,
+                sampled = sampled,
                 xLabelAt = { slotW, i -> frame.plotL + slotW * (i + 0.5f) },
             )
         }
@@ -250,9 +281,17 @@ fun LineChart(
             val yLabelWidth = axis.ticks.maxOf { t -> measurer.measure(yLabel(t), labelStyle).size.width }
             val plotLpx = yLabelWidth + labelGap
             val plotRpx = size.width - with(density) { 6.dp.toPx() }
+            // 先抽样 + 量首末标签宽 ⇒ 两端各让半字宽，让边缘标签也以锚点居中（首锚点=plotL、
+            // 末锚点=plotR，不 inset 就会被 clamp 内推半个字宽 ⇒ 两端间隙比中间紧一截）。
+            val maxLabels = ((plotRpx - plotLpx) / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
+            val sampled = sampleLabelIndices(data.size, maxLabels)
+            val (insetL, insetR) = edgeLabelInsets(
+                sampled, xLabels, barSlots = false,
+                plotW = plotRpx - plotLpx, xCount = data.size, measurer = measurer, labelStyle = labelStyle,
+            )
             val frame = ChartFrame(
-                plotL = plotLpx,
-                plotR = plotRpx,
+                plotL = plotLpx + insetL,
+                plotR = plotRpx - insetR,
                 plotT = with(density) { 2.dp.toPx() },
                 plotB = size.height - with(density) { labelReserve.toPx() },
                 lo = axis.lo,
@@ -307,6 +346,7 @@ fun LineChart(
                 xCount = data.size,
                 barSlots = false,
                 xLabels = xLabels,
+                sampled = sampled,
                 xLabelAt = { _, i -> xAt(i) },
                 yLabel = yLabel,
             )
