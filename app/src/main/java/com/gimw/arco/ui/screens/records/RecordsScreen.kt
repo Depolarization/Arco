@@ -1,6 +1,6 @@
 // 逐局记录页（T9 §6.1/§6.2）：BottomSheetScaffold 常驻 dock（peek 80 = 手柄 24 + 标题栏 56）+ 当天对局表格行。
 // 🔴 档位由用户手势独占：本文件绝不 expand()/partialExpand()/animateTo 改 sheetState；切日只换内容。
-// 🔴 scaffold 底色走 surface（本页要底色，与 GIGI 透明场景不同）；0.6 展开高系数照 GIGI BoxWithConstraints 做法。
+// 🔴 scaffold 底色走 surface（本页要底色，与 GIGI 透明场景不同）；展开高系数 0.85 照 GIGI BoxWithConstraints 做法。
 package com.gimw.arco.ui.screens.records
 
 import android.app.Application
@@ -126,8 +126,10 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
         },
         sheetContent = {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                // 展开态内容列高 = 0.6 容器 − 手柄 24（手柄 24 + 标题栏 56 = peek 80），下限标题栏 56
-                val contentHeight = (maxHeight.value * 0.6f - 24f).coerceAtLeast(56f).dp
+                // 展开态内容列高 = 0.85 容器 − 手柄 24（手柄 24 + 标题栏 56 = peek 80），下限标题栏 56
+                // 2026-10-13 用户裁决：0.6 → 0.85，一屏多看约 6–7 行（13–14 行 → ≈20 行），
+                // 顶部仍留少量露出以保留「可拖拽收起」的视觉暗示。
+                val contentHeight = (maxHeight.value * 0.85f - 24f).coerceAtLeast(56f).dp
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -357,10 +359,11 @@ internal object RecordsColumnMetrics {
     const val timeColumnWeight = 1f
     val resultWidth = 48.dp
     val scoreWidth = 50.dp
-    // K/D/A：数值恒在 0–40（两位 ASCII 数字）⇒ 列宽 = 2×9dp 字宽 + 4dp 最小余量。
-    // 配合 DataCell 右对齐，A 列数值右缘恒落在 16dp 页边距上（左右边距严格相等、
-    // 不随位数跳动；仅缩宽不改对齐时左对齐 1 位仍余 ~29dp，不达标——2026-10-13 用户实测）。
-    val kdaWidth = 22.dp
+    // K/D/A：数值恒在 0–40（两位 ASCII 数字）⇒ 列宽 = 2×9dp 字宽 + 10dp 余量 = 28dp。
+    // 2026-10-13 用户实测：22dp（仅 4dp 余量）三列相邻时数字间距过窄、拥挤 ⇒ 加宽。
+    // 2026-10-13 用户裁决：改左对齐（与分数列一致），放弃原先「DataCell 右对齐 ⇒ A 列数值右缘
+    // 恒贴 16dp 页边距 ⇒ 左右边距严格相等、不随位数跳动」的特性；改后右边距随位数变化。
+    val kdaWidth = 28.dp
 
     // —— 余量估算系数（labelSmall / tabularNumbers 口径）——
     const val CJK_CHAR_DP = 14f
@@ -399,9 +402,9 @@ private fun RecordsTableHeader() {
         HeaderCell(stringResource(R.string.records_col_time), Modifier.weight(m.timeColumnWeight))
         HeaderCell(stringResource(R.string.records_col_result), Modifier.width(m.resultWidth))
         HeaderCell(stringResource(R.string.records_col_score), Modifier.width(m.scoreWidth))
-        HeaderCell(stringResource(R.string.records_col_k), Modifier.width(m.kdaWidth), align = TextAlign.End)
-        HeaderCell(stringResource(R.string.records_col_d), Modifier.width(m.kdaWidth), align = TextAlign.End)
-        HeaderCell(stringResource(R.string.records_col_a), Modifier.width(m.kdaWidth), align = TextAlign.End)
+        HeaderCell(stringResource(R.string.records_col_k), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(R.string.records_col_d), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(R.string.records_col_a), Modifier.width(m.kdaWidth))
     }
 }
 
@@ -466,9 +469,9 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
             GameCardTone.Unfinished -> DataCell(stringResource(R.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
         }
         DataCell(scoreCell(group.scoreAfter), Modifier.width(m.scoreWidth))
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth), align = TextAlign.End)
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.death), Modifier.width(m.kdaWidth), align = TextAlign.End)
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.assist), Modifier.width(m.kdaWidth), align = TextAlign.End)
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.death), Modifier.width(m.kdaWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.assist), Modifier.width(m.kdaWidth))
     }
 }
 

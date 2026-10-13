@@ -11,6 +11,16 @@ class RecordsColumnMetricsTest {
 
     private val m = RecordsColumnMetrics
 
+    private companion object {
+        /**
+         * K/D/A 专用最小余量。2026-10-13 用户实测「三列拥挤」⇒ 列宽 22 → 28dp，同时把该列余量口径
+         * 从 4dp 提到 8dp，钉死防回归「又改窄」。
+         * 🔴 不改全局 MIN_MARGIN_DP(=4)：它被状态列/分数列断言共用，提到 8 会让那两条失败
+         * （状态列最坏 42+8=50 > 48；分数列 45+8=53 > 50）。
+         */
+        const val KDA_MIN_MARGIN_DP = 8f
+    }
+
     private fun assertFits(name: String, width: androidx.compose.ui.unit.Dp, required: Float) {
         assertTrue(
             "$name 列宽 ${width.value}dp 需 ≥ 最坏内容 ${required}dp + 余量 ${m.MIN_MARGIN_DP}dp",
@@ -31,11 +41,14 @@ class RecordsColumnMetricsTest {
         assertFits("分数", m.scoreWidth, worst)
     }
 
-    /** K/D/A 列：表头单个拉丁字母，数据最坏 2 位数字，取二者较宽。 */
+    /** K/D/A 列：表头单个拉丁字母，数据最坏 2 位数字，取二者较宽；余量走本列专用 8dp 口径。 */
     @Test
     fun kdaColumnFitsHeaderAndWidestNumber() {
         val worst = maxOf(m.latinRun(1), m.digitRun(m.MAX_KDA_DIGITS))
-        assertFits("K/D/A", m.kdaWidth, worst)
+        assertTrue(
+            "K/D/A 列宽 ${m.kdaWidth.value}dp 需 ≥ 最坏内容 ${worst}dp + 余量 ${KDA_MIN_MARGIN_DP}dp",
+            m.kdaWidth.value >= worst + KDA_MIN_MARGIN_DP,
+        )
     }
 
     /** 总预算：固定占位（左右色条槽 + 定宽列）在最窄屏上仍给时间列留出最小可见宽。 */
