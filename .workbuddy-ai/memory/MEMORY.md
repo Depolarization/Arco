@@ -148,6 +148,13 @@ P0 = 纯 SQL 三档闸：单次批量 ≤500 · 每用户 ≤50000 · 全表硬�
 - **图表轴标签最终算法**（ArcoCharts.kt）：抽样 = 等分取整 `round(j*(count-1)/(n-1))`；绘图区两端按首末标签半宽 inset ⇒ 边缘标签也锚点居中（旧 clamp 会把首末内推半字宽 ⇒ 两端间距紧 ~25%）。像素取证法：`adb pull` + PIL 量标签盒中心距。
 - **逐局记录双侧色条均已删**（左=胜负语义色冗余、右=完成/未完成灰字冗余）⇒ 左右边距均 16dp。
 
+### 🔴 上线前运维已全链路上线（2026-10-13/14，commit `a8809af`→`fa49eb8`）
+
+- **全部完成**：migration 007 `arco_ops_capacity`（`arco_capacity_snapshot()`，🔴 分子必须用 pg_database_size，业务表 SUM 会低估 20 倍）+ keepalive（每 3 天）/ capacity-report（每日，≥60% WARN issue / ≥80% CRIT+红叉，同级 open 去重）两 workflow **已在线**；3 Secrets 已配；告警链路实测过（WARN_PCT=1 → Issue #1 建出 → 调回 60 → 无重复）。
+- **仓库 `Depolarization/Arco`**：完整历史上 main（远端 T8 的 update.json 提交经 unrelated-histories merge 保全）；🔴 **必须保持 public**——App 检查更新四镜像（jsDelivr+3 个 raw 代理）依赖 public，转 private 会打断存量 0.1.0 更新检查；origin 已设官方 URL（用户原 ghfast.top 镜像 push 不可用，其全局 insteadOf 加速配置未动）。
+- 🔴 **本机网络四坑**：github.com HTTPS git 被重置但 ssh 22/443 通、api.github.com 恒通；deploy key 与无 `workflow` scope 的 token 都推不了 workflow 文件（须 classic PAT repo+workflow）；Clash 7897 开启后 `git -c http.proxy` 直推成功；用户全局 `url.ghfast.top.insteadOf` 会重写一切 github.com URL，绕过用 `GIT_CONFIG_GLOBAL=/dev/null`。
+- 唯一人工项：egress 周度巡检（抄 Dashboard 三数入执行文档 §4 台账）；执行入口 `ARCO-上线前运维落地-2026-10-13.md`。
+
 ### 写 PG 守卫的三铁律
 
 1. **函数必须 `SECURITY DEFINER`** —— 否则函数里 `count(*)` 受调用者 RLS 限制只看得到自己那几行，**全表闸形同虚设**；
