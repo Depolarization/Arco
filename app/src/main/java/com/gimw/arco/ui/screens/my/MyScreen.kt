@@ -69,6 +69,27 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.core.content.FileProvider
+import com.gimw.arco.BuildConfig
+import com.gimw.arco.data.local.ArcoDatabase
+import com.gimw.arco.data.transfer.BackupPayload
+import com.gimw.arco.data.transfer.BackupRepository
+import com.gimw.arco.data.transfer.BackupSummary
+import java.io.File
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
 
 private val MyAccountAvatarSize = 48.dp
 
@@ -83,96 +104,109 @@ fun MyScreen(
     val actions = LocalAccountActions.current
     val current = accounts.firstOrNull { it.isCurrent }
     var logoutConfirmOpen by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(ArcoSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
-    ) {
-        item(key = "accounts") {
-            SectionCard(title = stringResource(R.string.my_section_account)) {
-                accounts.forEach { account ->
-                    AccountRow(
-                        account = account,
-                        isCurrent = account.isCurrent,
-                        onSwitch = { actions.switchAccount(account.gameUid) },
-                    )
-                }
-                HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
-                AddAccountRow(onClick = { actions.addAccount() })
-                if (current != null) {
-                    LogoutRow(onClick = { logoutConfirmOpen = true })
-                }
-            }
-        }
-        item(key = "general") {
-            val context = LocalContext.current
-            val scope = rememberCoroutineScope()
-            val prefs = remember(context) { SettingsPreferences(context) }
-            val boundaryHour by prefs.dayBoundaryHour.collectAsStateWithLifecycle(initialValue = 4)
-            SectionCard(title = stringResource(R.string.my_section_general)) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
-                ) {
-                    Text(stringResource(R.string.my_boundary_title), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.my_boundary_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    // R-05：toggle group 撑满可用宽度，两按钮等权平分。
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    ) {
-                        val options = listOf(0 to R.string.my_boundary_0, 4 to R.string.my_boundary_4)
-                        options.forEachIndexed { index, (hour, labelRes) ->
-                            SegmentedButton(
-                                selected = boundaryHour == hour,
-                                onClick = { scope.launch { prefs.setDayBoundaryHour(hour) } },
-                                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(labelRes))
-                            }
-                        }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(ArcoSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
+        ) {
+            item(key = "accounts") {
+                SectionCard(title = stringResource(R.string.my_section_account)) {
+                    accounts.forEach { account ->
+                        AccountRow(
+                            account = account,
+                            isCurrent = account.isCurrent,
+                            onSwitch = { actions.switchAccount(account.gameUid) },
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
+                    AddAccountRow(onClick = { actions.addAccount() })
+                    if (current != null) {
+                        LogoutRow(onClick = { logoutConfirmOpen = true })
                     }
                 }
-                // R-06：「忽略完成对局」纯可见性开关；整行点击切换，Switch 自身不接收点击。
-                HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
-                val ignoreFinished by prefs.ignoreFinished
-                    .collectAsStateWithLifecycle(initialValue = true)
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clickable { scope.launch { prefs.setIgnoreFinished(!ignoreFinished) } }
-                        .semantics {
-                            role = Role.Switch
-                            toggleableState = if (ignoreFinished) ToggleableState.On else ToggleableState.Off
-                        }
-                        .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
+            }
+            item(key = "general") {
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                val prefs = remember(context) { SettingsPreferences(context) }
+                val boundaryHour by prefs.dayBoundaryHour.collectAsStateWithLifecycle(initialValue = 4)
+                SectionCard(title = stringResource(R.string.my_section_general)) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
+                    ) {
+                        Text(stringResource(R.string.my_boundary_title), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            stringResource(R.string.my_ignore_finished_title),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            stringResource(R.string.my_ignore_finished_subtitle),
+                            stringResource(R.string.my_boundary_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // R-05：toggle group 撑满可用宽度，两按钮等权平分。
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        ) {
+                            val options = listOf(0 to R.string.my_boundary_0, 4 to R.string.my_boundary_4)
+                            options.forEachIndexed { index, (hour, labelRes) ->
+                                SegmentedButton(
+                                    selected = boundaryHour == hour,
+                                    onClick = { scope.launch { prefs.setDayBoundaryHour(hour) } },
+                                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(labelRes))
+                                }
+                            }
+                        }
                     }
-                    Switch(checked = ignoreFinished, onCheckedChange = null)
+                    // R-06：「忽略完成对局」纯可见性开关；整行点击切换，Switch 自身不接收点击。
+                    HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
+                    val ignoreFinished by prefs.ignoreFinished
+                        .collectAsStateWithLifecycle(initialValue = true)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { scope.launch { prefs.setIgnoreFinished(!ignoreFinished) } }
+                            .semantics {
+                                role = Role.Switch
+                                toggleableState = if (ignoreFinished) ToggleableState.On else ToggleableState.Off
+                            }
+                            .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.my_ignore_finished_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                stringResource(R.string.my_ignore_finished_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = ignoreFinished, onCheckedChange = null)
+                    }
                 }
             }
+            item(key = "cloud_sync") {
+                CloudSyncCard(currentUid = current?.gameUid)
+            }
+            item(key = "data") {
+                DataCard(snackbarHostState = snackbarHostState)
+            }
+            item(key = "about") {
+                AboutEntryRow(onAbout = onAbout)
+            }
         }
-        item(key = "cloud_sync") {
-            CloudSyncCard(currentUid = current?.gameUid)
-        }
-        item(key = "about") {
-            AboutEntryRow(onAbout = onAbout)
-        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(ArcoSpacing.lg),
+        )
     }
 
     if (logoutConfirmOpen && current != null) {
@@ -338,6 +372,178 @@ private fun SyncTimeRow(@StringRes labelRes: Int, atMs: Long?) {
             } ?: stringResource(R.string.my_cloud_sync_never_synced),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private const val BACKUP_MIME = "application/octet-stream"
+private const val BACKUP_CACHE_DIR = "backups"
+
+/** BackupRepository.export 在本机空库时抛 IOException(此文案)，UI 据此走「无数据」友好文案。 */
+private const val BACKUP_NO_DATA_MESSAGE = "本地无数据可导出"
+
+private val backupStampFormat = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+private val backupDayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+/** playAt 沿用工程既有口径为 epoch **秒**（见 domain/time/GameDay.kt），故格式化前 ×1000。 */
+private fun formatBackupDay(epochSecond: Long?): String =
+    epochSecond?.let { backupDayFormat.format(Date(it * 1000)) } ?: "—"
+
+/**
+ * 导出产物复制进 cacheDir/backups/ 再经 FileProvider 分享（用户所选 SAF Uri 二次授权不可靠）。
+ * 复制/授权失败 ⇒ 返回 null，调用方回退直接分享所选 Uri。
+ */
+private fun copyToCacheForShare(context: Context, resolver: ContentResolver, uri: Uri, fileName: String): Uri? =
+    runCatching {
+        val target = File(File(context.cacheDir, BACKUP_CACHE_DIR).also { it.mkdirs() }, fileName)
+        resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
+            ?: error("导出文件读回失败")
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+    }.getOrNull()
+
+private fun shareBackup(context: Context, uri: Uri) {
+    val intent = Intent(Intent.ACTION_SEND)
+        .setType(BACKUP_MIME)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.my_share)))
+}
+
+/**
+ * 「数据管理」分区（R4 §6.4）：导出/导入直连仓库层 BackupRepository（签名冻结）。
+ * 合并后无需手工刷新——三表都经 Room Flow 发射，首页 / 段位 / 逐局记录自动更新。
+ */
+@Composable
+private fun DataCard(snackbarHostState: SnackbarHostState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = remember { BackupRepository(ArcoDatabase.getInstance(context)) }
+    // 文件名在点击时定，回调里复用同一名：写出、缓存复制、分享三者对齐
+    var backupFileName by remember { mutableStateOf("") }
+    var pendingImport by remember { mutableStateOf<Pair<BackupPayload, BackupSummary>?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(BACKUP_MIME),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val summary = repo.export(context.contentResolver, uri, BuildConfig.VERSION_NAME)
+                summary to copyToCacheForShare(
+                    context, context.contentResolver, uri, backupFileName,
+                )
+            }.onSuccess { (summary, cacheUri) ->
+                val actionLabel = context.getString(R.string.my_share)
+                val result = snackbarHostState.showSnackbar(
+                    message = context.getString(
+                        R.string.my_export_success,
+                        summary.accountCount,
+                        summary.matchCount,
+                    ),
+                    actionLabel = actionLabel,
+                    withDismissAction = true,
+                )
+                if (result == SnackbarResult.ActionPerformed) shareBackup(context, cacheUri ?: uri)
+            }.onFailure { e ->
+                snackbarHostState.showSnackbar(
+                    if (e is IOException && e.message == BACKUP_NO_DATA_MESSAGE) {
+                        context.getString(R.string.my_export_no_data)
+                    } else {
+                        context.getString(R.string.my_export_failed, e.message ?: e.javaClass.simpleName)
+                    },
+                )
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching { repo.inspect(context.contentResolver, uri) }
+                .onSuccess { pendingImport = it }
+                .onFailure { e ->
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.my_import_failed, e.message ?: e.javaClass.simpleName),
+                    )
+                }
+        }
+    }
+
+    SectionCard(title = stringResource(R.string.my_section_data)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val fileName = "arco-backup-${backupStampFormat.format(Date())}.arco"
+                    backupFileName = fileName
+                    exportLauncher.launch(fileName)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.my_export_title)) }
+            Text(
+                stringResource(R.string.my_export_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = { importLauncher.launch(arrayOf(BACKUP_MIME, "*/*")) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.my_import_title)) }
+            Text(
+                stringResource(R.string.my_import_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    pendingImport?.let { (payload, summary) ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text(stringResource(R.string.my_import_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.my_import_summary_body,
+                        summary.accountCount,
+                        summary.matchCount,
+                        formatBackupDay(summary.earliestPlayAt),
+                        formatBackupDay(summary.latestPlayAt),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImport = null
+                    scope.launch {
+                        runCatching { repo.merge(payload) }
+                            .onSuccess { merged ->
+                                snackbarHostState.showSnackbar(
+                                    context.getString(
+                                        R.string.my_import_success,
+                                        merged.insertedMatches,
+                                        merged.insertedProfiles,
+                                    ),
+                                )
+                            }
+                            .onFailure { e ->
+                                snackbarHostState.showSnackbar(
+                                    context.getString(R.string.my_import_failed, e.message ?: e.javaClass.simpleName),
+                                )
+                            }
+                    }
+                }) { Text(stringResource(R.string.my_import_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) {
+                    Text(stringResource(R.string.my_import_cancel))
+                }
+            },
         )
     }
 }
