@@ -16,14 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.gimw.arco.BuildConfig
 import com.gimw.arco.R
 import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.update.LocalUpdateActions
 import com.gimw.arco.ui.update.LocalUpdateState
 import com.gimw.arco.ui.update.UpdateUiState
@@ -45,14 +45,22 @@ fun AboutScreen(modifier: Modifier = Modifier) {
     val snackbarHostState = remember { SnackbarHostState() }
     val noBrowser = stringResource(R.string.about_no_browser)
     val upToDate = stringResource(R.string.update_up_to_date)
+    val checkFailed = stringResource(R.string.about_check_update_failed)
     val updateActions = LocalUpdateActions.current
     val updateState = LocalUpdateState.current
 
-    // 手动检查「已最新」→ Snackbar。先 consume 再 show，避免状态残留导致重复弹。
+    // 手动检查的结果 → Snackbar。先 consume 再 show，避免状态残留导致重复弹。
     LaunchedEffect(updateState) {
-        if (updateState is UpdateUiState.UpToDate) {
-            updateActions.consumeUpToDate()
-            snackbarHostState.showSnackbar(upToDate)
+        when (updateState) {
+            is UpdateUiState.UpToDate -> {
+                updateActions.consumeUpToDate()
+                snackbarHostState.showSnackbar(upToDate, duration = SnackbarDuration.Short)
+            }
+            is UpdateUiState.Failed -> {
+                updateActions.consumeFailed()
+                snackbarHostState.showSnackbar(checkFailed, duration = SnackbarDuration.Short)
+            }
+            else -> Unit
         }
     }
 
@@ -68,7 +76,9 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                     .fillMaxWidth()
                     .clickable {
                         if (!openBrowser(context, ARCO_FEEDBACK_URL)) {
-                            scope.launch { snackbarHostState.showSnackbar(noBrowser) }
+                            scope.launch {
+                                snackbarHostState.showSnackbar(noBrowser, duration = SnackbarDuration.Short)
+                            }
                         }
                     }
                     .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
@@ -104,6 +114,15 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // 检查期间给一行文字回执，填掉「点击 → 结果」之间的空窗（不引入进度圈）。
+                    if (updateState is UpdateUiState.Checking) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(R.string.about_checking_update),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -128,12 +147,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(ArcoSpacing.lg),
-        )
+        ArcoSnackbarHostBottom(snackbarHostState)
     }
 }
 

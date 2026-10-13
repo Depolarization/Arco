@@ -82,6 +82,8 @@
     <string name="about_author">作者</string>
     <string name="about_check_update">检查更新</string>
     <string name="about_version_only">版本 %1$s</string>
+    <string name="about_checking_update">检查中…</string>
+    <string name="about_check_update_failed">检查更新失败，请检查网络后重试</string>
 
     <!-- ── T8c · 我的页通用卡 + 更新弹窗 ── -->
     <string name="my_section_general">通用</string>

@@ -7,11 +7,10 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +24,7 @@ import androidx.compose.ui.res.stringResource
 import com.gimw.arco.R
 import com.gimw.arco.data.update.UpdateMirror
 import com.gimw.arco.data.update.UpdateLink
-import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import kotlinx.coroutines.launch
 
 // F-C 项7：「没有浏览器」的反馈走 Snackbar，与关于页同口径（AboutScreen.kt:45-122）。
@@ -64,6 +63,7 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
                                             context.getString(R.string.about_no_browser),
+                                            duration = SnackbarDuration.Short,
                                         )
                                     }
                                 }
@@ -78,6 +78,7 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                                         scope.launch {
                                             snackbarHostState.showSnackbar(
                                                 context.getString(R.string.about_no_browser),
+                                                duration = SnackbarDuration.Short,
                                             )
                                         }
                                     }
@@ -97,12 +98,7 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
             )
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(ArcoSpacing.lg),
-        )
+        ArcoSnackbarHostBottom(snackbarHostState)
     }
 }
 

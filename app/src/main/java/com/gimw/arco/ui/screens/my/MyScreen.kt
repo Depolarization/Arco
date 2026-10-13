@@ -59,6 +59,7 @@ import com.gimw.arco.R
 import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
@@ -77,7 +78,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.core.content.FileProvider
@@ -201,12 +202,7 @@ fun MyScreen(
             }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(ArcoSpacing.lg),
-        )
+        ArcoSnackbarHostBottom(snackbarHostState)
     }
 
     if (logoutConfirmOpen && current != null) {
@@ -434,6 +430,7 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                 )
             }.onSuccess { (summary, cacheUri) ->
                 val actionLabel = context.getString(R.string.my_share)
+                // 🔴 带 actionLabel 时 M3 的 duration 默认值 = Indefinite（永不自动消失），必须显式传 Long。
                 val result = snackbarHostState.showSnackbar(
                     message = context.getString(
                         R.string.my_export_success,
@@ -441,7 +438,8 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                         summary.matchCount,
                     ),
                     actionLabel = actionLabel,
-                    withDismissAction = true,
+                    withDismissAction = false,
+                    duration = SnackbarDuration.Long,
                 )
                 if (result == SnackbarResult.ActionPerformed) shareBackup(context, cacheUri ?: uri)
             }.onFailure { e ->
@@ -451,6 +449,7 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                     } else {
                         context.getString(R.string.my_export_failed, e.message ?: e.javaClass.simpleName)
                     },
+                    duration = SnackbarDuration.Short,
                 )
             }
         }
@@ -466,6 +465,7 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                 .onFailure { e ->
                     snackbarHostState.showSnackbar(
                         context.getString(R.string.my_import_failed, e.message ?: e.javaClass.simpleName),
+                        duration = SnackbarDuration.Short,
                     )
                 }
         }
@@ -519,11 +519,13 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                                         merged.insertedMatches,
                                         merged.insertedProfiles,
                                     ),
+                                    duration = SnackbarDuration.Short,
                                 )
                             }
                             .onFailure { e ->
                                 snackbarHostState.showSnackbar(
                                     context.getString(R.string.my_import_failed, e.message ?: e.javaClass.simpleName),
+                                    duration = SnackbarDuration.Short,
                                 )
                             }
                     }

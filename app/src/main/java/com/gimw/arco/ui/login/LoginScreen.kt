@@ -37,8 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.R
 import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.ArcoSnackbarHost
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,19 +101,7 @@ fun LoginScreen(
                 },
             )
         },
-        snackbarHost = {
-            // 照 GIGI：Snackbar 显式传四色槽，不吃 M3 默认回落（夜间浅底浅字不可读）
-            val colorScheme = MaterialTheme.colorScheme
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = colorScheme.inverseSurface,
-                    contentColor = colorScheme.inverseOnSurface,
-                    actionContentColor = colorScheme.inversePrimary,
-                    dismissActionContentColor = colorScheme.inverseOnSurface,
-                )
-            }
-        },
+        snackbarHost = { ArcoSnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -191,7 +179,7 @@ fun LoginScreen(
                                     )
                                 is QrSaveOutcome.Failure -> outcome.message
                             }
-                            snackbarHostState.showSnackbar(message)
+                            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
                         }
                     },
                     modifier = Modifier.weight(1f),

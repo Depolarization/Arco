@@ -6,6 +6,7 @@ import com.gimw.arco.data.update.UpdateLink
 sealed interface UpdateUiState {
     data object Idle : UpdateUiState
     data object Checking : UpdateUiState
+    data object Failed : UpdateUiState
     data class UpToDate(val versionName: String) : UpdateUiState
     data class Available(
         val versionName: String,
@@ -17,6 +18,7 @@ sealed interface UpdateUiState {
 data class UpdateUiActions(
     val checkUpdate: () -> Unit,
     val consumeUpToDate: () -> Unit,
+    val consumeFailed: () -> Unit,
 )
 
 val LocalUpdateState = compositionLocalOf<UpdateUiState> { UpdateUiState.Idle }

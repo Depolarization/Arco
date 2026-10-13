@@ -360,7 +360,8 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
                     result.info.versionName, result.info.body, result.info.links,
                 )
             }
-            UpdateResult.NoSource -> _updateState.value = UpdateUiState.Idle
+            // 自动检查保持静默；手动检查失败必须给用户回执（网络/源/解析异常在 UpdateChecker 统一收敛成 NoSource）。
+            UpdateResult.NoSource -> _updateState.value = if (manual) UpdateUiState.Failed else UpdateUiState.Idle
         }
     }
 
@@ -370,6 +371,10 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeUpToDate() {
         if (_updateState.value is UpdateUiState.UpToDate) _updateState.value = UpdateUiState.Idle
+    }
+
+    fun consumeFailed() {
+        if (_updateState.value is UpdateUiState.Failed) _updateState.value = UpdateUiState.Idle
     }
 }
 
@@ -424,6 +429,7 @@ fun AppGate() {
         LocalUpdateActions provides UpdateUiActions(
             checkUpdate = vm::requestUpdateCheck,
             consumeUpToDate = vm::consumeUpToDate,
+            consumeFailed = vm::consumeFailed,
         ),
     ) {
         Box(Modifier.fillMaxSize()) {
