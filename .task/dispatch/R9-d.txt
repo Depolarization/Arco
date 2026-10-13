@@ -1,0 +1,30 @@
+[角色] 你是 R9-d 施工棒；工作目录 D:\AndroidStudioProjects\Arco（Kotlin / Compose / Material3）。
+[必读] .agent_work/R9-RECORDS-HOME-FIX.md §六（关于页补文案：设计 + 用户审定文案逐字）与 §五。
+[你的探针] .task/progress/R9-d.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这两个可改：
+  - app/src/main/java/com/gimw/arco/ui/about/AboutScreen.kt
+  - app/src/main/res/values/strings.xml（只追加 2 条新 string，不动其它任何条目）
+  其它任何文件一律不碰（HomeScreen / RecordsScreen / 其它 strings 条目是禁区）。
+[背景] 用户要求在关于页补一条说明，讲清两件事：① 云同步的频率与手动同步的每小时节流 ② 同玩者的来源与匹配依据。用户已把两段合并为一段并逐字审定文案。
+[要做什么]
+  1. AboutScreen.kt：在**「段位说明」那一行之后**追加**一行**，形式与段位说明**逐字同构**（照抄其结构）：
+     - 外层 `Row(modifier = Modifier.fillMaxWidth().padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md))`
+     - 内层 `Column { Text(标题, style = titleMedium); Spacer(Modifier.height(4.dp)); Text(正文, style = bodySmall, color = onSurfaceVariant) }`
+     - 标题取 `R.string.about_cloud_note_title`，正文取 `R.string.about_cloud_note_body`
+     - 🔴 **不改**任何既有行（作者行 / 检查更新行 / 版本行 / 段位说明行一律零改动）；不新增其它 UI 元素
+  2. strings.xml：追加两条（**逐字照抄，不得改写、不得增删标点**）：
+     <string name="about_cloud_note_title">云端数据说明</string>
+     <string name="about_cloud_note_body">云端同步按所选频率自动进行，手动同步限每小时一次；选择「永不」时，云同步与同玩者查询一并关闭，数据仅存本机。逐局记录中除本人外的玩家，匹配自其他用户上报且对局时间落入同一时间窗的公开对局，不要求同局。</string>
+     - 放在关于页相关注释块内（如「关于页 · 段位推算说明」注释块之后新起一小块注释「关于页 · 云端数据说明」）
+     - 🔴 XML 里 `「」` 直接写即可（无需转义）；正文是一行、不含换行转义
+[改前闸门] git diff --quiet -- app/src/main/java/com/gimw/arco/ui/about/AboutScreen.kt app/src/main/res/values/strings.xml；非 0 ⇒ 停手写 blocked 上报。
+[硬性禁止] 不碰其它文件 / 不改既有 strings 条目（尤其不要动 about_rank_note_* 与 update_*）/ 不引新依赖 / 不 git add -A。
+[验收门槛] 权威判据 = 退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL。另：`git show --stat HEAD` 只含两个独占文件；`git diff HEAD~1 -- app/src/main/res/values/strings.xml` 应只显示 2 条新增（无删除、无其它修改）；提交前敏感自检输出为空。
+[提交] git add 上述两个文件
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "R9-d: 关于页新增「云端数据说明」（同步节流 + 同玩者匹配依据）"
+[增量落盘] 探针 .task/progress/R9-d.md：doing → 每步一行 + 证据 → done + files/evidence/summary。
+[环境坑] ① 用 Edit 精准改；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME；④ strings 里的中文标点务必与任务书逐字一致（尤其「永不」的直角引号、分号与句号）。
+[收工] 探针 done + 报告 ≤150 字（结论 + commit hash + 编译结果 + 新增行号）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

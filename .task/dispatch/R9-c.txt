@@ -1,0 +1,40 @@
+[角色] 你是 R9-c 施工棒；工作目录 D:\AndroidStudioProjects\Arco（Kotlin / Compose / Material3）。
+[必读] .agent_work/R9-RECORDS-HOME-FIX.md §三（冷启动顶部缺失）与 §五（用户已裁决：方案 A + 顺带排查时序）。
+[你的探针] .task/progress/R9-c.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这两个可改：
+  - app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt
+  - app/src/main/java/com/gimw/arco/ui/screens/home/HomeContract.kt（仅当需要新增骨架数据类/字段；能不加就不加）
+  其它任何文件一律不碰（RecordsScreen / AboutScreen / strings.xml / HomeViewModel.kt 是禁区）。
+[背景：真 bug，根因已确证]
+  HomeContract.kt:220   val profileCard: HomeProfileCard? = null      // 默认 null
+  HomeViewModel.kt:137  profileCard = buildProfileCard(...)            // 数据到达后才赋值
+  HomeScreen.kt:158     state.profileCard?.let { card -> item(key = "profile_card") { ProfileCard(card) } }
+⇒ 首帧 profileCard 为 null 时 `profile_card` 这个 item **根本不渲染** ⇒ LazyColumn 首项变成 `window_bar`（窗口条）⇒ 用户冷启动后看到「顶部是时间区间选择而不是个人信息卡」。
+[要做什么]
+  1. **profile_card 恒渲染**：把 `state.profileCard?.let { ... }` 改为无条件 `item(key = "profile_card") { ... }`，内部按 card 是否为空分流：
+     - card != null ⇒ 现有 `ProfileCard(card)`（一字不动）
+     - card == null ⇒ 新写私有 `@Composable private fun ProfileCardSkeleton()`
+  2. **骨架必须与真实 ProfileCard 等高**（🔴 关键约束：否则数据到达瞬间高度跳变，等于把「首项缺失」换成「高度跳变」）：
+     - 照 ProfileCard 的结构逐层复刻（同 `Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(ArcoShapes.card))` + `Column(Modifier.padding(ArcoSpacing.lg))`）：
+       · 第一行 `Row(verticalAlignment = Alignment.CenterVertically)`：左侧圆头像占位（尺寸 = `ProfileAvatarSize` 的圆）+ 中间 `Column(Modifier.weight(1f).padding(start = ArcoSpacing.md))` 内两条灰条（分别匹配 `titleMedium` 与 `bodySmall` 的**行高**）+ 右侧段位区占位（徽章尺寸 `ProfileBadgeSize` 的圆角方块 + 右侧两条灰条）
+       · `HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))`
+       · 底部 `Row(fillMaxWidth)`：两个 `weight(1f)` 的 Column，各含两条灰条（匹配 `ProfileStat` 的 label/value 行高）
+     - 灰条样式统一用：`Modifier.height(X.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f), RoundedCornerShape(4.dp))`（圆角矩形），宽度按语义给（昵称条 ~40%、UID 条 ~30% 等）
+     - 🔴 **行高取值**：请先用 `MaterialTheme.typography.titleMedium/bodySmall/titleSmall` 的 `lineHeight` 或与真实 Text 同款 `style` 的 `Text("")` 占位来保证高度一致（推荐后者更稳：用同 style 的空 Text 或同 style Text 配 `Spacer` 组合），并在注释里写明「骨架高度与真实卡一致，防数据到达跳变」。
+  3. **顺带排查 profileCard 数据时序**（用户要求）：
+     - 读 `HomeViewModel.kt`（🔴 只读，不要改）确认 `buildProfileCard(gameUid, bits.profile, bits.latestStat, tierScore)` 的四个入参分别来自哪些 Flow / 是否同一个 `combine`
+     - 判断：**若** profileCard 与总览数据来自同一 combine ⇒ 理论上同批到达（则首帧 null 只可能出现在「数据未到」的整页首帧，此时页面其它内容也应为空态/loading，需说明）
+     - **若** 来自不同 Flow ⇒ 记录「profileCard 晚到于总览」的具体原因（哪个字段最慢）
+     - 🔴 **只记录结论到探针**，**不要**为此改动 HomeViewModel 或重构数据层（超出本棒授权；如你认为必须改，写 blocked 上报并说明理由）
+  4. 不改任何既有 UI 文案、不加新 strings、不动 LazyColumn 的其它 item 顺序。
+[改前闸门] git diff --quiet -- app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt app/src/main/java/com/gimw/arco/ui/screens/home/HomeContract.kt；非 0 ⇒ 停手写 blocked 上报。
+[硬性禁止] 不碰 HomeViewModel.kt / 其它页面 / strings.xml / 不引新依赖 / 不 git add -A / 不改 ProfileCard 本身的实现（只新增骨架并改调用点）/ 不做任何数据层重构。
+[验收门槛] 权威判据 = 退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL。另：git show --stat HEAD 只含独占文件（≤2 个）；提交前敏感自检输出为空。
+[提交] git add 独占文件
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "R9-c: 冷启动个人信息卡恒渲染（等高骨架占位）+ profileCard 时序排查"
+[增量落盘] 探针 .task/progress/R9-c.md：doing → 每步一行 + 证据 → done + files/evidence/summary（含时序排查结论）。
+[环境坑] ① 用 Edit 精准改；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME。
+[收工] 探针 done + 报告 ≤200 字（结论 + commit hash + 编译结果 + 时序排查结论）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。
