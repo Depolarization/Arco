@@ -5,10 +5,12 @@
 ═══════════════════════════════════════════════
 一、环境（主代理已构造，不要重建、不要改代码）
 ═══════════════════════════════════════════════
-- 设备已装 APK 为「临时降版本」构建：versionName = 0.0.9、versionCode = 0；远端 update.json 报 0.1.0 / code 1
-  ⇒ 版本比较判定「有更新」⇒ Available 态。
+- 设备已装 APK 为「临时降版本」构建：versionName = 0.0.9、versionCode = 1；远端 update.json 报 0.1.0 / code 1
+  ⇒ 版本比较（versionName 非空时优先比 versionName）判定「有更新」⇒ Available 态。
+  🔴 注意：versionCode 不能设为 0（Android 强制 ≥1，会 BUILD FAILED），故保持 1 只降 versionName。
 - 远端源：GitHub 镜像（jsDelivr / gh-proxy / ghfast.top / ghproxy.net，读 update.json）+ GitHub API 兜底。
 - 你的环境检查（开工先做）：adb shell dumpsys package com.gimw.arco | grep versionName 应显示 0.0.9。
+- 主代理已预跑一次：冷启动后自动检查确实弹出「发现新版本」对话框（标题/版本对比 0.0.9 → 0.1.0/基线版本/来源 jsDelivr/前往下载·稍后）⇒ 你可把它当**对照实验**（证明观测通道与链路有效）。
 - 🔴 不要重新构建、不要改任何 .kt/.xml/.gradle；只做「装/启/点/观测/记录」。
 
 ═══════════════════════════════════════════════
