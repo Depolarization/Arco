@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
@@ -38,23 +39,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.annotation.StringRes
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.sync.CloudSyncInterval
+import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.R
 import com.gimw.arco.ui.components.ArcoAvatar
+import com.gimw.arco.ui.components.ArcoShapes
+import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
-import com.gimw.arco.ui.login.LocalAutostartActions
-import com.gimw.arco.ui.login.LocalAutostartEnabled
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
@@ -63,7 +70,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val MyRowHorizontalPadding = 16.dp
 private val MyAccountAvatarSize = 48.dp
 
 /** 上次云端同步时刻的展示格式（与赛季页同一口径：上海墙上时间）。 */
@@ -80,8 +86,8 @@ fun MyScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(ArcoSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
         item(key = "accounts") {
             SectionCard(title = stringResource(R.string.my_section_account)) {
@@ -92,7 +98,7 @@ fun MyScreen(
                         onSwitch = { actions.switchAccount(account.gameUid) },
                     )
                 }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
                 AddAccountRow(onClick = { actions.addAccount() })
                 if (current != null) {
                     LogoutRow(onClick = { logoutConfirmOpen = true })
@@ -100,32 +106,14 @@ fun MyScreen(
             }
         }
         item(key = "general") {
-            val autostartActions = LocalAutostartActions.current
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
             val prefs = remember(context) { SettingsPreferences(context) }
             val boundaryHour by prefs.dayBoundaryHour.collectAsStateWithLifecycle(initialValue = 4)
             SectionCard(title = stringResource(R.string.my_section_general)) {
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clickable { autostartActions.toggle() }
-                        .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.autostart_title), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            stringResource(R.string.autostart_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = LocalAutostartEnabled.current, onCheckedChange = null)
-                }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Column(
                     Modifier.fillMaxWidth()
-                        .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                        .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
                 ) {
                     Text(stringResource(R.string.my_boundary_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
@@ -151,13 +139,17 @@ fun MyScreen(
                     }
                 }
                 // R-06：「忽略完成对局」纯可见性开关；整行点击切换，Switch 自身不接收点击。
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
                 val ignoreFinished by prefs.ignoreFinished
                     .collectAsStateWithLifecycle(initialValue = true)
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable { scope.launch { prefs.setIgnoreFinished(!ignoreFinished) } }
-                        .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                        .semantics {
+                            role = Role.Switch
+                            toggleableState = if (ignoreFinished) ToggleableState.On else ToggleableState.Off
+                        }
+                        .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -242,7 +234,7 @@ private fun CloudSyncCard(currentUid: String?) {
     SectionCard(title = stringResource(R.string.my_section_cloud_sync)) {
         Column(
             Modifier.fillMaxWidth()
-                .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
         ) {
             Text(stringResource(R.string.my_cloud_sync_title), style = MaterialTheme.typography.bodyLarge)
             Text(
@@ -273,12 +265,12 @@ private fun CloudSyncCard(currentUid: String?) {
             }
         }
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
         if (!CloudSyncInterval.isEnabled(intervalDays)) {
             // 用户裁决：「永不」= 彻底禁用，云端入口整体消失，只留一行说明。
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                    .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -290,18 +282,27 @@ private fun CloudSyncCard(currentUid: String?) {
         } else {
             SyncTimeRow(R.string.my_cloud_sync_last_local, lastLocalAtMs.value)
             SyncTimeRow(R.string.my_cloud_sync_last_cloud, lastCloudAtMs)
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
             val isSyncing = syncState is SyncUiState.Running
+            // 限流判据取自 DataStore 持久化的 lastCloudSyncAtMs ⇒ 重启后仍为 disabled；
+            // 满一个节流窗口或本轮同步成功写入时刻后才恢复可点。
+            val canManualSync = shouldAllowManualCloudSync(
+                intervalDays = intervalDays,
+                lastCloudAtMs = lastCloudAtMs,
+                nowMs = System.currentTimeMillis(),
+            )
+            val enabled = !isSyncing && canManualSync
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable(enabled = !isSyncing) { syncActions.syncCloudNow() }
-                    .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+                    .clickable(enabled = enabled) { syncActions.syncCloudNow() }
+                    .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     stringResource(R.string.my_cloud_sync_now),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (enabled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                     modifier = Modifier.weight(1f),
                 )
                 if (isSyncing) {
@@ -321,7 +322,7 @@ private fun CloudSyncCard(currentUid: String?) {
 private fun SyncTimeRow(@StringRes labelRes: Int, atMs: Long?) {
     Row(
         Modifier.fillMaxWidth()
-            .padding(horizontal = MyRowHorizontalPadding, vertical = 8.dp),
+            .padding(horizontal = ArcoSpacing.lg, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -343,13 +344,16 @@ private fun SyncTimeRow(@StringRes labelRes: Int, atMs: Long?) {
 
 @Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ArcoShapes.card),
+    ) {
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = MyRowHorizontalPadding, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 8.dp),
             )
             content()
         }
@@ -366,7 +370,7 @@ private fun AccountRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = !isCurrent, onClick = onSwitch)
-            .padding(horizontal = MyRowHorizontalPadding, vertical = 10.dp),
+            .padding(horizontal = ArcoSpacing.lg, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArcoAvatar(account.avatarType, account.avatarThumbKey, size = MyAccountAvatarSize)
@@ -405,7 +409,7 @@ private fun AddAccountRow(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+            .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -427,7 +431,7 @@ private fun LogoutRow(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = MyRowHorizontalPadding, vertical = 12.dp),
+            .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -448,8 +452,9 @@ private fun LogoutRow(onClick: () -> Unit) {
 private fun AboutEntryRow(onAbout: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onAbout),
+        shape = RoundedCornerShape(ArcoShapes.card),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(ArcoSpacing.lg)) {
             Text(
                 stringResource(R.string.my_about_title),
                 style = MaterialTheme.typography.titleMedium,
