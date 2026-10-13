@@ -13,6 +13,10 @@ interface LevelStatDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(stat: LevelStatEntity)
 
+    // F4 导入合并：主键 IGNORE，返回 rowId 列表（-1 = 冲突跳过），供 insertedLevelStats 计数
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(stats: List<LevelStatEntity>): List<Long>
+
     @Query("SELECT * FROM level_stats WHERE gameUid = :gameUid ORDER BY capturedAt DESC LIMIT 1")
     suspend fun latest(gameUid: String): LevelStatEntity?
 
