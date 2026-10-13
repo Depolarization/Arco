@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -55,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -62,6 +64,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -154,9 +157,11 @@ private fun HomeContent(vm: HomeViewModel) {
             contentPadding = PaddingValues(ArcoSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
-            // 个人信息卡恒在最顶部（所有 SectionCard 之前）；首帧未到就整卡不画，免得画一排「—」
-            state.profileCard?.let { card ->
-                item(key = "profile_card") { ProfileCard(card) }
+            // 个人信息卡恒在最顶部（所有 SectionCard 之前）；首帧未到画等高骨架，
+            // 保证顶部结构恒定（R9-c：原先 null 就整卡不画 ⇒ window_bar 顶到首项，看着像「顶部是时间区间」）
+            item(key = "profile_card") {
+                val card = state.profileCard
+                if (card != null) ProfileCard(card) else ProfileCardSkeleton()
             }
 
             item(key = "window_bar") {
@@ -313,6 +318,108 @@ private fun ProfileStat(label: String, value: String, modifier: Modifier = Modif
         )
     }
 }
+
+// ── 个人信息卡骨架（首帧 profileCard == null 时的等高占位，R9-c）────
+/**
+ * 🔴 与 [ProfileCard] 逐层同构，且每个文本行用同款 style 的不可见 Text 撑高 ⇒ 骨架与真实卡**等高**：
+ *    数据到达瞬间只换内容、不改高度（否则等于把「首项缺失」换成「高度跳变」）。
+ */
+@Composable
+private fun ProfileCardSkeleton() {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(ArcoShapes.card)) {
+        Column(Modifier.padding(ArcoSpacing.lg)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(ProfileAvatarSize)
+                        .background(SkeletonBarColor(), CircleShape),
+                )
+                Column(Modifier.weight(1f).padding(start = ArcoSpacing.md)) {
+                    SkeletonBar(
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.fillMaxWidth(0.40f),
+                    )
+                    SkeletonBar(
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                        modifier = Modifier.fillMaxWidth(0.30f),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(ProfileBadgeSize)
+                            .background(SkeletonBarColor(), RoundedCornerShape(4.dp)),
+                    )
+                    Spacer(Modifier.width(ArcoSpacing.sm))
+                    Column(horizontalAlignment = Alignment.Start) {
+                        SkeletonBar(
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.width(64.dp),
+                        )
+                        SkeletonBar(
+                            style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                            modifier = Modifier.width(52.dp),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                SkeletonStat(
+                    modifier = Modifier.weight(1f),
+                    labelFraction = 0.35f,
+                    valueFraction = 0.25f,
+                )
+                SkeletonStat(
+                    modifier = Modifier.weight(1f),
+                    labelFraction = 0.30f,
+                    valueFraction = 0.22f,
+                )
+            }
+        }
+    }
+}
+
+/** 与 [ProfileStat] 同构（labelMedium + spacedBy(xs) + titleMedium），两行文本换成灰条。 */
+@Composable
+private fun SkeletonStat(
+    modifier: Modifier = Modifier,
+    labelFraction: Float,
+    valueFraction: Float,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.xs),
+    ) {
+        SkeletonBar(
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.fillMaxWidth(labelFraction),
+        )
+        SkeletonBar(
+            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+            modifier = Modifier.fillMaxWidth(valueFraction),
+        )
+    }
+}
+
+/** 灰条：同款 style 的单行不可见文本负责撑高，底色铺成圆角矩形；宽度由调用方 modifier 给。 */
+@Composable
+private fun SkeletonBar(style: TextStyle, modifier: Modifier = Modifier) {
+    Text(
+        text = SkeletonPlaceholderText,
+        style = style,
+        color = Color.Transparent,
+        maxLines = 1,
+        modifier = modifier.background(SkeletonBarColor(), RoundedCornerShape(4.dp)),
+    )
+}
+
+@Composable
+private fun SkeletonBarColor(): Color =
+    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
+
+/** 必须非空才占得到一行高；配 Color.Transparent 后视觉上就是一条纯灰条。 */
+private const val SkeletonPlaceholderText = "　　　　"
 
 @Composable
 private fun formatPlayTime(seconds: Long?): String {

@@ -216,7 +216,7 @@ data class HomeUiState(
     val currentHour: Int,
     /** 已捕获赛季（§7.2 赛季预设的数据源）；空 ⇒ 窗口选择表里不出现赛季区。 */
     val seasons: List<SeasonEntity> = emptyList(),
-    /** 顶部个人信息卡；null = 首帧未到（此时整卡不画，避免把「还没查到」画成一排「—」）。 */
+    /** 顶部个人信息卡；null = 首帧未到（此时 HomeScreen 画等高骨架占位，不画「—」，也不让窗口条顶成首项）。 */
     val profileCard: HomeProfileCard? = null,
 ) {
     /** 窗口内记录的原始结果串，时间升序（对局色块条从左到右）。 */
