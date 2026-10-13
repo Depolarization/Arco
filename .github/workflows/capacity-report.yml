@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FREE_TIER_BYTES: "524288000" # 500 MB（Supabase 免费档 DB 上限）
-      WARN_PCT: "60"
+      WARN_PCT: "1"
       CRIT_PCT: "80"
     steps:
       - uses: actions/checkout@v4
