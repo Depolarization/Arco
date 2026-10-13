@@ -165,6 +165,25 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                     )
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Column {
+                    Text(
+                        stringResource(R.string.about_cloud_note_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.about_cloud_note_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         ArcoSnackbarHostBottom(snackbarHostState)
