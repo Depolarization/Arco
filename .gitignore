@@ -80,3 +80,7 @@ tcb_custom_login.json
 .agent_work/bin/
 # CDP 取证脚本与截图（一次性产物，含 token/cookie 操作，不入库）
 .agent_work/browser/
+
+# 验收证据（dump xml / 采样 json）：可再生产物且可能含账号 PII ⇒ 不入库
+.task/**/*.xml
+.task/**/*.json
