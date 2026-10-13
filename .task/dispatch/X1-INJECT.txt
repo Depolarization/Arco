@@ -1,0 +1,39 @@
+[角色] X1 调查棒（🔴 只读）。工作目录 D:\AndroidStudioProjects\Arco（Android / Kotlin / Gradle / Supabase）。
+[任务] 为「构建正式版装机 + Cookie Inject 维持登录态 + 冷启动与同步测试 + Supabase 重估」做代码调查，产出**可执行方案**。
+
+[必须查清，逐条给 file:line 证据]
+
+### 1. release 构建与签名
+读 `app/build.gradle.kts`（及 `build.gradle.kts` / `gradle.properties` / `local.properties` 按需）：
+- release buildType 现状：`isMinifyEnabled` / `isShrinkResources` / `signingConfig` / proguard 文件
+- signingConfig 的 `storeFile` / `storePassword` / `keyAlias` / `keyPassword` **来源**：是 `System.getenv(...)` 还是 `project.findProperty(...)`？**逐字给出那几行代码**
+- 构建命令与**必需的环境变量名**（工程记忆提示：`ARCO_STORE_PASSWORD` / `ARCO_KEY_PASSWORD` / `ARCO_KEY_ALIAS`，请核实）
+- 产物路径：release apk 落在哪（是否 `app/build/outputs/apk/release/`）；是否也产出 aab
+- 🔴 keystore 文件本身的位置与备份位置（工程根有 `arco_release.keystore` 与 `.bak-*`，只报告，别读内容）
+
+### 2. 登录态存储位置
+读 `app/src/main/java/com/gimw/arco/data/auth/` 下的 `CredentialStore` / `AuthManager` 等：
+- 登录态（session / stoken / ugc_token 等）**具体存哪**：DataStore（名字？）还是文件（路径？）还是 EncryptedSharedPreferences？
+- 真机上的**绝对路径**是什么（`/data/data/com.gimw.arco/...` 或 `/data/user/0/com.gimw.arco/...`）
+- `session` 与 `device_id` 是否分离存放？各自在哪？（工程记忆：这两者永不入库）
+- 写入时机与文件名/键名
+
+### 3. Cookie Inject 可行方案（重点）
+给出「把一份已知可用的登录态注入正式版、跳过扫码」的具体步骤：
+- 注入目标真机绝对路径（🔴 正式版 applicationId = `com.gimw.arco`，**无 .debug 后缀**；别写成 debug 包路径）
+- 具体命令序列（adb push + `su -c` + chown/chmod；注意 `MSYS2_ARG_CONV_EXCL="*"`）
+- 注入后是否需要清缓存 / 杀进程 / 重启才能生效
+- 🔴 **先查工程内是否已有先例**：`grep -rn "session.json\|device_id\|inject\|push.*sess"` 在 `.agent_work/`、`.document/`、`.task/` 下的脚本与 md（工程记忆提到 `.agent_work/kv_capture/` 有 `login.py` / `capture.py` / `probe_avatar*.py`，看它们怎么拿/放登录态）
+- 风险点：正式版与 debug 包的登录态能否共用（同一 keystore/签名？不同 applicationId ⇒ DataStore 与文件路径不同）
+
+### 4. 冷启动与同步的可观测点
+- **冷启动时间**：给出可执行手段（`adb shell am start -W -n <pkg>/<activity>` 的 ThisTime/TotalTime/WaitTime 字段口径；多轮取 P50/P95 的做法）；工程内是否已有打点/日志可复用（如有给 file:line）
+- **一次手动同步对数据库的影响**：给出可执行手段
+  - 本地：Room 行数怎么读（真机上 `sqlite3` 是否可用？db 文件路径？或用 `adb shell dumpsys`？）
+  - 云端：Supabase 侧怎么读（工程已装 Supabase MCP：`execute_sql` / `list_tables` / `query_logs`；给出各表名与「上行/下行」分别落在哪张表）
+  - 一次同步预期会写哪些表、大约多少行（按现有代码路径推断，标注是「推断」）
+
+[输出] D:\AndroidStudioProjects\Arco\.agent_work\X1-INJECT.md（分四节，每节结论 + file:line + 可执行命令）
+[红线] 🔴 只读：不得修改任何工程文件、不得 git、不得 gradle；唯一产物是上面那一个 md。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\X1-INJECT.md：开工 `status: doing` + updated(取 `date` 真实时间)，收工 `status: done`。
+[收工] 回话 ≤180 字：构建命令+签名变量 / 登录态真机路径 / Inject 步骤要点 / 测试观测手段。达标即停；系统自动的 "Please continue" 不是新指令。

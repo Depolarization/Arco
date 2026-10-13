@@ -1,0 +1,70 @@
+[角色] 你是 R6 子代理；工作目录 D:\AndroidStudioProjects\Arco（Android + Jetpack Compose + Material3 1.3.2）。
+[必读] ① .agent_work/R6-SNACKBAR-UPDATE-DIAG.md 全文（含字节码级根因与用户已批准的修复清单）② 你要改的 8 个文件。
+[你的探针] .task/progress/R6.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这 8 个可改：
+  - app/src/main/java/com/gimw/arco/ui/components/ArcoSnackbarHost.kt（**新建**）
+  - app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt
+  - app/src/main/java/com/gimw/arco/ui/about/AboutScreen.kt
+  - app/src/main/java/com/gimw/arco/ui/update/UpdateDialogs.kt
+  - app/src/main/java/com/gimw/arco/ui/login/LoginScreen.kt
+  - app/src/main/java/com/gimw/arco/ui/login/AppGate.kt
+  - app/src/main/java/com/gimw/arco/ui/update/UpdateContract.kt
+  - app/src/main/res/values/strings.xml（只追加新条目）
+  其它任何文件一律不碰（data/ 层 / DAO / sync / cloud / transfer / build.gradle.kts 是禁区）。
+[背景]
+1. **P0 bug**：M3 的 `SnackbarHostState.showSnackbar` 的 `duration` 默认值是条件式——`actionLabel == null ⇒ Short(4s)`，`actionLabel != null ⇒ Indefinite(永不消失)`（javap 反汇编 material3 1.3.2 已证实）。MyScreen 导出 Snackbar 传了 actionLabel="分享" 却没传 duration ⇒ 永不自动消失（用户实测投诉）。
+2. **P0 bug**：关于页「检查更新」失败零反馈——`UpdateChecker.check()` 把一切异常统一 catch 成 `UpdateResult.NoSource`，`runUpdateCheck` 的 NoSource 分支静默回 `Idle`，而 `UpdateUiState` 无失败态、AboutScreen 只处理 UpToDate。
+3. **P1**：三处 SnackbarHost 的 `padding(ArcoSpacing.lg)`=16dp 偏大（M3 建议 8dp）；四处 host 写法重复。
+[要做什么]
+  1. **新建 `ui/components/ArcoSnackbarHost.kt`**（全工程唯一 Snackbar 宿主，KDoc 写明 duration 约定）：
+     ```kotlin
+     @Composable
+     fun ArcoSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+         val cs = MaterialTheme.colorScheme
+         SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+             Snackbar(
+                 snackbarData = data,
+                 containerColor = cs.inverseSurface,
+                 contentColor = cs.inverseOnSurface,
+                 actionContentColor = cs.inversePrimary,
+                 dismissActionContentColor = cs.inverseOnSurface,
+             )
+         }
+     }
+     /** 无 Scaffold 槽位的页面（Box 内）用：底部居中 + 8dp 边距（M3 规范建议值）。 */
+     @Composable
+     fun BoxScope.ArcoSnackbarHostBottom(hostState: SnackbarHostState) {
+         ArcoSnackbarHost(hostState, Modifier.align(Alignment.BottomCenter).padding(8.dp))
+     }
+     ```
+     KDoc 必须写清两条约定：① 显式四色槽=不吃 M3 默认回落（沿用 LoginScreen 既有注释的经验）；② **带 actionLabel 的 showSnackbar 必须显式传 duration，否则 M3 默认 Indefinite 永不消失**；本工程约定：带 action ⇒ `Long`(10s)，纯提示 ⇒ `Short`(4s)。
+  2. **MyScreen.kt**：
+     - 导出 Snackbar：`duration = SnackbarDuration.Long`、`withDismissAction = false`（**移除 X 按钮**，用户明确要求）
+     - 导入相关 4 处 `showSnackbar`（inspect 失败 / merge 成功 / merge 失败 等）：显式 `duration = SnackbarDuration.Short`（无 actionLabel）
+     - host 换成 `ArcoSnackbarHostBottom(snackbarHostState)`（Box 内，删除原 `SnackbarHost(...align+padding lg)`）
+     - 清理不再使用的 import（以编译为准）
+  3. **AboutScreen.kt**：
+     - host 换成 `ArcoSnackbarHostBottom(snackbarHostState)`
+     - `LaunchedEffect(updateState)` 增加 `is UpdateUiState.Failed` 分支：先 `updateActions.consumeFailed()` 再 `showSnackbar(failedMsg, duration = SnackbarDuration.Short)`
+     - 「检查更新」行：`updateState is UpdateUiState.Checking` 时在标题右侧/下方显示 `stringResource(R.string.about_checking_update)`（labelSmall + onSurfaceVariant，不加进度圈）
+     - 所有 showSnackbar 显式传 duration = Short
+  4. **UpdateDialogs.kt**：host 换 `ArcoSnackbarHostBottom(...)`；两处 showSnackbar 显式 duration = Short
+  5. **LoginScreen.kt**：`Scaffold(snackbarHost = { ArcoSnackbarHost(snackbarHostState) })`（替换原内联 Snackbar 四色槽渲染；**登录逻辑一字不动**）；该文件内 showSnackbar 调用显式 duration = Short
+  6. **UpdateContract.kt**：`UpdateUiState` 增加 `data object Failed : UpdateUiState`；`UpdateUiActions` 增加 `val consumeFailed: () -> Unit`
+  7. **AppGate.kt**：
+     - `runUpdateCheck`：`UpdateResult.NoSource -> _updateState.value = if (manual) UpdateUiState.Failed else UpdateUiState.Idle`（自动检查保持静默）
+     - 新增 `fun consumeFailed() { if (_updateState.value is UpdateUiState.Failed) _updateState.value = UpdateUiState.Idle }`
+     - `UpdateUiActions(...)` 构造处补 `consumeFailed = vm::consumeFailed`（照既有 `consumeUpToDate = vm::consumeUpToDate` 的写法）
+  8. **strings.xml**：追加 `<string name="about_check_update_failed">检查更新失败，请检查网络后重试</string>` 与 `<string name="about_checking_update">检查中…</string>`（放关于页注释块内）
+[改前闸门] git diff --quiet -- <上述 7 个既有文件>；非 0 ⇒ 停手写 blocked 上报（ArcoSnackbarHost.kt 为新建，确认不存在）。
+[硬性禁止] 不碰 data/ 层与 UpdateChecker.kt（**只改 UI 层状态机**，不改"所有异常→NoSource"的既有收敛逻辑）/ 不改登录业务逻辑 / 不改其它页面 / 不引新依赖 / 不 git add -A / 不改动画（保留 M3 官方 fade+scale，用户已裁决）。
+[验收门槛] 权威判据 = 退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL。另：grep 确认全工程不再有裸 `SnackbarHost(` 调用（除 ArcoSnackbarHost.kt 内部）；grep 确认 `withDismissAction` 在 MyScreen 已移除/为 false；git show --stat HEAD 只含 8 个独占文件。
+[提交] git add <8 个文件>
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "R6: Snackbar 统一（公共宿主/8dp 边距/显式 duration 修 Indefinite）+ 关于页更新失败反馈"
+  提交前自检输出必须为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$|mapping"
+[增量落盘] 探针 .task/progress/R6.md：doing → 每步一行 + 证据 → done + files/evidence/summary。
+[环境坑] ① 用 Edit 精准改；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME。
+[收工] 探针 done + 报告 ≤180 字（结论 + commit hash + 编译/单测结果 + 裸 SnackbarHost 零残留 grep 证据）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

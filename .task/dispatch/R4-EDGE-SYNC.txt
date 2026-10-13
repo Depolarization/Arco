@@ -1,0 +1,23 @@
+[角色] R4 调查棒（🔴 只读）。工作目录 D:\AndroidStudioProjects\Arco。
+[任务] 两件事：① 记录页列表左右边距现状与建议；② 「我的」页「后台自动同步」的工作机制与对 root 的依赖评估。
+
+[第一件：记录页左右边距]
+读 ui/screens/records/RecordsScreen.kt，逐项列出列表左右边距的构成：
+- 外层 `padding(horizontal = …)`（表头与数据行都看）
+- `RecordsColumnMetrics` 里的 `leftInset` / `rightInset` / `edgeOuterPad` / `edgeInnerPad` / `barWidth` 及其计算式
+- 算出「内容可用宽度 = 屏宽 − 左 − 右」（分别按 320dp / 360dp / 411dp 算三个数）
+- 对比 GIGI：读 D:\AndroidStudioProjects\GIGI 的列表/表格行左右 padding（找到具体 file:line 与数值）
+- 给出「当前值 / 建议值 / 依据」（🔴 只给建议，不改代码）
+
+[第二件：后台自动同步机制与 root 依赖]
+定位并读：ui/login/AutostartRouting.kt、ui/login/AutostartContract.kt，以及它们引用的全部实现（grep `Autostart`、`autostart`、`自启`、`WorkManager`、`AlarmManager`、`JobScheduler`、`BroadcastReceiver`、`Service`、`BOOT_COMPLETED`、`前台服务`、`白名单`、`电池优化`）。回答：
+① 它到底靠什么机制在后台运行（WorkManager？AlarmManager？广播拉起？前台服务？）
+② 是否需要 root / 特殊权限 / 厂商白名单（如 MIUI 自启动、电池优化豁免）
+③ 在**无 root 的现代设备**（Android 12+，含厂商后台限制）上能否稳定工作？为什么
+④ 已知的失效场景（进程被杀、深度睡眠、厂商冻结）
+⑤ 有没有更稳的替代方案（如 WorkManager 周期任务 + 约束条件），说明取舍
+
+[输出] D:\AndroidStudioProjects\Arco\.agent_work\R4-EDGE-SYNC.md（两节，各自带 file:line 证据）
+[红线] 🔴 只读：不得修改任何工程文件、不得 git、不得 gradle。唯一产物是上面那一个 md。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\R4.md
+[收工] 回话 ≤150 字：边距现状→建议 + 后台同步机制一句话 + 无 root 能否稳定工作 + 报告路径。

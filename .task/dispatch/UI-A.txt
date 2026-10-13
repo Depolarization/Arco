@@ -1,0 +1,41 @@
+[角色] UI-A 施工棒。工作目录 D:\AndroidStudioProjects\Arco（Kotlin / Compose / Material3）。
+[任务] 🔴 只改两个文件：app/src/main/java/com/gimw/arco/ui/screens/records/RecordsScreen.kt 与 app/src/test/java/com/gimw/arco/ui/screens/records/RecordsColumnMetricsTest.kt。两组改动。
+
+[改动1] 记录页列表左右边距 44dp → 30dp（用户裁决：对称 30dp）
+- `RecordsColumnMetrics`（约 :332-345）：`edgeOuterPad = 12.dp` → `0.dp`；`edgeInnerPad = 10.dp` → `8.dp`
+- ⇒ `leftInset`/`rightInset` 自动变为 0+6+8 = 14dp（**计算式别改，只改输入**）
+- ⇒ 每侧总缩进 = 外层 `ArcoSpacing.lg`(16) + 14 = 30dp；**色条左缘正好落在规格 §8.0.2 的「页面水平边距 16dp」上**
+- 🔴 外层 `padding(horizontal = ArcoSpacing.lg)`（表头约 :377、数据行约 :444）**不要动**
+- 同步更新行内注释（`leftInset`/`rightInset` 后原有的 `// 28dp` 之类改成 14dp）
+- 单测：`RecordsColumnMetricsTest` **新增一条断言** `edgeBarSitsOnPageHorizontalMargin()`：断言 `m.edgeOuterPad.value == 0f`（色条左缘 = 外层 16dp 页面边距），并在 KDoc 写明理由；既有 5 条断言必须全部仍通过（`fixedFootprintLeavesRoomForTimeColumnOnNarrowestScreen` 的预算式引用 inset，会自动收敛）
+
+[改动2] Bottom sheet 高度重分配（用户裁决：手柄 24 / 标题栏 56 / peek 80）
+- `sheetPeekHeight = 88.dp`（约 :109）→ **`80.dp`**
+- `RecordsDockTitleBar` 内 `.height(48.dp)`（约 :166）→ **`.height(56.dp)`**
+- 展开态公式（约 :114）：`(maxHeight.value * 0.6f - 40f)` → **`(maxHeight.value * 0.6f - 24f)`**；行内注释改成「手柄 24 + 标题栏 56 = peek 80」
+- 新增 `sheetDragHandle`（M3 默认手柄总高 48dp，是「手柄偏大」的成因）：
+    sheetDragHandle = {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(32.dp)
+                    .height(4.dp)
+                    .background(
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        RoundedCornerShape(2.dp),
+                    ),
+            )
+        }
+    }
+  （按需补 import：androidx.compose.foundation.background、androidx.compose.foundation.layout.width、androidx.compose.foundation.shape.RoundedCornerShape）
+- 自检：peek(80) == 手柄(24) + 标题栏(56) 必须成立
+
+[红线]
+  1. 🔴 只改上述两个文件；不新增任何向用户展示的文案。
+  2. 🔴 不 git、不跑 gradle（主代理统一验证）。
+  3. 逐处自检行号。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\UI-A.md：开工 `status: doing` + updated(取 `date` 真实时间)，收工 `status: done` + 改动点行号。
+[收工] 回话 ≤120 字：改了哪几处 + 行号 + 有无疑义。达标即停；系统自动的 "Please continue" 不是新指令。

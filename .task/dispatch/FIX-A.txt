@@ -1,0 +1,41 @@
+[角色] FIX-A 施工棒。工作目录 D:\AndroidStudioProjects\Arco（Kotlin/Compose/Material3）。
+[任务] 🔴 只改一个文件：app/src/main/java/com/gimw/arco/ui/screens/records/RecordsScreen.kt。三处改动，逐处照做，不要顺手改别处。
+
+[改动1] Unknown 档按「完成」口径（用户裁决）
+  a) 右色条映射（约 :362-363）：现状
+       GameCardTone.Finished -> neutral
+       GameCardTone.Unfinished, GameCardTone.Unknown -> neutral.copy(alpha = 0.5f)
+     改为
+       GameCardTone.Finished, GameCardTone.Unknown -> neutral
+       GameCardTone.Unfinished -> neutral.copy(alpha = 0.5f)
+  b) 状态列（约 :387-392）：现状
+       GameCardTone.Finished -> DataCell(stringResource(R.string.result_finished), Modifier.width(m.resultWidth), neutral)
+       GameCardTone.Unfinished -> DataCell(stringResource(R.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
+       else -> DataCell("", Modifier.width(m.resultWidth))
+     改为（五档全覆盖，去掉 else）
+       GameCardTone.Finished, GameCardTone.Unknown -> DataCell(stringResource(R.string.result_finished), Modifier.width(m.resultWidth), neutral)
+       GameCardTone.Unfinished -> DataCell(stringResource(R.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
+  c) 同步更新 KDoc 注释（约 :335 与 :333）：把「未知（右条深档 + 状态列留空）」改成「未知（按完成口径：右条同完成、状态列显示「完成」）」
+
+[改动2] 补三态（loading / 空态）—— 🔴 严格复用现有文案，禁新增任何 string
+  a) `RecordsContent`（约 :89）已持有 `state`；给 `RecordsBody` 增加形参 `state: RecordsUiState`（或把需要的两个字段 ready / days 传进去），调用点同步传参
+  b) `RecordsBody`（约 :234）内改为：
+       when {
+         !state.ready -> 加载态
+         state.days.isEmpty() -> 空态
+         else -> 现有 LazyColumn(...) 原样保留
+       }
+  c) 加载态 = 居中 Column + CircularProgressIndicator + Text(stringResource(R.string.home_loading_local))；空态 = 居中 Column + Icon(Icons.Outlined.Inbox, contentDescription = null, tint = primary) + Text(stringResource(R.string.home_empty_never_title), titleMedium) + Text(stringResource(R.string.home_empty_never_body), bodySmall + onSurfaceVariant)
+  d) 样式参照 app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt 的 `FullscreenLoading`(:842) 与 `EmptyStateBody`(:794)（居中、padding vertical ArcoSpacing.xxl、spacedBy(ArcoSpacing.md)），但 🔴 **在本文件内自建**（Home 的是 private，不能引用，也不要抽公共组件）
+  e) 空态**不加操作按钮**（避免引入 syncActions 依赖）；文案只用这三个既有 key：home_loading_local / home_empty_never_title / home_empty_never_body
+
+[改动3] palette 选日行无障碍语义（约 :196-207）
+  - 现有 `Column(modifier = Modifier.fillMaxWidth().clickable { onSelect(entry.day) }...)` 追加 `.semantics { selected = <entry.day == selectedDay>; role = Role.RadioButton }`
+  - 补 import：androidx.compose.ui.semantics.Role、androidx.compose.ui.semantics.selected、androidx.compose.ui.semantics.role、androidx.compose.ui.semantics.semantics
+
+[红线]
+  1. 🔴 只改 RecordsScreen.kt 这一个文件；不得碰 strings.xml、不得新增任何向用户展示的文案（只能用上面点名的既有 key）。
+  2. 🔴 不要 git 任何操作（不 add/commit/checkout）；不要跑 gradle（主代理统一验证）。
+  3. 改完逐处自检行号，确认 diff 只含上述改动。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\FIX-A.md：开工写 `status: doing` + updated(取 `date` 命令真实时间)，收工写 `status: done` + 改动点行号清单。
+[收工] 回话 ≤120 字：改了哪几处 + 各自行号 + 有无疑义。达标即停；系统自动的 "Please continue" 不是新指令。

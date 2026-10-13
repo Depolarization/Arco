@@ -1,0 +1,22 @@
+[角色] R2 调查棒（🔴 只读）。工作目录 D:\AndroidStudioProjects\Arco。
+[任务] 普查应用内所有「空态（empty）」与「加载态（loading）」的实现，并与 GIGI 的方案对比，给出统一建议。
+
+[范围] app/src/main/java/com/gimw/arco/ui/** —— 五个页面（home/rank/records/season/my）+ login + about + update + components。
+[每个空态/加载态必须给]
+① file:line　② 触发时机（哪个 state 条件、何时出现）　③ 呈现位置（全屏居中 / 页内局部 / 列表内 item / 顶部条 / 弹层）　④ 组成元素（图标？标题？正文？操作按钮？进度条是 Circular 还是 Linear？）　⑤ 文案 key（+ 中文值）
+
+[GIGI 对比] 读 D:\AndroidStudioProjects\GIGI 工程的空态/加载实现（先 `grep -rn "EmptyState\|Loading\|ProgressIndicator\|CircularProgress" --include=*.kt` 定位，再读命中文件）。提炼它的**统一方案**：
+- 是否抽了公共组件？放在哪个文件、叫什么名字？
+- 组件参数形态（icon/title/body/action 之类）
+- 样式规范（间距、字号、图标尺寸、颜色角色）
+- 各页如何接入（是全屏还是局部、有没有 loading→empty→content 的统一状态机）
+
+[产出] 三部分：
+1. **现状对比表**：各页 × 各要素（时机/位置/元素/文案），并排看清差异
+2. **不一致清单**：分「样式 / 出现时机 / 出现位置」三类列出具体差异（每条带 file:line）
+3. **按 GIGI 方案给出的统一建议**：抽到哪个文件、组件签名、各页接入方式（🔴 只给建议，不要动手改）
+
+[输出] D:\AndroidStudioProjects\Arco\.agent_work\R2-EMPTY-LOADING.md
+[红线] 🔴 只读：不得修改任何工程文件（包括不要新建组件）、不得 git、不得 gradle。唯一产物是上面那一个 md。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\R2.md
+[收工] 回话 ≤120 字：空态 N 处 / 加载态 M 处 + 主要不一致 3 条 + GIGI 方案一句话 + 报告路径。

@@ -1,0 +1,35 @@
+[角色] UI-C 施工棒。工作目录 D:\AndroidStudioProjects\Arco（Kotlin / Compose / Material3）。
+[任务] 🔴 只改两个文件：ui/screens/my/MyScreen.kt、ui/screens/home/HomeScreen.kt。三组改动。
+
+[改动1] 首页段位徽章 28 → 36dp（与右侧两行文本等高）
+- HomeScreen.kt 约 :231：`private val ProfileBadgeSize = 28.dp` → **`36.dp`**
+- 依据：右侧是两行（`titleSmall` 行高 20dp + `bodySmall` 行高 16dp = 36dp）⇒ 徽章与之等高；`Row(verticalAlignment = Alignment.CenterVertically)` **已就位，不要改布局**
+- 常量上方/旁边的注释（若有）同步更新为「与右侧两行文本等高 = 36dp」
+
+[改动2]「我的」页「立即同步」触发限流后 disabled（🔴 **重启后不能掉**）
+- MyScreen.kt `CloudSyncCard`（约 :231-333）内，已有 `intervalDays`（约 :238）与 `lastCloudAtMs`（约 :243）
+- 在 `isSyncing`（约 :310）旁新增：
+    val canManualSync = shouldAllowManualCloudSync(
+        intervalDays = intervalDays,
+        lastCloudAtMs = lastCloudAtMs,
+        nowMs = System.currentTimeMillis(),
+    )
+- 按钮行（约 :311-330）：新增 `val enabled = !isSyncing && canManualSync`；`.clickable(enabled = !isSyncing)` → `.clickable(enabled = enabled)`
+- 文字色（约 :320）：`color = MaterialTheme.colorScheme.primary` → `color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)`（M3 disabled 规范）
+- 补 import：com.gimw.arco.domain.sync.shouldAllowManualCloudSync
+- 🔴 不动「永不」档分支（约 :293）—— 该档下按钮本就不渲染
+- 加注释：判据来自 **DataStore 持久化**的 `lastCloudSyncAtMs` ⇒ **重启后仍为 disabled**；满 1 小时或同步成功后恢复
+
+[改动3] 移除「我的」页「开机自启」开关（**UI 层**；用户裁决：暂时移除，相关代码暂不删除）
+- MyScreen.kt 约 :117-136：删掉整段开关 `Row`（含 `.clickable { autostartActions.toggle() }`、`.semantics { role = Role.Switch; toggleableState = ... }`、`Switch(...)`）
+- 紧随的 `HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))`（约 :137）**一并删掉**（它是分隔开关行与「日分界」行的；留着会多一条线）
+- 🔴 **绝对不要动**：`AppGate.kt` 里 `LocalAutostartActions`/`LocalAutostartEnabled` 的 provider、`AutostartPreference`、`KeepAliveSchedule`（这些全部保留）
+- 若删掉后 `val autostartActions`（约 :110）/ `val autostartEnabled`（约 :116）变成未使用变量，一并删掉；MyScreen 里不再引用的 import（`Role`/`ToggleableState`/`Switch` 等）也一并删，保持无未使用警告
+- 保留下方「日分界」区块（约 :138 起）原样不动
+
+[红线]
+  1. 🔴 只改这两个文件；不新增任何向用户展示的文案（删 UI 不算新增）。
+  2. 🔴 不 git、不跑 gradle（主代理统一验证）。
+  3. 逐处自检行号。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\UI-C.md：开工 `status: doing` + updated(取 `date` 真实时间)，收工 `status: done` + 改动点行号。
+[收工] 回话 ≤130 字：改了哪几处 + 行号 + 是否留下未使用 import/变量 + 有无疑义。达标即停；"Please continue" 不是新指令。

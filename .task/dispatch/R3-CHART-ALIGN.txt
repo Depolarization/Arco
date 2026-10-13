@@ -1,0 +1,15 @@
+[角色] R3 调查棒（🔴 只读）。工作目录 D:\AndroidStudioProjects\Arco。
+[任务] 分析「游玩页面（首页）统计图」的对齐机制，评估其可靠性，并推演在不同屏幕比例下的稳定性。
+
+[范围] ui/components/ArcoCharts.kt（BarChart / LineChart / ActivityHoursChart / ResultFlow，以及 ChartFrame / drawFrame / sampleLabelIndices / yAxisOf）+ 调用方 ui/screens/home/HomeScreen.kt 的图表区块（先 grep 确认全工程是否只有首页在用图表，若有别的页面也一并列出）。
+
+[必须回答]
+① **对齐是怎么实现的**：把每一个影响水平/垂直对齐的量逐一列出并给出算法或常量值 —— 例如 Y 轴标签实测宽度（measurer.measure）、`plotL`、`plotR`、`labelReserve`、`maxLabels = plotW / 40dp`、X 标签抽样与 `coerceIn` clamp、柱槽宽（`plotW / count`）、固定柱宽 8dp、圆角 4dp 等。🔴 每条要标明是**动态测量**还是**硬编码常量**。
+② **对齐的可靠性判据**：什么情况下会错位/失真 —— Y 标签位数变化（1 位→4 位）、X 标签变长（日期/时间文本）、屏幕变窄或变宽、系统字体缩放（用户把字号调大）、深色/浅色无关项。
+③ **不同屏幕比例下的稳定性推演**：至少覆盖 320dp（工程声明的最窄支持宽度，见 RecordsColumnMetrics.NARROWEST_SCREEN_DP）、360dp、411dp（常见手机）、600dp（小折叠/平板）、800dp+（横屏/大屏）。逐档说明会不会出现：X 标签重叠、右端标签被裁、Y 标签压住绘图区、留白过大、柱子过细/过粗。
+④ 逐条给 **可靠性评级**（可靠 / 有条件可靠 / 脆弱）+ 依据（引用 file:line）。
+
+[输出] D:\AndroidStudioProjects\Arco\.agent_work\R3-CHART-ALIGN.md
+[红线] 🔴 只读：不得修改任何工程文件、不得 git、不得 gradle。唯一产物是上面那一个 md。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\R3.md
+[收工] 回话 ≤120 字：对齐机制一句话 + 最脆弱的 2 点 + 报告路径。

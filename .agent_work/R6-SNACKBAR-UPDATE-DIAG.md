@@ -82,8 +82,10 @@ AboutScreen:  仅处理 UpToDate（弹「已是最新」Snackbar）
 
 **验收**：① 导出 Snackbar 10s 自动消失、无 X；② 导入 Snackbar 自动消失；③ 断网后关于页点「检查更新」→ 弹失败 Snackbar；④ 有网时关于页弹「已是最新」且 4s 消失；⑤ 四处 Snackbar 边距 8dp 且同款（截图对比）；⑥ 单测 + 构建全绿。
 
-## 7. 待你裁决
+## 7. 用户裁决（2026-10-13，已批准执行）
 
-1. **动画**：确认按 M3 官方保留 fade+scale（我建议），还是要我自定义成平移（偏离官方，约 20 行）？
-2. **时长**：带"分享"的导出 Snackbar 用 `Long`(10s) 可否？（替代方案：`Short` 4s 但可能来不及点分享）
-3. **是否抽公共 `ArcoSnackbarHost`**（P1，建议做——顺带把"防回落四色槽"经验固化，一处定义四处复用）？
+1. **动画**：✅ 保留 M3 官方 fade+scale（**不做**自定义平移）。
+2. **时长**：✅ 导出 Snackbar 用 `SnackbarDuration.Long`(10s)；纯提示类显式 `Short`(4s)。
+3. **公共组件**：✅ 抽 `ui/components/ArcoSnackbarHost.kt`（8dp 边距 + 显式四色槽 + duration 约定），四处复用。
+
+**执行中：单棒 R6**（7 文件 + 1 新建）。

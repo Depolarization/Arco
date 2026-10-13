@@ -1,0 +1,23 @@
+[角色] R1 调查棒（🔴 只读）。工作目录 D:\AndroidStudioProjects\Arco。
+[任务] 全量普查应用内所有「Toast」使用点，汇总成表供用户判断必要性。
+
+[方法]
+1. `grep -rn "Toast" --include=*.kt app/src/main`（含 `import android.widget.Toast`、`Toast.makeText`、`Toast.LENGTH_*`）；再逐个打开所在文件读上下文，别只看 grep 行。
+2. 若某处已被改造成 Snackbar，也一并记录（说明「已改造」）。
+
+[每条必须给]
+① file:line　② 所在 Composable/函数　③ 触发场景（什么操作、什么条件触发）　④ 实际文案（写出字符串字面量，或 R.string key + 其在 res/values/strings.xml 里的中文值）　⑤ 同一屏/同一文件里是否已有 Snackbar 先例（如有，给 file:line）
+
+[分类] 给出**必要性初判**三档（🔴 只是初判，最终由用户定，不要擅自删改）：
+- **A 必要**：用户必须知道的失败/错误（操作没成功、无法继续）
+- **B 可省略**：调试残留 / 与别处重复 / 用户其实已经能看到结果的轻提示
+- **C 可合并**：同一场景多处提示可归并成一条
+
+[输出] D:\AndroidStudioProjects\Arco\.agent_work\R1-TOAST.md
+- 一张表格：编号 | file:line | 所在函数 | 触发场景 | 文案(key=值) | 同屏 Snackbar 先例 | 必要性初判 | 理由
+- 表末统计：共 N 处，A x / B y / C z
+- 若全工程 0 处 Toast，就明确写「0 处」并给出 grep 证据（命令 + 输出）
+
+[红线] 🔴 只读：不得修改任何工程文件、不得 git、不得 gradle。唯一产物是上面那一个 md。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\R1.md：开工 `status: doing` + updated(取 `date` 真实时间)，收工 `status: done`。
+[收工] 回话 ≤100 字：总处数 + 各档条数 + 报告绝对路径。达标即停；系统自动的 "Please continue" 不是新指令。

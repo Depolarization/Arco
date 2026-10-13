@@ -1,0 +1,32 @@
+[角色] FIX-B 施工棒。工作目录 D:\AndroidStudioProjects\Arco（Kotlin/Compose/Material3）。
+[任务] 🔴 只改两个文件：ui/components/ArcoCharts.kt 与 ui/screens/home/HomeScreen.kt。四处改动。
+
+[改动1] 折线图右缘标签截断修复（历史工单 F7-② 残留）
+  - ArcoCharts.kt 的 `drawFrame`（约 :119-128）画 X 轴标签处，现状：
+      drawText(m, scheme.onSurfaceVariant, Offset(cx - m.size.width / 2f, cy - m.size.height / 2f))
+    改为先夹取左边界再画（照同文件 ActivityHoursChart:366 的同款做法）：
+      val left = (cx - m.size.width / 2f).coerceIn(0f, size.width - m.size.width)
+      drawText(m, scheme.onSurfaceVariant, Offset(left, cy - m.size.height / 2f))
+
+[改动2] 三个自绘图表加读屏标签 —— 🔴 只用既有文案，禁新增 string
+  a) ArcoCharts.kt：给 BarChart(约:136) / LineChart(约:197) / ActivityHoursChart(约:322) 各加形参 `contentDescription: String? = null`；在外层 Box 上按 ResultFlow(约:380-388) 的写法包一层：
+       val mod = if (contentDescription != null) modifier.semantics { this.contentDescription = contentDescription } else modifier
+     然后 Box 用 `mod`（🔴 注意用 `this.contentDescription` 避免与形参同名遮蔽；ResultFlow 里就是这么写的，照抄）。
+     三处都要补 import：androidx.compose.ui.semantics.contentDescription、androidx.compose.ui.semantics.semantics（若已存在则不重复）。
+  b) HomeScreen.kt 调用点：BarChart(约:625) / LineChart(约:631) / LineChart(约:649) 各传 `contentDescription = stringResource(R.string.home_section_trend)`；ActivityHoursChart(约:684) 传 `contentDescription = stringResource(R.string.home_active_hours)`
+
+[改动3] Home SheetRow 无障碍语义（约 :458-483）
+  - 现有 `Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)...)` 追加 `.semantics { selected = <该行是否选中即形参 selected>; role = Role.RadioButton }`
+  - 补 import：androidx.compose.ui.semantics.Role、selected、role、semantics
+
+[改动4] 令牌替换（HomeScreen.kt 的 `StaleSyncCard`，约 :489-490）
+  - `Card(shape = RoundedCornerShape(12.dp))` → `Card(shape = RoundedCornerShape(ArcoShapes.card))`
+  - `Column(modifier = Modifier.padding(16.dp))` → `Column(modifier = Modifier.padding(ArcoSpacing.lg))`
+  - 若缺 import 补：com.gimw.arco.ui.components.ArcoShapes（ArcoSpacing 大概率已在）
+
+[红线]
+  1. 🔴 只改这两个文件；不得新增任何向用户展示的文案（改动2 只用 home_section_trend / home_active_hours 两个既有 key）。
+  2. 🔴 不要 git 操作；不要跑 gradle（主代理统一验证）。
+  3. 改动2 是「加形参 + 默认 null」，必须保持既有调用点仍能编译（默认值保证）。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\FIX-B.md：开工 `status: doing` + updated(date 命令真实时间)，收工 `status: done` + 改动点行号清单。
+[收工] 回话 ≤120 字：改了哪几处 + 行号 + 有无疑义。达标即停；系统自动的 "Please continue" 不是新指令。

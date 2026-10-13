@@ -1,0 +1,40 @@
+[角色] UI-B 施工棒。工作目录 D:\AndroidStudioProjects\Arco（Kotlin / Compose / Material3）。
+[任务] 🔴 只改四个文件：ui/login/AppGate.kt、ui/update/UpdateContract.kt、ui/about/AboutScreen.kt、res/values/strings.xml。
+
+[背景] 真 bug：`AppGate.kt:348-356` 的 `runUpdateCheck(manual)` 里 `UpToDate` 分支**没判断 `manual`** ⇒ 启动时自动检查也弹 Toast「当前已是最新版本」。用户裁决：**自动检查完全静默**，手动检查改 **Snackbar** 反馈。
+
+[改动1] AppGate.kt（VM 层，约 :348-365）
+- `UpToDate` 分支：**删掉 `Toast.makeText(...)` 整行**；`_updateState.value = UpdateUiState.UpToDate(result.versionName)` 改为
+    `_updateState.value = if (manual) UpdateUiState.UpToDate(result.versionName) else UpdateUiState.Idle`
+- `versionRepository.markUpToDate(...)` **保留不动**
+- 删掉后若本文件 `import android.widget.Toast` 已无其它使用（🔴 先 grep 确认），一并删该 import
+- 新增 `fun consumeUpToDate() { if (_updateState.value is UpdateUiState.UpToDate) _updateState.value = UpdateUiState.Idle }`（放 `dismissUpdateDialog` 附近）
+
+[改动2] UpdateContract.kt（约 20 行）
+- 新增 `val LocalUpdateState = compositionLocalOf<UpdateUiState?> { null }`（照本文件既有 `compositionLocalOf` 写法）
+- `UpdateActions` 接口加 `fun consumeUpToDate()`
+
+[改动3] AppGate.kt（Compose 层 `fun AppGate()`）
+- 已有 `val updateState by vm.updateState.collectAsStateWithLifecycle()`（约 :379）
+- 🔴 先读清该函数现有的 `CompositionLocalProvider(...)` 结构，在**不破坏既有 provider** 的前提下追加 `LocalUpdateState provides updateState`
+- `UpdateActions` 的匿名实现（约 :412）加 `override fun consumeUpToDate() = vm.consumeUpToDate()`
+- 🔴 `UpdateActions` 是接口：加方法后 **grep 找全所有实现**（`: UpdateActions` / `object : UpdateActions`）并逐个实现
+
+[改动4] AboutScreen.kt
+- 已有 `val snackbarHostState = remember { SnackbarHostState() }`（约 :41）、`SnackbarHost`（约 :117）、`val updateActions = LocalUpdateActions.current`（约 :43）
+- 新增 `val updateState = LocalUpdateState.current`；`LaunchedEffect(updateState)` 内：`UpdateUiState.UpToDate` 时先 `updateActions.consumeUpToDate()` 再 `snackbarHostState.showSnackbar(<文案>)`
+- 🔴 文案用既有 key `R.string.update_up_to_date`（值「当前已是最新版本」），**必须在 Composable 作用域内先 `stringResource(...)` 取成 val**（不能在 LaunchedEffect 的 lambda 里调 stringResource）
+- 补 import：androidx.compose.runtime.LaunchedEffect、com.gimw.arco.ui.update.LocalUpdateState、com.gimw.arco.ui.update.UpdateUiState（按需）
+- 注释写明「先 consume 再 show，避免状态残留导致重复弹」
+
+[改动5] strings.xml（🔴 **用户已批准的最终文本，逐字照抄，不得改写**）
+- `about_rank_note_title`（约 :203）：值「段位与纪录说明」→ **「段位说明」**
+- `about_rank_note_body`（约 :204）：整条替换为（`\n` 为 XML 换行转义，照既有写法保留）：
+    本页段位由本机已记录的对局推算得出，不是官方数据。\n\n计分：胜 +80 分、负 −20 分、未完成 −80 分、完成 0 分；段位分低于 800 时失败不扣分。\n自建房间与匹配对局计分相同；4 人局与 8 人局计分相同。\n\n赛季继承：首个赛季从 0 分起算；新赛季按官方继承规则由上赛季段位折算，继承上限为中坚 3 星。\n\n与官方的差距：官方逐局记录只保留约 30 天，更早的对局无法找回，推算结果可能低于实际值；这里的「最高」指已有记录中的最高，不是官方历史全量。
+- 🔴 只改这两条 string；不得新增/删除任何其它 key、不得改其它 string 的值
+
+[红线]
+  1. 🔴 只改上述四个文件；除改动5 的两条 string 外不得新增任何向用户展示的文案。
+  2. 🔴 不 git、不跑 gradle（主代理统一验证）。
+[探针] D:\AndroidStudioProjects\Arco\.task\progress\UI-B.md：开工 `status: doing` + updated(取 `date` 真实时间)，收工 `status: done` + 改动点行号 + `UpdateActions` 实现类数量。
+[收工] 回话 ≤150 字：改了哪几处 + 行号 + UpdateActions 实现类数量 + 有无疑义。达标即停；"Please continue" 不是新指令。

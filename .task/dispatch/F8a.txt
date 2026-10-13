@@ -1,0 +1,108 @@
+# F8 施工派单（主代理发布）· F8a：逐局记录材料布局重设计
+
+> 你是一个施工棒（只改文件，不 commit、不跑 release）。主代理会独立验收，验收以实际 diff + 单测结果为准。
+> 本派单是唯一依据，禁止自行扩展范围。遇到与文档冲突先停手问主代理。
+
+## 0. 工程上下文
+
+- 工程：`D:\AndroidStudioProjects\Arco`（Android / Kotlin / Compose / Room / JVM 单测）。
+- 目标文件：`app/src/main/java/com/gimw/arco/ui/screens/records/RecordsScreen.kt`（逐局记录页）
+- 相关：`RecordsContract.kt`（纯函数 + GameGroup）、`RecordsViewModel.kt`、`domain/rank/RankSimulation.kt`、
+  `domain/rank/RankLocate.kt`、`domain/rank/RankInherit.kt`、`domain/rank/RankTables.kt`、
+  `data/local/LocalRepository.kt`、`data/local/entity/SeasonEntity.kt`、`data/local/entity/MatchEntity.kt`、
+  `ui/theme/Color.kt`（SemanticColors win/lose）、`ui/components/SegmentedBar.kt`（中性灰口径）、
+  `res/values/strings.xml`。
+- 权威设计稿：`.task/progress/B3-F8-草稿.md`（**v3，已获用户批准**，本派单逐条对应）。
+
+## 1. 任务（照设计稿 v3 实施）
+
+### 1.1 分数列（自研算法）
+
+1. 新建 `app/src/main/java/com/gimw/arco/domain/rank/ScoreAfterMatch.kt`，实现：
+
+```kotlin
+fun scoreAfterEachMatch(
+    seasons: List<SeasonInput>,
+    matches: List<MatchInput>,
+): Map<Long, Long>
+```
+
+- 规则：**与 `simulate()` 同源**（`RankSimulation.kt:47 matchDelta` + 新手保护 800 仅 LOSE + `RankInherit` 继承），
+  只把「每季一个 endScore」摊成「每局一个 score」。
+- 首季 `startScore = FIRST_TRACKED_SEASON_START_SCORE (1100)`（`RankTables.kt`）；
+  后续季 `= inheritedStartScore(locate(上季末分))`。
+- 每局若落在某赛季 `[playStart, playEnd]` 闭区间 → `score += matchDelta(result, score)`，记 `playAt -> score`。
+- 🔴 边界局（`playStart/playEnd` 缺、或不属任何赛季）→ **不产生分数**，不出列。
+- 🔴 KDoc 必须写：**自研（非官方）**，分数是 Arco 推算口径，不得对外表述为官方数据；
+  **精度边界**（30 天窗口 ⇒ 出窗永久消失 ⇒ 逐局分继承同一误差）。
+- 🔴 **不得复制 `matchDelta` 的实现**，直接 import 复用（`RankSimulation.kt:47` 是唯一规则源）。
+
+2. `RecordsContract.kt`：`GameGroup` 加字段 `val scoreAfter: Long?`（null = 不属任何赛季/数据不足 ⇒ 该列显示 `/`）。
+   `groupGames` 不需要算分（保持纯函数职责）；分数在 ViewModel 层算好后 `copy(scoreAfter=…)`。
+
+3. `RecordsViewModel.kt`：`combine` 增一路 `localRepo.observeSeasons()`；
+   `matches` → `MatchInput(playAt, result)`、`seasons` → `SeasonInput(seasonKey, playStart, playEnd)`，
+   算 `scoreAfterEachMatch` → 每个 `GameGroup.copy(scoreAfter = scoreAfter[playAt])`。
+
+### 1.2 材料（列表项）布局
+
+4. **`RecordsBody` 改造成 `LazyColumn`**（`RecordsScreen.kt:238`）：
+   - 🔴 `stickyHeader` 仅 `LazyColumn` 可用 ⇒ 当前 `Column + verticalScroll` 必须改。
+   - 表头：`stickyHeader(key = "records-header") { RecordsTableHeader() }`。
+   - 行：`items(groups, key = …)`（key 用稳定唯一值，如 playAt 或 playAt 字符串）。
+   - 切天归零：`LaunchedEffect(selectedDay) { scrollState.scrollTo(0) }` ⇒ `lazyListState.scrollToItem(0)`。
+   - 行间距：`Arrangement.spacedBy(…)`（LazyColumn 支持）。
+
+5. **抽 `RecordsTableHeader()`**（照 GIGI `CardStatsRoute.kt:845 CharTableHeader`）：
+   - `Row` + `.background(MaterialTheme.colorScheme.surface)`（🔴 必须带底色，否则行内容会从字缝穿出）
+   - 列：时间 / 胜负 / 分数 / K / D / A；`labelSmall` + `onSurfaceVariant` + `maxLines=1`
+   - 定宽列用 `width()`、时间列 `weight(1f)`。
+   - 表头列宽与数据列宽必须一致（同一套列宽常量）。
+
+6. **重写 `GameCard` → 单行 `Row`**：
+   - 去掉 `Card` + 12dp 圆角 + 卡片底色；改 `Row` + `clickable` 整行可点。
+   - 底色三态统一 `surface`。
+   - 行高固定 `60.dp`，内容垂直居中。
+   - **左条**（胜/负）：`Spacer(12dp)` + `Box(width=6.dp, height=40.dp, RoundedCornerShape(3.dp))` + `Spacer(10dp)`，
+     颜色：胜 `semantic.win` / 负 `semantic.lose`。
+   - **右条**（完成/未完成）：行尾 `Box(width=6.dp, height=40.dp, RoundedCornerShape(3.dp))`，
+     颜色：完成 `onSurfaceVariant`（100%）/ 未完成 `onSurfaceVariant.copy(alpha=0.5f)`。
+     🔴 胜/负行**不显示右条**（`if` 条件包住，避免列错位）。
+   - 列内容：时间 `formatClock(playAt)` · 胜负文本（胜=`胜利`/负=`失败`，`semantic.win/lose`，完成/未完成无文本）·
+     分数 `scoreAfter?.toString() ?: "/"` · K/D/A（`own.kill/death/assist`，null ⇒ `/`）。
+   - 完成/未完成时 K/D/A 显示 `/`（用户口径，与规格 `—` 的差异已在设计稿标注）。
+   - **删时钟图标**：`Icon(Icons.Outlined.Schedule)` + 其后的 `Spacer(16dp)` + 相关 import。
+
+7. **列宽常量**：`private val XxxColumnWidth`（GIGI 纪律：列宽余量由单测断言，不靠截图）。
+
+8. **peek 96⇒88dp**（`RecordsScreen.kt:110`）；`contentHeight` 公式 `- 48f` 对齐新手柄高。
+
+### 1.3 单测（JVM，可独立跑）
+
+9. 新建 `ScoreAfterMatchTest.kt`：
+   - 正向：单调性（WIN +80 / LOSE -20 / 新手保护 800 不扣 / UNFINISHED -80 / FINISHED 0）
+   - 跨赛季连续（上季末分 → 下季继承下界）
+   - 边界局（playStart/playEnd 缺、不属任何赛季）⇒ 不出现在 map
+   - 反向：非递增、赛季外不出分
+10. `RecordsContractTest` / `GameCardToneTest` 扩展：`scoreAfter=null ⇒ /`；三态右条角色名。
+11. 列宽余量断言。
+
+### 1.4 strings.xml
+
+12. 新增表头文案（时间/胜负/分数/K/D/A）——**用户已批准**。
+    🔴 其他任何新增文本一律先问（红线：新增文本先批准）。
+    `records_match_kda`（`K %1$s / D %2$s / A %3$s`）拆列后删除（净变化）。
+
+## 2. 边界与红线
+
+- 🔴 **只改上述文件**，不碰 `GameDetailDialog`（用户条 7 不改）。
+- 🔴 不 commit、不跑 release、不装机。
+- 🔴 完成/未完成灰 = `onSurfaceVariant`（复用 SegmentedBar 同源，不新造色值）。
+- 🔴 分数列不得对外表述为官方数据（KDoc 注明自研）。
+- 🔴 规格 §6.1 的 `—` → `/` 差异已在设计稿标注（用户已批准），无需改规格文档。
+
+## 3. 交付
+
+- 改完跑 `./gradlew :app:testDebugUnitTest`（或 `gradlew.bat`），确保全绿。
+- 报告：改了什么（文件清单 + 关键 diff 摘要）、单测结果、遇到的设计冲突（如有）。
+- 提交产物：源码 + 单测；**不 commit**。

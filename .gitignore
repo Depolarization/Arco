@@ -75,3 +75,8 @@ captures/
 tcb_custom_login.json
 *_custom_login*.json
 .agent_work/jwt_keys/
+
+# 子代理下载的工具包/大二进制（41MB tar.gz，永不入库）
+.agent_work/bin/
+# CDP 取证脚本与截图（一次性产物，含 token/cookie 操作，不入库）
+.agent_work/browser/
