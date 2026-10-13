@@ -60,11 +60,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +108,13 @@ import java.util.Locale
 private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
 
 private const val MILLIS_PER_DAY = 86_400_000L
+
+/**
+ * 胜率刻度标签固定集（与 TrendSection 胜率图 yTicks 一一对应，%.0f%% 格式）。
+ * 用于预算趋势区三张图的公共左沟宽度：它是三个指标里最宽的 Y 标签集，
+ * 以其最宽项（"100%"）定沟宽 ⇒ 三图 plotL 严格一致、且任何图都不会被裁切。
+ */
+private val WIN_RATE_TICK_LABELS = listOf("0%", "25%", "50%", "75%", "100%")
 
 @Composable
 fun HomeScreen() {
@@ -612,6 +621,17 @@ private fun LegendCell(label: String, count: Int, share: String, modifier: Modif
 private fun TrendSection(buckets: List<TrendBucket>) {
     val metrics = TrendMetric.values()
     var selectedIndex by rememberSaveable { mutableStateOf(0) }
+    // 🔴 公共左沟（2026-10-13）：仅对齐胜率与 KDA 两张折线图（两者 Y 标签都是数字刻度，
+    //    最宽的是胜率固定集 "100%"）。取其最宽 + 6dp 作为两图 plotL 下界 ⇒ 切换指标绘图区零跳变。
+    //    🔴 柱图（场次）不参与：实测强推公共左沟把场次绘图区左缘右移 ~120px、偏差更大，
+    //    用户裁决场次保留旧设计（自测左沟）——见 ArcoCharts.kt BarChart 回退注释。
+    val gutterMeasurer = rememberTextMeasurer()
+    val gutterLabelStyle = MaterialTheme.typography.labelSmall.tabularNumbers()
+    val yGutterFloorPx = with(gutterMeasurer) {
+        WIN_RATE_TICK_LABELS.maxOf { lbl ->
+            measure(lbl, gutterLabelStyle).size.width
+        } + with(LocalDensity.current) { 6.dp.toPx() }
+    }
     SectionCard(R.string.home_section_trend) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             metrics.forEachIndexed { index, metric ->
@@ -653,6 +673,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                 baseline = 0.5,
                 contentDescription = stringResource(R.string.home_section_trend),
                 emptyContent = empty,
+                yGutterFloorPx = yGutterFloorPx,
             )
 
             // KDA：0 基 + niceTicks 定域，步长 <1 时标签走 1 位小数
@@ -671,6 +692,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                     },
                     contentDescription = stringResource(R.string.home_section_trend),
                     emptyContent = empty,
+                    yGutterFloorPx = yGutterFloorPx,
                 )
             }
         }

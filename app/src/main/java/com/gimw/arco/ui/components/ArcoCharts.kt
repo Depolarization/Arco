@@ -36,6 +36,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.round
 
 // X 轴标签抽样：先按可用宽度定步长，再**等分取整**把标签均匀撒到 [0, count-1] 上。
@@ -59,29 +60,25 @@ private fun sampleLabelIndices(count: Int, maxLabels: Int): List<Int> {
 }
 
 /**
- * 首末 X 标签的**居中所需半宽 inset**（左, 右）：把绘图区两端各让出半个标签宽，
+ * 首末 X 标签的**居中所需半宽 inset**（左, 右）：绘图区两端各让出半个标签宽，
  * 边缘标签就能以锚点居中绘制且不出画布 ⇒ 标签间距与中间完全一致。
  *
  * 🔴 旧实现用「标签盒边界 clamp」防出界，首末标签各被内推半个字宽：7 天视图两端间隙
  *    比中间小 ~25%（实测中心距 [101,122,132,129,123,103]），「10-07 10-08」糊成一片；
  *    20 天视图同样「两边稠密、中间稀疏」。inset 方案让间隙回归锚点均匀。
- *    附带收益：X 标签盒起点 ≥ yLabelWidth+gutter，与 Y 轴标签天然不再相撞。
- * 柱图首锚点在 plotL+slot/2 处、离边界更近，只需补足与半字宽的差额。
+ * 🔴 柱/线统一 w/2（不按柱槽减免）：否则线图 inset=w/2、柱图 inset 随槽宽变化，
+ *    同一 section 内三图 plotL 仍不相等——2026-10-13 统一几何的核心要求。
  */
 private fun edgeLabelInsets(
     sampled: List<Int>,
     xLabels: List<String>,
-    barSlots: Boolean,
-    plotW: Float,
-    xCount: Int,
     measurer: androidx.compose.ui.text.TextMeasurer,
     labelStyle: TextStyle,
 ): Pair<Float, Float> {
     if (sampled.isEmpty() || xLabels.isEmpty()) return 0f to 0f
     val wFirst = measurer.measure(xLabels[sampled.first()], labelStyle).size.width
     val wLast = measurer.measure(xLabels[sampled.last()], labelStyle).size.width
-    val edgeGap = if (barSlots) plotW / xCount.coerceAtLeast(1) / 2f else 0f
-    return max(0f, wFirst / 2f - edgeGap) to max(0f, wLast / 2f - edgeGap)
+    return wFirst / 2f to wLast / 2f
 }
 
 // ── 统一坐标骨架（T9 §4）────────────────────────────────────────
@@ -145,7 +142,16 @@ private fun DrawScope.drawFrame(
         val y = frame.yOf(t).coerceIn(frame.plotT, frame.plotB)
         if (idx > 0) drawLine(grid, Offset(frame.plotL, y), Offset(frame.plotR, y), axisW)
         val m = measurer.measure(yLabel(t), labelStyle)
-        drawText(m, scheme.onSurfaceVariant, Offset(frame.plotL - m.size.width - with(density) { 6.dp.toPx() }, y - m.size.height / 2f))
+        val isBottom = idx == ticks.lastIndex
+        // 🔴 底端刻度标签：底缘贴在轴线上方 2dp，不再骑线居中（旧实现与 X 轴首标签
+        //    在原点垂直净距仅 ~2px，「0%」与「10-07」直角相贴——2026-10-13 用户实测）。
+        //    非底端：垂直居中于 tick；顶缘 clamp≥0 防画布裁切（R3 记录的脆弱点）。
+        val labelTop = if (isBottom) {
+            y - with(density) { 2.dp.toPx() } - m.size.height
+        } else {
+            (y - m.size.height / 2f).coerceAtLeast(0f)
+        }
+        drawText(m, scheme.onSurfaceVariant, Offset(frame.plotL - m.size.width - with(density) { 6.dp.toPx() }, labelTop))
     }
     drawLine(scheme.outlineVariant, Offset(frame.plotL, frame.plotB), Offset(frame.plotR, frame.plotB), axisW)
 
@@ -163,10 +169,13 @@ private fun DrawScope.drawFrame(
     }
 }
 
-private val labelReserve = 18.dp
+private val labelReserve = 20.dp
 
 // ── 1. 场次趋势（柱）────────────────────────────────────────────
-// 高 160dp；Y 域 [0, niceTicks(最大桶场次)]；柱 8dp 宽 / 4dp 顶圆角 / primary；空桶 0 高。
+// 高 160dp；Y 域 [0, niceTicks(最大桶场次)]；柱 ≤8dp 宽 / 4dp 顶圆角 / primary；空桶 0 高。
+// 🔴 2026-10-13 回退：曾把「section 公共左沟下界」（按胜率最宽刻度 "100%" 测得）也套给
+//    柱图，实测偏差反而更大——场次 Y 标签只有 1–3 字符，强推公共左沟把绘图区左缘右移
+//    ~120px、宽度缩水，槽中心随之外移 ⇒ 用户裁决场次回退本设计：左沟 = 自测 Y 标签宽 + 6dp。
 @Composable
 fun BarChart(
     data: List<Pair<String, Double>>,
@@ -193,17 +202,19 @@ fun BarChart(
 
         Canvas(Modifier.height(160.dp).fillMaxWidth()) {
             val labelGap = with(density) { 6.dp.toPx() }
+            val edgePx = with(density) { 6.dp.toPx() }
             val yLabelWidth = yAxis.ticks.maxOf { t -> measurer.measure(fmtTick(t), labelStyle).size.width }
+            // 左沟 = 本图 Y 标签实测宽 + 间隙（2026-10-13 回退：不再套 section 公共下界，
+            // 场次 Y 标签窄，旧设计自测左沟下绘图区最宽、标签远离 Y 轴「0」，正是用户认可的范本形态）
             val plotLpx = yLabelWidth + labelGap
-            val plotRpx = size.width - with(density) { 6.dp.toPx() }
+            val plotRpx = size.width - edgePx
             val labels = data.map { it.first }
             // 先抽样 + 量首末标签宽 ⇒ 两端各让半字宽（edgeLabelInsets），再建 frame。
             // 顺序不可换：inset 要改 plotL/plotR，而 data 与 drawFrame 都按最终 frame 画。
             val maxLabels = ((plotRpx - plotLpx) / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
             val sampled = sampleLabelIndices(data.size, maxLabels)
             val (insetL, insetR) = edgeLabelInsets(
-                sampled, labels, barSlots = true,
-                plotW = plotRpx - plotLpx, xCount = data.size, measurer = measurer, labelStyle = labelStyle,
+                sampled, labels, measurer = measurer, labelStyle = labelStyle,
             )
             val frame = ChartFrame(
                 plotL = plotLpx + insetL,
@@ -213,11 +224,15 @@ fun BarChart(
                 lo = yAxis.lo,
                 hi = yAxis.hi,
             )
+            // 🔴 柱宽自适应：≤8dp，且随槽宽收缩（30/60 天桶 slot 可能 <8dp，旧固定宽会相叠成实心带）
+            val slot = frame.plotW / data.size
+            val barW = min(
+                with(density) { 8.dp.toPx() },
+                (slot - with(density) { 2.dp.toPx() }).coerceAtLeast(with(density) { 2.dp.toPx() }),
+            )
             data.forEachIndexed { i, (_, v) ->
-                val slot = frame.plotW / data.size
                 val barH = if (v > frame.lo) ((v - frame.lo) / (frame.hi - frame.lo) * frame.plotH).toFloat() else 0f
                 val cx = frame.plotL + slot * (i + 0.5f)
-                val barW = with(density) { 8.dp.toPx() }
                 drawRoundRect(
                     color = scheme.primary,
                     topLeft = Offset(cx - barW / 2f, frame.plotB - barH),
@@ -257,6 +272,7 @@ fun LineChart(
     baseline: Double? = null,
     contentDescription: String? = null,
     emptyContent: (@Composable () -> Unit)? = null,
+    yGutterFloorPx: Float? = null,
 ) {
     val present = data.filterNotNull()
     val isEmpty = present.isEmpty()
@@ -278,16 +294,18 @@ fun LineChart(
 
         Canvas(Modifier.height(160.dp).fillMaxWidth()) {
             val labelGap = with(density) { 6.dp.toPx() }
+            val edgePx = with(density) { 6.dp.toPx() }
             val yLabelWidth = axis.ticks.maxOf { t -> measurer.measure(yLabel(t), labelStyle).size.width }
-            val plotLpx = yLabelWidth + labelGap
-            val plotRpx = size.width - with(density) { 6.dp.toPx() }
+            // 左沟 = max(自测 Y 标签宽 + 间隙, section 公共下界) ⇒ 胜率/KDA 两图左缘严格一致
+            // （公共下界按胜率固定刻度 "100%" 测得；KDA 自测通常更窄， floor 保证两图对齐）
+            val plotLpx = max(yLabelWidth + labelGap, yGutterFloorPx ?: 0f)
+            val plotRpx = size.width - edgePx
             // 先抽样 + 量首末标签宽 ⇒ 两端各让半字宽，让边缘标签也以锚点居中（首锚点=plotL、
             // 末锚点=plotR，不 inset 就会被 clamp 内推半个字宽 ⇒ 两端间隙比中间紧一截）。
             val maxLabels = ((plotRpx - plotLpx) / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
             val sampled = sampleLabelIndices(data.size, maxLabels)
             val (insetL, insetR) = edgeLabelInsets(
-                sampled, xLabels, barSlots = false,
-                plotW = plotRpx - plotLpx, xCount = data.size, measurer = measurer, labelStyle = labelStyle,
+                sampled, xLabels, measurer = measurer, labelStyle = labelStyle,
             )
             val frame = ChartFrame(
                 plotL = plotLpx + insetL,

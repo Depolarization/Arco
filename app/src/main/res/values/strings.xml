@@ -51,7 +51,6 @@
     <string name="home_preset_season">赛季</string>
     <string name="home_window_sheet_title">选择时间范围</string>
     <string name="home_window_range">%1$s - %2$s</string>
-    <string name="home_window_confirm">确定</string>
 
     <!-- ── T4b · 窗口条赛季预设（规格 §7.2 / §7.4 / D-07）── -->
     <string name="home_window_season_section">赛季</string>
@@ -73,7 +72,6 @@
 
     <!-- ── M6 · 关于页（精简：作者 + 检查更新）── -->
     <string name="about_screen_title">关于</string>
-    <string name="my_section_about">关于</string>
     <string name="my_about_title">关于</string>
     <string name="my_boundary_title">天的分界</string>
     <string name="my_boundary_subtitle">每日 0 点或 4 点切换</string>
@@ -115,7 +113,6 @@
     <string name="home_stale_sync_action">现在同步</string>
     <string name="home_section_overview">总览</string>
     <string name="home_section_trend">趋势</string>
-    <string name="home_section_rhythm">节奏</string>
 
     <string name="home_kpi_matches">场次</string>
     <string name="home_kpi_win_rate">胜率</string>
@@ -130,7 +127,6 @@
     <string name="result_finished">完成</string>
     <string name="result_unfinished">未完成</string>
     <string name="home_legend_item">%1$s %2$d（%3$s）</string>
-    <string name="home_legend_count">%1$s %2$d</string>
 
     <string name="home_metric_counts">场次</string>
     <string name="home_metric_win_rate">胜率</string>
@@ -156,23 +152,19 @@
     <string name="home_empty_window_title">这段时间没有游玩记录</string>
     <string name="home_action_change_range">换个时间范围</string>
 
-    <!-- 周一..周日（下标 = DayOfWeek.value - 1）-->
-    <string-array name="weekday_short">
-        <item>周一</item>
-        <item>周二</item>
-        <item>周三</item>
-        <item>周四</item>
-        <item>周五</item>
-        <item>周六</item>
-        <item>周日</item>
-    </string-array>
-
     <!-- T9 §6 逐局记录页（结果四态标签复用上方 result_*）-->
     <string name="records_dock_date">%1$d月%2$d日</string>
     <string name="records_prev_day">前一天</string>
     <string name="records_next_day">后一天</string>
     <string name="records_palette_day">%1$d年%2$d月%3$d日</string>
     <string name="records_palette_sub">%1$s · %2$d 局</string>
+    <!-- F8a 逐局表格 sticky 表头列名（用户已批准）；records_match_kda 现仅详情对话框 KdaLine 使用 -->
+    <string name="records_col_time">时间</string>
+    <string name="records_col_result">状态</string>
+    <string name="records_col_score">分数</string>
+    <string name="records_col_k">K</string>
+    <string name="records_col_d">D</string>
+    <string name="records_col_a">A</string>
     <string name="records_match_kda">K %1$s / D %2$s / A %3$s</string>
     <string name="records_detail_title">%1$d月%2$d日 %3$s</string>
     <string name="records_close">关闭</string>
@@ -192,8 +184,6 @@
     <string name="rank_cap_reached">已达本玩法段位上限</string>
     <string name="rank_empty_no_record">尚无游玩记录</string>
     <string name="rank_metric_best">记录内最高</string>
-    <string name="rank_metric_streak">最长连胜</string>
-    <string name="rank_metric_streak_value">%1$d 场</string>
     <string name="rank_metric_delta">本赛季涨跌</string>
     <string name="rank_delta_up">+%1$d</string>
     <string name="rank_delta_down">−%1$d</string>
@@ -210,6 +200,6 @@
     <string name="home_profile_minutes">%1$d 分钟</string>
 
     <!-- ── 关于页 · 段位推算说明 ── -->
-    <string name="about_rank_note_title">段位与纪录说明</string>
-    <string name="about_rank_note_body">段位与纪录均由本机已记录的对局推算得出，不是官方全量数据。\n官方对逐局记录的留存窗口约为 30 天，更早的记录无法找回。\n因此这里的「最高」指的是已有记录中的最高，可能低于实际达到过的最高段位。</string>
+    <string name="about_rank_note_title">段位说明</string>
+    <string name="about_rank_note_body">由于段位系统已被关闭，应用内显示段位的相关数据皆由已记录的对局推算得出，不是官方数据。\n\n计分：胜 +80 分、负 −20 分、未完成 −80 分、完成 0 分；段位分低于 800 时失败不扣分。房间与匹配计分相同；4 人局与 8 人局计分相同。\n\n赛季继承：首个赛季从 0 分起算；新赛季按官方继承规则由上赛季段位折算，由于数据不完整，霄练赛季 7.1 继承自幻演赛季 7.0 的段位均为中坚 3 星。\n\n与官方的差异：官方逐局记录只保留约 30 天，更早的对局无法找回，推算结果可能低于实际值；除总时长和总局数外，其余数据来自已有记录，而不是官方历史全量。</string>
 </resources>
