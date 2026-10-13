@@ -1,0 +1,31 @@
+[角色] 你是 R5-A 子代理；工作目录 D:\AndroidStudioProjects\Arco（Android + Jetpack Compose + Material3）。
+[必读] ① .agent_work/R5-UI-SIMPLIFY.md §1（任务 A 全文）与 §4（用户已裁决：按钮顺序「导出 ｜ 导入」）② app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt 的 DataCard（约 L413-560）③ app/src/main/res/values/strings.xml L207-221。
+[你的探针] .task/progress/R5-A.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这两个可改：
+  - app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt
+  - app/src/main/res/values/strings.xml（只动「数据管理」相关条目，其它一字不动）
+  其它任何文件一律不碰（HomeScreen / ArcoCharts / HomeContract 是 R5-B 的事）。
+[背景] 用户要求：数据管理卡的按钮改为一横排两个按钮，文本改为「导出」「导入」，删除说明文本。当前是纵向两个 fillMaxWidth OutlinedButton + 各一行 labelSmall 说明。
+[要做什么]
+  1. MyScreen.kt 的 DataCard（`SectionCard(title = stringResource(R.string.my_section_data))` 块内）：
+     - 把内层 `Column(...)` 改为 `Row(Modifier.fillMaxWidth().padding(horizontal = ArcoSpacing.lg, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm))`
+     - 两个 `OutlinedButton(modifier = Modifier.weight(1f))`：**左 = 导出**（文本 my_export_action，onClick 逻辑与现有导出一字不动：生成 fileName → backupFileName = fileName → exportLauncher.launch(fileName)）；**右 = 导入**（文本 my_import_action，onClick = importLauncher.launch(arrayOf(BACKUP_MIME, "*/*"))）
+     - **删除两行说明 Text**（my_export_desc / my_import_desc 那两处）
+     - 用户裁决依据：Material3 语义「空间顺序遵循时间顺序」⇒ 导出在前、导入在后
+     - 不动的部分：exportLauncher / importLauncher 定义、pendingImport 对话框、copyToCacheForShare / shareBackup 辅助函数、Snackbar 文案调用
+  2. strings.xml：
+     - 新增：`<string name="my_export_action">导出</string>` 与 `<string name="my_import_action">导入</string>`（放在原「F4-c · 数据管理」注释块内）
+     - 删除已无引用的 4 条：`my_export_title` / `my_export_desc` / `my_import_title` / `my_import_desc`（主代理已 grep 确认仅 DataCard 使用；你改完后必须再 grep 一次确认零引用）
+     - 保留：my_section_data / my_export_success / my_export_failed / my_import_confirm_title / my_import_summary_body / my_import_confirm / my_import_cancel / my_import_success / my_import_failed / my_share / my_export_no_data
+[改前闸门] git diff --quiet -- app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt app/src/main/res/values/strings.xml；非 0 ⇒ 停手写 blocked 上报（不要覆盖）。
+[硬性禁止] 不碰其它文件 / 不改 ArcoSpacing 定义 / 不引新依赖 / 不 git add -A / 不改任何 onClick 业务逻辑 / 不改 Snackbar 与对话框文案。
+[验收门槛] 权威判据 = 退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL。另：grep 确认 my_export_title/my_export_desc/my_import_title/my_import_desc 在 app/src 下零引用；git show --stat HEAD 只含两个独占文件。
+[提交] git add app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt app/src/main/res/values/strings.xml
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "R5-a: 数据管理按钮改横排短文本（导出｜导入，删说明文本）"
+  提交前自检输出必须为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$|mapping"
+[增量落盘] 探针 .task/progress/R5-A.md：doing → 每步一行 + 证据 → done + files/evidence/summary。
+[环境坑] ① 用 Edit 精准改（不要 Write 整文件）；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME。
+[收工] 探针 done + 报告 ≤150 字（结论 + commit hash + 编译结果）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

@@ -1,0 +1,35 @@
+[角色] 你是 R5-B 子代理；工作目录 D:\AndroidStudioProjects\Arco（Android + Jetpack Compose 自绘图表）。
+[必读] ① .agent_work/R5-UI-SIMPLIFY.md **§2 全文**（现状/目标形态/改动清单/可行性评估/六条验收判据）与 §4（用户已裁决：三卡顺序「场次 → 胜率 → KDA」、同意删死代码）② app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt 的 TrendSection（约 L618-706）与 L117 的 WIN_RATE_TICK_LABELS ③ app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt 的 LineChart 签名与 plotLpx 计算（约 L260-300）④ HomeContract.kt L43。
+[你的探针] .task/progress/R5-B.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这五个可改：
+  - app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt
+  - app/src/main/java/com/gimw/arco/ui/screens/home/HomeContract.kt
+  - app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt
+  - app/src/main/res/values/strings.xml（只删 home_section_trend 一条）
+  - .agent_work/R4-CHART-GEOMETRY.md（只追加作废标注）
+  其它任何文件一律不碰（MyScreen / transfer 包 / DAO / sync / cloud 是禁区）。
+[背景] 用户裁决：趋势三图独立为三张卡片（各带小标题），取消 Toggle Group 与「趋势」大标题。根因：现 TrendSection 用 WIN_RATE_TICK_LABELS（"100%" = 4 字符）测出 yGutterFloorPx 后**同时传给胜率与 KDA**，导致 KDA 左边距被迫与胜率相同；拆卡后各图自测 gutter ⇒ KDA（"15"）与场次（"40"）同档、胜率（"100%"）最宽。
+[要做什么]
+  1. HomeScreen.kt：
+     - `TrendSection(buckets)` 重写为**三个独立 SectionCard**，顺序：① `SectionCard(R.string.home_metric_counts) { BarChart(现有场次参数) }` ② `SectionCard(R.string.home_metric_win_rate) { LineChart(现有胜率参数) }` ③ `SectionCard(R.string.home_metric_kda) { LineChart(现有 KDA 参数) }`
+     - **逐字保留**各图的数据与参数：场次 data = buckets.map { it.label to it.matchCount.toDouble() }；胜率 fixedMin/fixedMax/yTicks/yLabel/confidence(wilsonBounds)/baseline=0.5；KDA 的 kmax/kt/yLabel 小数分支；三者各自的 `emptyContent = empty`（`val empty: @Composable () -> Unit = ChartEmpty()` 保留）
+     - 各图 `contentDescription` 改为**自己的小标题**（counts→home_metric_counts / winRate→home_metric_win_rate / kda→home_metric_kda）
+     - **删除**：SingleChoiceSegmentedButtonRow 整块、`selectedIndex`/`rememberSaveable`、`metrics = TrendMetric.values()`、`gutterMeasurer`/`gutterLabelStyle`/`yGutterFloorPx` 计算、`WIN_RATE_TICK_LABELS`（L117）、`metricLabelRes()` 函数、对 TrendMetric 的全部引用；不再传 `yGutterFloorPx = ...` 给任何图
+     - 三个 SectionCard 之间沿用页面既有 `verticalArrangement = Arrangement.spacedBy(...)` 或 `Spacer`——照 HomeScreen 其它 section 的既有写法（先读文件顶部 LazyColumn 的 arrangement 决定，不要自创间距）
+     - 清理不再使用的 import（SingleChoiceSegmentedButtonRow/SegmentedButton/SegmentedButtonDefaults/rememberSaveable 等，以编译为准）
+  2. HomeContract.kt：删除 `enum class TrendMetric { COUNTS, WIN_RATE, KDA }`（含其上方注释若专属于它）
+  3. ArcoCharts.kt：`LineChart` 删除 `yGutterFloorPx: Float? = null` 参数；`val plotLpx = max(yLabelWidth + labelGap, yGutterFloorPx ?: 0f)` 改为 `val plotLpx = yLabelWidth + labelGap`；相关注释同步改写（说明「各图自测 gutter，KDA/场次同档」）。**BarChart 不受影响**（它早已是自测）。若 max 因此变为未使用，一并清理 import（以编译为准）
+  4. strings.xml：删除 `<string name="home_section_trend">趋势</string>`（主代理已 grep 确认无其它引用；你改完后再 grep 一次确认零引用）
+  5. .agent_work/R4-CHART-GEOMETRY.md：在 §2.3 与 §4-B 附近追加**作废标注**（不改写原文，追加一行醒目标记），内容大意：「🔴 2026-10-13 用户裁决：三图各自自测 gutter（KDA 应像场次），本节的『三图 plotL 绝对相等 ⇒ 固定 gutter 常量』结论与 §4-B 备选**作废**；R1/R2/R3/R4 四条几何规则不受影响，继续有效。」
+[改前闸门] git diff --quiet -- app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt app/src/main/java/com/gimw/arco/ui/screens/home/HomeContract.kt app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt app/src/main/res/values/strings.xml .agent_work/R4-CHART-GEOMETRY.md；非 0 ⇒ 停手写 blocked 上报。
+[硬性禁止] 不碰 MyScreen / transfer / DAO / sync / cloud / build.gradle.kts / 不引新依赖 / 不 git add -A / **不改动任何图表的域、刻度、置信带、锚点几何逻辑**（R1/R2/R3/R4 必须原样保留：骑线锚定、labelReserveDp=32dp、plotTopReserveDp=10dp、xBucketCenter 桶心）/ 不改 ChartGeometryTest。
+[验收门槛] 权威判据 = 退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL，且 ChartGeometryTest 7 项仍全绿（`--tests "com.gimw.arco.ui.components.ChartGeometryTest"` 单独跑一次确认）。另：grep 确认 TrendMetric / home_section_trend / yGutterFloorPx / WIN_RATE_TICK_LABELS / metricLabelRes 在 app/src 下零引用；git show --stat HEAD 只含五个独占文件。
+[提交] git add app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt app/src/main/java/com/gimw/arco/ui/screens/home/HomeContract.kt app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt app/src/main/res/values/strings.xml .agent_work/R4-CHART-GEOMETRY.md
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "R5-b: 趋势三图独立为三卡（各图自测 gutter，KDA 与场次同档）+ 死代码清理"
+  提交前自检输出必须为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$|mapping"
+[增量落盘] 探针 .task/progress/R5-B.md：doing → 每步一行 + 证据 → done + files/evidence/summary。
+[环境坑] ① 用 Edit 精准改（TrendSection 是整块替换，可分段 Edit）；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME。
+[收工] 探针 done + 报告 ≤180 字（结论 + commit hash + 编译/测试结果 + 零引用 grep 证据）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。
