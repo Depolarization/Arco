@@ -87,7 +87,79 @@ HomeScreen.kt:158     state.profileCard?.let { card -> item(key = "profile_card"
 
 ## 五、待你批准/裁决
 
-1. **K/D/A 对齐**：确认改**左对齐**（放弃「A 列右缘恒贴页边距」那条特性）？
-2. **列宽**：28dp 可否（或你指定 30dp）？
-3. **BottomSheet 展开高度**：选 **A(0.85)** / B(全屏减 topBar) / C(保持 0.6)？
-4. **冷启动**：确认用**方案 A（骨架占位、与真实卡等高）**？是否要我顺带排查 `profileCard` 晚到的数据时序（可能让骨架只闪现一帧）？
+## 五、用户裁决（2026-10-13，已批准）
+
+1. ✅ **K/D/A 改左对齐**（放弃「A 列右缘恒贴页边距」特性）
+2. ✅ **列宽 28dp**
+3. ✅ **BottomSheet 展开高度 = 0.85**
+4. ✅ **冷启动用方案 A（等高骨架占位）** + **顺带排查 profileCard 晚到的数据时序**
+5. ➕ **追加**：关于页补「同步说明」「同玩者说明」两条文案（详见 §六）
+
+---
+
+## 六、关于页补文案（用户追加需求）
+
+### 6.1 两个机制的真实原理（代码实读，文案必须与此一致）
+
+**A. 手动同步的一小时节流**（`domain/sync/CloudSyncPolicy.kt`）
+```kotlin
+internal const val MANUAL_CLOUD_SYNC_THROTTLE_MS = 60L * 60L * 1000L   // = 1 小时
+fun shouldAllowManualCloudSync(intervalDays, lastCloudAtMs, nowMs, throttleMs = 1h): Boolean {
+    if (intervalDays <= 0) return false          // 档位「永不」⇒ 手动同步也不放行
+    if (lastCloudAtMs == null) return true       // 从未同步过 ⇒ 直接放行
+    return nowMs - lastCloudAtMs >= throttleMs   // 否则距上次 ≥1h 才放行
+}
+```
+- 自动同步按档位（3/7/20 天/永不）走；**手动「立即同步」另加 1 小时节流**
+- 档位选「永不」时，手动同步同样被禁用
+
+**B. 同玩者查询原理**（`data/peers/PeerRepository.kt` + `CloudBaseGateway.fetchPublicGames`）
+1. 查云端视图 `arco_public_games`，条件 `play_at >= fromSec AND play_at <= toSec`（**按时间窗**）+ 分页
+2. 视图内容已瘦身为 `(play_at, game_uid, result)` —— **不含昵称/头像**
+3. 过滤掉自己 ⇒ 视为「同玩者」；落库 matches/profiles
+4. 本地**缺资料**的 peer uid 才逐个补拉 `creator/home_info`（每轮 ≤20 家）
+5. 闸门：档位「永不」⇒ 同玩查询一并禁用；**best-effort**：失败静默、不重试、不阻塞主流程
+
+🔴 **文案措辞要点**：匹配依据是「对局时间落在同一时间窗内」——**不是**「同一局」，不能写成"同局玩家"。
+
+### 6.2 关于页设计修改（与既有行同构，最小侵入）
+
+现有「关于」页是**行式静态布局**（作者行 / 检查更新行 / 段位说明行；段位说明为 Row→Column→`titleMedium` 标题 + `bodySmall` 长文本，**内联展示、非弹窗**）。
+
+**修改**：在「段位说明」行**之后**追加**两行**，形式与段位说明**逐字同构**（`Row(fillMaxWidth, padding(horizontal=lg, vertical=md))` → `Column` → 标题 `titleMedium` + 4dp Spacer + 正文 `bodySmall/onSurfaceVariant`）：
+
+```
+┌ 同步说明 ─────────────────────────────────┐
+│ 云端同步按所选频率自动进行；手动同步（立即同步）…    │
+└──────────────────────────────────────────┘
+┌ 同玩者说明 ───────────────────────────────┐
+│ 逐局记录里除你以外的玩家，来自同一时间窗内…        │
+└──────────────────────────────────────────┘
+```
+
+- **不改**任何既有行的文案与行为（作者行、检查更新行、版本行、段位说明一律不动）
+- strings 新增 4 条：`about_sync_note_title` / `about_sync_note_body` / `about_peers_note_title` / `about_peers_note_body`
+
+### 6.3 拟用文案（逐字，待你审定）
+
+**同步说明**
+```
+云端同步按你选择的频率自动进行。手动「立即同步」为控制请求频率，
+每小时最多触发一次。选择「永不」时，云同步与同玩者查询一并关闭，
+数据只保存在本机。
+```
+
+**同玩者说明**
+```
+逐局记录里除你自己以外的玩家，来自同一时间窗内其他用户上报的公开对局
+——按对局时间落在该窗口内匹配，不要求同一局。公开数据只包含时间、
+玩家 ID 与结果，不含昵称与头像；昵称与头像仅在本机缺失时向官方接口补取一次。
+```
+
+### 6.4 追加切分
+
+| 棒次 | 独占文件 | 内容 |
+|---|---|---|
+| R9-d | `AboutScreen.kt` + `strings.xml` | 段位说明之后追加「同步说明」「同玩者说明」两行（同构形式）+ 4 条 strings |
+
+**验收**：关于页滚动到底可见两条新说明；文案与代码行为一致（1 小时节流、永不档全关、时间窗匹配）；既有行零改动（diff 复核）。
