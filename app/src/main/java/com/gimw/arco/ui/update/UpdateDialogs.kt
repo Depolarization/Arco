@@ -62,12 +62,7 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = stringResource(R.string.update_dialog_source, available.source ?: "?"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        // 来源（jsDelivr / gh-proxy 等）不对用户展示（用户裁决 2026-10-13）——多源是内部实现细节。
                     }
                 },
                 confirmButton = {

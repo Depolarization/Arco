@@ -190,8 +190,12 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
                 authManager.loadCredential(k)?.let { k to it }
             }
             val credKey = creds.firstOrNull { it.second.gameUid == gameUid }?.first
+            val wasActive = credKey != null && credKey == authManager.activeAccountKey()
             if (credKey != null) {
-                authManager.logout(credKey)
+                // 🔴 必须用 removeAccount 而非 logout：前者含「删除的是当前账号 ⇒ 切到剩余列表第一个」语义
+                // （见 AuthManager.removeAccount KDoc），后者只清凭据、把 UI 直接甩回登录页
+                // —— 用户实测 bug：登出当前账号时其余已登录账号被一并"丢失"。
+                authManager.removeAccount(credKey)
             }
             // 缓存的 JWT 与「通道可用」判定都属被登出的那个账号 ⇒ 一起作废，否则 UI 会留着一条死通道。
             CloudAccess.Shared.invalidate(gameUid)
@@ -199,6 +203,10 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             if (authManager.activeAccountKey() == null) {
                 KeepAliveSchedule.cancel(getApplication())
                 _gateState.value = GateState.Login
+            } else if (wasActive) {
+                // 已自动切到剩余账号 ⇒ 按新账号重算通道 + 触发其两段式同步（与 switchAccount 同口径）。
+                probeCloudChannel()
+                launchSync(force = false, forceCloud = false)
             } else {
                 reloadSyncIdle()
             }

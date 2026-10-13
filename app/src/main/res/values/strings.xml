@@ -97,7 +97,6 @@
     <string name="update_result_up_to_date">当前已是最新版本（%1$s）</string>
     <string name="update_result_failed">检查更新失败，请检查网络后重试</string>
     <string name="update_dialog_versions">版本 %1$s → %2$s</string>
-    <string name="update_dialog_source">来源：%1$s</string>
     <string name="update_dialog_download">前往下载</string>
     <string name="update_dialog_later">稍后</string>
 
