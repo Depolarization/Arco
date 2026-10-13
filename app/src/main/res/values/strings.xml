@@ -83,7 +83,6 @@
     <string name="about_check_update">检查更新</string>
     <string name="about_version_only">版本 %1$s</string>
     <string name="about_checking_update">检查中…</string>
-    <string name="about_check_update_failed">检查更新失败，请检查网络后重试</string>
 
     <!-- ── T8c · 我的页通用卡 + 更新弹窗 ── -->
     <string name="my_section_general">通用</string>
@@ -91,10 +90,16 @@
     <string name="autostart_subtitle">开机后自动运行并同步战绩</string>
     <string name="autostart_on_toast">已开启开机自启</string>
     <string name="update_dialog_title">发现新版本</string>
-    <string name="update_up_to_date">当前已是最新版本</string>
-    <string name="update_close">关闭</string>
-    <string name="update_download_page">下载页面</string>
-    <string name="update_default_link">下载</string>
+
+    <!-- ── R7 · 检查结果对话框（UpToDate/Failed 走弹窗，不再走 Snackbar） ── -->
+    <string name="action_ok">确定</string>
+    <string name="update_result_title">检查更新</string>
+    <string name="update_result_up_to_date">当前已是最新版本（%1$s）</string>
+    <string name="update_result_failed">检查更新失败，请检查网络后重试</string>
+    <string name="update_dialog_versions">版本 %1$s → %2$s</string>
+    <string name="update_dialog_source">来源：%1$s</string>
+    <string name="update_dialog_download">前往下载</string>
+    <string name="update_dialog_later">稍后</string>
 
     <!-- ── T17 · 我的页「云端同步」（规格 §8.5.2 落地）：四档频率 + 立即同步 ── -->
     <string name="my_section_cloud_sync">云端同步</string>

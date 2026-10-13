@@ -37,6 +37,7 @@ class UpdateApi(
     private val client: OkHttpClient = http.newBuilder()
         .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
     suspend fun fetchText(url: String, accept: String? = null): String = withContext(Dispatchers.IO) {
@@ -106,6 +107,8 @@ class UpdateApi(
         const val API_ACCEPT = "application/vnd.github+json"
         const val CONNECT_TIMEOUT_SECONDS = 5L
         const val READ_TIMEOUT_SECONDS = 8L
+        // 总时限：断网时若无 callTimeout，请求可挂数分钟，状态卡在 Checking 挡掉后续点击。
+        const val CALL_TIMEOUT_SECONDS = 30L
         const val UPDATE_JSON_PATH = "update.json"
     }
 }

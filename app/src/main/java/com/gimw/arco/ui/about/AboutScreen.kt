@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -21,11 +22,16 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.BuildConfig
 import com.gimw.arco.R
@@ -33,7 +39,9 @@ import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.update.LocalUpdateActions
 import com.gimw.arco.ui.update.LocalUpdateState
+import com.gimw.arco.ui.update.UpdateResultDialog
 import com.gimw.arco.ui.update.UpdateUiState
+import com.gimw.arco.ui.update.isCheckFinished
 import kotlinx.coroutines.launch
 
 private const val ARCO_FEEDBACK_URL = "https://space.bilibili.com/560719483"
@@ -44,23 +52,26 @@ fun AboutScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val noBrowser = stringResource(R.string.about_no_browser)
-    val upToDate = stringResource(R.string.update_up_to_date)
-    val checkFailed = stringResource(R.string.about_check_update_failed)
     val updateActions = LocalUpdateActions.current
     val updateState = LocalUpdateState.current
 
-    // 手动检查的结果 → Snackbar。先 consume 再 show，避免状态残留导致重复弹。
+    // 手动检查的结果 → 对话框（照 GIGI checkRequested/pendingResult）：只有本组合体内出现过 Checking
+    // （= 用户在关于页点过）才弹 UpToDate/Failed 结果窗；启动时的自动检查不经过 Checking→观察序列，保持静默。
+    // Available 不在此列——由 AppGate 层的 UpdateDialogHost 统一呈现。
+    var checkRequested by remember { mutableStateOf(false) }
+    var pendingResult by remember { mutableStateOf<UpdateUiState?>(null) }
     LaunchedEffect(updateState) {
-        when (updateState) {
-            is UpdateUiState.UpToDate -> {
-                updateActions.consumeUpToDate()
-                snackbarHostState.showSnackbar(upToDate, duration = SnackbarDuration.Short)
+        when {
+            updateState is UpdateUiState.Checking -> checkRequested = true
+            checkRequested && updateState.isCheckFinished -> {
+                pendingResult = updateState   // 先存引用再 consume，弹窗数据不会丢
+                checkRequested = false
+                when (updateState) {
+                    is UpdateUiState.UpToDate -> updateActions.consumeUpToDate()
+                    is UpdateUiState.Failed -> updateActions.consumeFailed()
+                    else -> Unit
+                }
             }
-            is UpdateUiState.Failed -> {
-                updateActions.consumeFailed()
-                snackbarHostState.showSnackbar(checkFailed, duration = SnackbarDuration.Short)
-            }
-            else -> Unit
         }
     }
 
@@ -100,7 +111,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { updateActions.checkUpdate() }
+                    .clickable(enabled = updateState !is UpdateUiState.Checking) { updateActions.checkUpdate() }
                     .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
             ) {
                 Column {
@@ -109,18 +120,27 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(R.string.about_version_only, BuildConfig.VERSION_NAME),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    // 检查期间给一行文字回执，填掉「点击 → 结果」之间的空窗（不引入进度圈）。
-                    if (updateState is UpdateUiState.Checking) {
-                        Spacer(Modifier.height(4.dp))
+                    // 零抖动：状态槽 Text 节点恒在（空串占位），行高行宽不变；结果经对话框交代。
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            stringResource(R.string.about_checking_update),
+                            stringResource(R.string.about_version_only, BuildConfig.VERSION_NAME),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (updateState is UpdateUiState.Checking) {
+                                stringResource(R.string.about_checking_update)
+                            } else {
+                                ""
+                            },
+                            modifier = Modifier.widthIn(min = 64.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
                         )
                     }
                 }
@@ -148,6 +168,10 @@ fun AboutScreen(modifier: Modifier = Modifier) {
         }
 
         ArcoSnackbarHostBottom(snackbarHostState)
+
+        pendingResult?.let { state ->
+            UpdateResultDialog(state = state, onClose = { pendingResult = null })
+        }
     }
 }
 

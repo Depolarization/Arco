@@ -351,13 +351,13 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
         when (val result = updateChecker.check()) {
             is UpdateResult.UpToDate -> {
                 versionRepository.markUpToDate(System.currentTimeMillis())
-                // 自动检查完全静默回 Idle；手动检查交给 AboutScreen 的 Snackbar。
+                // 自动检查完全静默回 Idle；手动检查交给 AboutScreen 的结果对话框。
                 _updateState.value = if (manual) UpdateUiState.UpToDate(result.versionName) else UpdateUiState.Idle
             }
             is UpdateResult.Available -> {
                 versionRepository.recordLatest(result.info, System.currentTimeMillis())
                 _updateState.value = UpdateUiState.Available(
-                    result.info.versionName, result.info.body, result.info.links,
+                    result.info.versionName, result.info.body, result.info.links, result.source,
                 )
             }
             // 自动检查保持静默；手动检查失败必须给用户回执（网络/源/解析异常在 UpdateChecker 统一收敛成 NoSource）。
