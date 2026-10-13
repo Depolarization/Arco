@@ -1,0 +1,48 @@
+[角色] 你是 F4-UI 子代理；工作目录 D:\AndroidStudioProjects\Arco（Android + Jetpack Compose + Material3）。
+[必读] ① .agent_work/R4-CHART-GEOMETRY.md §6.4（UI/交互设计）② app/src/main/java/com/gimw/arco/data/transfer/BackupRepository.kt（**签名已冻结，只能调用不能改**：export(resolver, uri, appVersion) / inspect(resolver, uri) / merge(payload)，以及 ExportSummary / BackupSummary / MergeSummary 数据类）③ app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt（你要改的文件，先通读结构与 SectionCard 私有 composable 用法）④ app/src/main/java/com/gimw/arco/ui/about/AboutScreen.kt 的 Scaffold + SnackbarHost 模式（第 40-140 行）。
+[你的探针] .task/progress/F4-UI.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这四个可改：
+  - app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt
+  - app/src/main/res/values/strings.xml（**只追加**，不删不改既有条目）
+  - app/src/main/AndroidManifest.xml（**只追加** provider 节点）
+  - app/src/main/res/xml/file_paths.xml（新建）
+  其它任何文件一律不碰（BackupRepository / DAO / sync / cloud 是禁区）。
+[背景] 用户需求：我的页新增导出导入。仓库层已完成（commit 46a13ce）：export 打包加密写 Uri、inspect 只读校验出摘要、merge 单事务主键 IGNORE 合并。本棒只做 UI/交互接线 + FileProvider + 文案。**数据自动刷新不用写代码**：合并后 Room Flow 自动发射，首页/段位/逐局记录自动更新。
+[要做什么]
+  1. strings.xml 追加（命名与工程既有风格一致，中文文案照抄）：
+     my_section_data=数据管理 / my_export_title=导出数据到文件 / my_export_desc=备份本机全部账号的战绩与段位记录
+     my_import_title=从文件导入数据 / my_import_desc=合并其它设备的备份，不重复不遗漏
+     my_export_success=已导出 %1$d 个账号 · %2$d 局 / my_export_failed=导出失败：%1$s
+     my_import_confirm_title=确认导入 / my_import_summary_body=共 %1$d 个账号 · %2$d 局\n时间范围：%3$s ~ %4$s\n将与本机数据合并，已有记录不会重复
+     my_import_confirm=导入 / my_import_cancel=取消
+     my_import_success=已导入：新增 %1$d 局（%2$d 个账号）/ my_import_failed=导入失败：%1$s
+     my_share=分享 / my_export_no_data=本机暂无数据可导出
+  2. MyScreen.kt（只新增，不重构既有区域）：
+     - 根布局：把现有 LazyColumn 包进 Box(Modifier.fillMaxSize())，底部叠 SnackbarHost(hostState, Modifier.align(Alignment.BottomCenter))（AboutScreen 同款：val snackbarHostState = remember { SnackbarHostState() }）
+     - 在「云同步」SectionCard 之后追加 item(key = "data") { SectionCard(title = stringResource(R.string.my_section_data)) { ... } }
+     - 卡内两个 OutlinedButton 竖排（fillMaxWidth，间距 ArcoSpacing.sm），文案 my_export_title / my_import_title，下方各一行 labelSmall 说明（my_export_desc / my_import_desc）
+     - 依赖获取：val context = LocalContext.current；val repo = remember { BackupRepository(ArcoDatabase.getInstance(context)) }；val scope = rememberCoroutineScope()
+     - **导出流程**：CreateDocument("application/octet-stream") launcher，launch("arco-backup-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".arco")；回调 uri != null 时 scope.launch { runCatching { repo.export(context.contentResolver, uri, BuildConfig.VERSION_NAME) } }：
+       · 成功 → 把刚写出的内容再写一份到 File(context.cacheDir, "backups") 目录（先 mkdirs）供分享（读回方式：resolver.openInputStream(uri) 复制到 cache 文件，文件名同上）；Snackbar「已导出 N 个账号 · M 局」withDismissAction，actionLabel = 分享 → 若结果为 ActionPerformed ⇒ FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cacheFile) + Intent(ACTION_SEND).setType("application/octet-stream").putExtra(EXTRA_STREAM, shareUri).addFlags(FLAG_GRANT_READ_URI_PERMISSION) + context.startActivity(Intent.createChooser(...))
+       · 失败 → Snackbar my_export_failed（IOException("本地无数据可导出") 时用 my_export_no_data）
+     - **导入流程**：OpenDocument(arrayOf("application/octet-stream", "*/*")) launcher；回调 uri != null ⇒ scope.launch { runCatching { repo.inspect(...) } }：
+       · 成功 → 存 (payload, summary) 到 remember 状态并弹 AlertDialog（title=my_import_confirm_title，正文=my_import_summary_body 填入账号数/局数/最早~最晚 playAt（SimpleDateFormat("yyyy-MM-dd", Locale.US)），confirm=my_import_confirm → scope.launch { repo.merge(payload) } → Snackbar my_import_success(insertedMatches, insertedProfiles)；dismiss=my_import_cancel）
+       · 失败（BackupCodec.BackupException / IOException / 其它 Exception）→ Snackbar my_import_failed（e.message）
+     - 时间字段单位注意：MatchEntity.playAt 是 epoch **秒**（工程既有口径，自行 grep 确认后在注释里写明），格式化时乘 1000
+  3. AndroidManifest.xml：在 <application> 内追加（不改既有节点）：
+     <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true">
+       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+     </provider>
+  4. res/xml/file_paths.xml 新建：<paths><cache-path name="backups" path="backups/" /></paths>
+[改前闸门] git diff --quiet -- app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt app/src/main/res/values/strings.xml app/src/main/AndroidManifest.xml；非 0 ⇒ 停手写 blocked。
+[硬性禁止] 不碰 BackupRepository.kt / DAO / ArcoDatabase.kt / sync / cloud / 其它 Screen / build.gradle.kts（androidx.core FileProvider 已随既有依赖可用，先 grep 确认 core-ktx 在依赖里；若确实没有 FileProvider 类则停手上报，不要自己加依赖）/ 不 git add -A。
+[验收门槛] 权威判据 = 退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL（UI 无单测；编译即验 strings 引用与类型）。另跑 git show --stat HEAD 确认只含四个独占文件。
+[提交] git add app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt app/src/main/res/values/strings.xml app/src/main/AndroidManifest.xml app/src/main/res/xml/file_paths.xml
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "F4-c: 数据管理 UI（导出/导入 + SAF 选择器 + Snackbar 分享 + FileProvider）"
+  提交前自检输出必须为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$|mapping"
+[增量落盘] 探针 .task/progress/F4-UI.md：doing → 每步一行 + 证据 → done + files/evidence/summary。
+[环境坑] ① Write 大文件可能丢 content ⇒ 大段用 bash heredoc 或 Edit 小步改（MyScreen 建议 Edit 精准插入）；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME。
+[收工] 探针 done + 报告 ≤200 字（结论 + commit hash + 编译结果 + 证据路径）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

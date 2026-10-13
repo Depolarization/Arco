@@ -1,0 +1,40 @@
+[角色] 你是 F4-CODEC 子代理；工作目录 D:\AndroidStudioProjects\Arco（Android + Kotlin + kotlinx.serialization 工程）。
+[必读] ① .agent_work/R4-CHART-GEOMETRY.md 的 §6（导出导入设计，尤其 §6.1 数据盘点与 §6.2 容器格式）② data/local/entity/ 下的 ProfileEntity.kt / MatchEntity.kt / LevelStatEntity.kt（字段以代码为准，禁止凭印象构造）③ 现有 data/local/dao/LevelStatDao.kt（本棒不碰，仅了解实体用法）。
+[你的探针] .task/progress/F4-CODEC.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这三个可改（全部新建）：
+  - app/src/main/java/com/gimw/arco/data/transfer/BackupModels.kt
+  - app/src/main/java/com/gimw/arco/data/transfer/BackupCodec.kt
+  - app/src/test/java/com/gimw/arco/data/transfer/BackupCodecTest.kt
+  其它任何文件一律不碰（DAO / DB / UI / manifest / strings 由后续棒次负责）。
+[背景] 用户需求：我的页导出导入功能。容器必须加密、人类不可读、机器不可分析、中等程度安全（防恶意篡改后同步污染数据库）；导入后与本地按主键合并。本棒只做**纯逻辑容器编解码**（无 Room、无 UI、无网络），下一棒做 DAO 事务合并，再下一棒做 UI。
+[要做什么] 严格按 R4 §6.2：
+  1. BackupModels.kt：
+     - @Serializable data class BackupPayload(val schema: Int = SCHEMA_CURRENT, val appVersion: String, val exportedAt: Long, val accounts: List<AccountBackup>)
+     - @Serializable data class AccountBackup(val profile: ProfileEntity, val matches: List<MatchEntity>, val levelStats: List<LevelStatEntity>)
+     - const val SCHEMA_CURRENT = 1
+     - 直接 import com.gimw.arco.data.local.entity.{ProfileEntity,MatchEntity,LevelStatEntity}（它们已 @Serializable，零适配层）。
+  2. BackupCodec.kt（object BackupCodec）：
+     - const val MAGIC = "ARCOBK01"
+     - fun encode(payload: BackupPayload): ByteArray —— 布局：MAGIC(8B ASCII) + nonce(12B SecureRandom) + payload 长度 N(4B big-endian Int) + AES-256-GCM(Json.encodeToString(payload))
+     - fun decode(bytes: ByteArray): BackupPayload —— 校验链：字节数 >= 40（8+12+4+16 最小 GCM 开销）→ magic 逐字节比对 → 读长度 N 且 N 与剩余字节自洽 → GCM 解密 + UTF-8 解码 → Json.decodeFromString（ignoreUnknownKeys = true）
+     - 密钥：PBKDF2WithHmacSHA256，口令 = 几个字符串常量拆片拼接（如 PASSPHRASE_PARTS），salt 为固定常量，迭代 100_000，256 位；AES/GCM/NoPadding，GCMParameterSpec(128, nonce)
+     - 异常体系：sealed class BackupException(message: String) : Exception(message)，子类 BadMagicException / UnsupportedVersionException(schema) / TamperedOrNotOursException；AEADBadTagException / JSON 异常一律翻译成 TamperedOrNotOursException（不泄露原文）
+     - 🔴 文件头注释必须写明安全档位（照 R4 §6.2 抄）：✅人类不可读 ✅机器不可分析 ✅防篡改（改 1 字节 ⇒ GCM tag 失败 ⇒ 拒绝导入）；❌不防持有逆向能力者的定向构造——与 CloudBase 盐同档，匹配 200 人小圈子威胁模型与"中等程度安全"要求。防止后人误读为军用级加密。
+  3. BackupCodecTest.kt（JUnit4，既有 app/src/test 风格）：至少 5 个 @Test——
+     a. 往返相等：构造 2 账号样本（1 个 3 局 + 1 个 0 局）→ encode → decode → assertEquals 原 payload（注意 MatchEntity/LevelStatEntity 全部字段填非默认值）；
+     b. 篡改密文任一字节（如 index 30 flip）→ 断言抛 TamperedOrNotOursException；
+     c. magic 改一个字符 → 抛 BadMagicException；
+     d. 构造 schema = 999 的 payload → encode 后再手动把 decode 的版本闸设为"仅接受 1"⇒ 抛 UnsupportedVersionException（版本闸实现在 decode：schema > SCHEMA_CURRENT 即拒，= SCHEMA_CURRENT 放行，< SCHEMA_CURRENT 也拒并提示升级）；
+     e. 输入过短（< 40 字节）与尾部截断各一例 ⇒ 抛 TamperedOrNotOursException 而非崩溃。
+[改前闸门] 你是新建文件，先确认父目录 app/src/main/java/com/gimw/arco/data/transfer/ 不存在且无同名文件；git status --porcelain -- app/src/main/java/com/gimw/arco/data/transfer/ 应为空。
+[硬性禁止] 不碰 Room / DAO / ArcoDatabase / UI / manifest / strings.xml / build.gradle.kts（一个字符都不改）/ 不引新依赖（kotlinx-serialization-json 1.7.3 与 JCA 已在工程）/ 不 git add -A / 不做合并逻辑（下一棒的事）。
+[验收门槛] 权威判据 = 命令退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL，你新增的 >=5 个 @Test 全部执行并通过。另跑 git show --stat HEAD 确认只含三个独占文件。
+[提交] git add app/src/main/java/com/gimw/arco/data/transfer/BackupModels.kt app/src/main/java/com/gimw/arco/data/transfer/BackupCodec.kt app/src/test/java/com/gimw/arco/data/transfer/BackupCodecTest.kt
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "F4-a: 导出导入容器编解码（magic+nonce+len+AES-256-GCM，含篡改/版本/截断拒绝）"
+  提交前自检输出必须为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$|mapping"
+[增量落盘] 探针 .task/progress/F4-CODEC.md：doing → 每完成一个文件写一行 + 证据（测试通过行）→ done + files/evidence/summary。
+[环境坑] ① Write 大文件可能丢 content 参数——超过 ~150 行的文件用 bash heredoc（quoted 'EOF'）分段写，或写完用 python 自读校验行数与关键符号；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME。
+[收工] 探针 done + 报告 ≤200 字（结论 + commit hash + 测试通过数 + 证据路径）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

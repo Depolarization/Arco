@@ -1,0 +1,36 @@
+[角色] 你是 F3-CHART 子代理；工作目录 D:\AndroidStudioProjects\Arco（Android + Jetpack Compose 自绘图表工程）。
+[必读] ① .agent_work/R4-CHART-GEOMETRY.md 全文（尤其 §1 症状根因、§2 数学定义 R1-R5、§3.1/§3.3 改动点与单测设计）② 你独占的两个文件。
+[你的探针] .task/progress/F3-CHART.md（开工写 doing，每完成一小步即更新，收工写 done）。
+[独占文件] 只有这两个可改：
+  - app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt（现有 ~360 行，改它）
+  - app/src/test/java/com/gimw/arco/ui/components/ChartGeometryTest.kt（新建）
+  其它任何文件一律不碰（HomeScreen.kt 的调用点不需要改——LineChart 调用点没有传 xLabelAt 参数，已核实）。
+[背景] 用户实测（2026-10-13 16:42 六张真机截图）确认四个几何缺陷，根因全部在 ArcoCharts.kt 现状代码：
+  ① 纵轴最高值偏移：drawFrame 非底端刻度骑线后被 (…).coerceAtLeast(0f) 下推半字，与顶端网格线错位；
+  ② 纵轴零点（0 / 0%）不在轴线上：底端刻度 labelTop = y - 2dp - 字高，独悬轴线上方；
+  ③ 表格左右边距左≈右 2.5 倍：edgeLabelInsets 给绘图区两端各让出半个 X 标签宽（~47px），右端却贴边；
+  ④ 同一列 Y 标签三种锚定规则并存。R4 方案（用户已批准）用 matplotlib/ggplot 通行契约一次性根治，详见必读文档。
+[要做什么] 严格按 R4 §3.1 + §3.3 执行：
+  1. drawFrame 的 ticks.forEachIndexed 段：删除 isBottom 特例与 coerceAtLeast(0f) ⇒ 所有刻度统一骑线居中 labelTop = y - m.size.height / 2f（R1）。
+  2. 删除 edgeLabelInsets 整个函数（含其注释块）；BarChart 与 LineChart 的 Canvas 内删除 (insetL, insetR) 解构与 max(...) 计算，frame 直接 plotL = plotLpx、plotR = plotRpx（R3）。
+  3. private val labelReserve = 20.dp 改为 32.dp；新增 private val plotTopReserve = 10.dp 并在两处（BarChart/LineChart）把 plotT 的 with(density) { 2.dp.toPx() } 换成 plotTopReserve（R2）。
+  4. LineChart：删除 xLabelAt 参数；内部所有 x 位置（折线顶点、置信带、baseline 虚线、drawFrame 的 xLabels 抽样绘制）统一走桶心公式 x_i = plotL + plotW * (i + 0.5) / n（n = data.size）——与 BarChart 现有 slot*(i+0.5) 完全同构（R4）。
+  5. 抽出 internal 纯函数（文件级，无 Compose 依赖）：xBucketCenter(plotL: Float, plotW: Float, i: Int, n: Int): Float；labelReserveDp = 32.dp 与 plotTopReserveDp = 10.dp 作为 internal val 常量；sampleLabelIndices 与 ChartFrame.yOf 的可见性改为 internal（测试可达）。ChartFrame 数据类本身若是 private 则保持，只把需要测的纯逻辑提出来。
+  6. 新建 ChartGeometryTest.kt（JUnit4，与既有 app/src/test 工程同风格）：至少 4 个 @Test——
+     a. xBucketCenter 等距：连续 i 的相邻差 == plotW/n（1e-3 容差）；
+     b. xBucketCenter 首末锚点：x_0 - plotL == plotW/(2n)；x_{n-1} + plotW/(2n) == plotR（plotL=100f, plotW=800f, n=7/30 各断言一次）；
+     c. sampleLabelIndices：n=7 时返回 [0..6] 全显；n=30 时等分取整相邻索引差 ∈ {1,2} 且首末 = 0 与 29；
+     d. 常量断言：labelReserveDp.value >= 32f；plotTopReserveDp.value >= 10f。
+[改前闸门] 先执行：git diff --quiet -- app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt；非 0 → 立刻停手，把 diff 贴到探针、状态写 blocked、上报，绝不覆盖。
+[硬性禁止] 不碰 HomeScreen.kt / 不动 sync/ cloud/ 任何代码 / 不引新依赖 / 不装机不截图（装机验收由主代理做）/ 不 git add -A / 不做 R4 之外的重构或顺手优化。
+[验收门槛] 权威判据 = 命令退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL，且你新增的测试全部通过（用 --tests 或看报告确认至少 4 个新 @Test 执行）。另跑 git show --stat HEAD（提交后）确认只含两个独占文件。
+[提交] 分步 commit（先改完代码跑通再提交，只一次即可）：
+  git add app/src/main/java/com/gimw/arco/ui/components/ArcoCharts.kt app/src/test/java/com/gimw/arco/ui/components/ChartGeometryTest.kt
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "F3: 图表几何重构——Y 标签统一骑线/零 inset/柱线桶心同构（R4 方案 A）"
+  提交前必须跑自检且输出为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$|mapping"
+[增量落盘] 探针 .task/progress/F3-CHART.md：开工 doing → 每完成一步（如"已删 inset"）写一行进度 + 证据（命令输出关键行）→ 收工 done + files/evidence/summary。
+[环境坑] ① Git Bash 会改写远端/特殊路径，凡路径参数一律用 MSYS2_ARG_CONV_EXCL="*" 或改用 python 绝对路径；② JDK 必须用上面的 JAVA_HOME；③ 不要用 sleep 轮询；④ gradle 输出管道 tail 即可，BUILD SUCCESSFUL 是判据。
+[收工] 探针 done + 报告 ≤200 字（结论 + commit hash + 测试通过数 + 证据路径）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

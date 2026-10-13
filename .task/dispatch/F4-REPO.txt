@@ -1,0 +1,42 @@
+[角色] 你是 F4-REPO 子代理；工作目录 D:\AndroidStudioProjects\Arco（Android + Room + Kotlin）。
+[必读] ① .agent_work/R4-CHART-GEOMETRY.md §6.3（合并语义）与 §6.5（验收）② app/src/main/java/com/gimw/arco/data/transfer/BackupCodec.kt 与 BackupModels.kt（上一棒产物，已提交 9f92706，**不要改**）③ data/local/ArcoDatabase.kt ④ data/local/dao/ 下 MatchDao.kt / ProfileDao.kt / LevelStatDao.kt。
+[你的探针] .task/progress/F4-REPO.md（开工 doing，每步落盘，收工 done）。
+[独占文件] 只有这三个可改：
+  - app/src/main/java/com/gimw/arco/data/transfer/BackupRepository.kt（新建）
+  - app/src/main/java/com/gimw/arco/data/local/dao/LevelStatDao.kt（仅新增一个 insertAll 方法）
+  - app/src/test/java/com/gimw/arco/data/transfer/BackupIsolationTest.kt（新建）
+  其它任何文件一律不碰（MyScreen / manifest / strings 是下一棒的事；sync/ cloud/ 绝对禁区）。
+[背景] 用户需求：我的页导出导入。本棒做「文件 Uri ⇄ 本地库」的桥：导出把三表全量打包成 BackupPayload 并写加密容器；导入先校验+摘要（不写库），用户确认后再事务合并。合并语义 = 三表主键 IGNORE（缺的补、有的不动），数学上不重复不遗漏（R4 §6.3）。**下一棒 UI 会按本棒写死的签名调用**，所以签名不可自行改动。
+[要做什么]
+  1. LevelStatDao.kt 仅追加（不删不改既有方法）：
+     @Insert(onConflict = OnConflictStrategy.IGNORE)
+     suspend fun insertAll(stats: List<LevelStatEntity>): List<Long>
+  2. BackupRepository.kt：
+     - 数据类（写在同文件顶部，供 UI 层 import）：
+       data class ExportSummary(val accountCount: Int, val matchCount: Int, val levelStatCount: Int)
+       data class BackupSummary(val accountCount: Int, val matchCount: Int, val levelStatCount: Int, val earliestPlayAt: Long?, val latestPlayAt: Long?)
+       data class MergeSummary(val insertedProfiles: Int, val insertedMatches: Int, val insertedLevelStats: Int, val totalMatchesInFile: Int)
+     - class BackupRepository(private val db: ArcoDatabase)：
+       · suspend fun export(resolver: ContentResolver, uri: Uri, appVersion: String): ExportSummary
+         —— 读三表全量（profiles 全表、matches 全表、level_stats 全表；按 gameUid 分组到 AccountBackup，profile 缺失的账号用其 matches 里的 gameUid 合成占位 profile？**不**：只导出 profiles 表中存在的账号，matches/level_stats 按 gameUid 归入；无 profile 的孤儿行也归入以 gameUid 命名的账号但 profile 用 ProfileEntity(gameUid, null, null, null, null, null)——在注释里写明这个边界决策）
+         —— BackupCodec.encode(payload) 后 resolver.openOutputStream(uri, "wt") 写入并关闭；异常向上抛（调用方 Snackbar 呈现）
+       · suspend fun inspect(resolver: ContentResolver, uri: Uri): Pair<BackupPayload, BackupSummary>
+         —— 读全字节 → BackupCodec.decode → 计算摘要（含最早/最晚 playAt）；**不写库**
+       · suspend fun merge(payload: BackupPayload): MergeSummary
+         —— db.withTransaction { }（若无 room-ktx 的 withTransaction 扩展，用 db.runInTransaction {} 并在 IO 线程调用；先 grep 工程确认）
+         —— 每账号：profile 用 profileDao.insertIgnore(listOf(...))；matches 用 matchDao.insertAll(...) 收集返回的 rowId 列表，非 -1 计入 insertedMatches；levelStats 用 levelStatDao.insertAll(...) 同理
+         —— insertedProfiles 用「合并前 uidList() 集合 vs 文件 uid 集合」差集计数（ProfileDao.insertIgnore 无返回值，不要改它签名——sync 代码在用它）
+     - 读流用 java.io（InputStream.readBytes()）；Uri/ContentResolver 来自 android.content（本类允许依赖 Android 框架，但禁止 import sync/cloud）
+  3. BackupIsolationTest.kt（JVM 单测）：读 src/main/java/com/gimw/arco/data/transfer/ 下所有 .kt 文件（路径用 System.getProperty("user.dir") 拼 "src/main/java/..."，若 user.dir 是模块根则直接相对；子代理自己验证路径可用），断言每个文件内容**不包含**以下子串：`com.gimw.arco.data.cloud`、`com.gimw.arco.data.sync`、`SyncOrchestrator`、`CloudBaseGateway`、`CloudResultStore`。断言失败信息要打印违规文件名与命中的子串。至少 1 个 @Test（可再加一个"transfer 目录文件数 >= 3"的哨兵断言）。
+[改前闸门] git diff --quiet -- app/src/main/java/com/gimw/arco/data/local/dao/LevelStatDao.kt；非 0 ⇒ 停手写 blocked。BackupRepository/BackupIsolationTest 为新建，先确认同名文件不存在。
+[硬性禁止] 不碰 ArcoDatabase.kt / 既有 DAO 方法 / BackupCodec.kt / BackupModels.kt / UI / manifest / build.gradle.kts / 不引新依赖 / 不 git add -A / 不写 UI 代码。
+[验收门槛] 权威判据 = 退出码 0：
+  cd /d/AndroidStudioProjects/Arco && JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest assembleRelease --console=plain 2>&1 | tail -20
+  必须 BUILD SUCCESSFUL（若全量套件有与本次无关的红项——如其它在飞棒的未跟踪测试——在探针里如实列出并单独跑 --tests 证明本棒新增测试全绿）。另跑 git show --stat HEAD 确认只含三个独占文件。
+[提交] git add app/src/main/java/com/gimw/arco/data/transfer/BackupRepository.kt app/src/main/java/com/gimw/arco/data/local/dao/LevelStatDao.kt app/src/test/java/com/gimw/arco/data/transfer/BackupIsolationTest.kt
+  git -c user.name=Depolarization -c user.email=1823242769@qq.com commit -m "F4-b: 导出导入仓库层（三表全量打包/校验摘要/主键 IGNORE 事务合并 + transfer 隔离断言）"
+  提交前自检输出必须为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$|mapping"
+[增量落盘] 探针 .task/progress/F4-REPO.md：doing → 每步一行 + 证据 → done + files/evidence/summary。
+[环境坑] ① Write 大文件可能丢 content ⇒ 超 ~150 行用 bash heredoc 分段写 + 写完 python 自读校验；② Git Bash 路径改写用 MSYS2_ARG_CONV_EXCL="*"；③ JDK 用指定 JAVA_HOME；④ Room 事务 API 先 grep 工程确认可用形态再写。
+[收工] 探针 done + 报告 ≤200 字（结论 + commit hash + 测试通过数 + 证据路径）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。
