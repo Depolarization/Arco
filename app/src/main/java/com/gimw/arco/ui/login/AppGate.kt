@@ -138,17 +138,20 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             authManager.loadCredential(k)?.let { k to it }
         }
         val profiles = local.listProfiles().associateBy { it.gameUid }
-        val knownUids = (creds.mapNotNull { it.second.gameUid } + profiles.keys).distinct()
-        _accounts.value = knownUids.map { uid ->
-            val credPair = creds.firstOrNull { it.second.gameUid == uid }
+        // 🔴 账号列表 = 仅「持有凭据」的账号（用户裁决 2026-10-13）：登出后该账号**立即从列表移除**；
+        //    其本地数据（matches / level_stats / profiles 均按 gameUid 索引）原样保留 ⇒ 重新登录同一
+        //    gameUid 后自动套用，无需迁移。
+        //    🔴 不再并入 profiles.keys —— 那会把已登出账号、乃至同玩者（peer）的资料也当成「账号」列出。
+        _accounts.value = creds.mapNotNull { (key, cred) ->
+            val uid = cred.gameUid ?: return@mapNotNull null
             val profile = profiles[uid]
             ArcoAccount(
                 gameUid = uid,
                 nickname = profile?.nickname,
                 avatarType = profile?.avatarType,
                 avatarThumbKey = profile?.avatarThumbKey,
-                loggedIn = credPair != null,
-                isCurrent = credPair?.first == activeKey,
+                loggedIn = true,
+                isCurrent = key == activeKey,
             )
         }
     }
