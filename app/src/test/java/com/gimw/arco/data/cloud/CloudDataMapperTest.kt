@@ -19,15 +19,14 @@ class CloudDataMapperTest {
     fun `matches maps all fields correctly`() {
         val snap = CloudSnapshot(
             matches = listOf(
+                // 🔴 2026-10-14 云侧精简（R10）：云端行只有 result_raw 数字态，无 result/raw_kv 键
                 mapOf(
                     "game_uid" to "999",
                     "play_at" to 1_700_000_000L,
                     "kill" to 5,
                     "death" to 3,
                     "assist" to 2,
-                    "result" to "WIN",
                     "result_raw" to 1,
-                    "raw_kv" to "[{\"k\":\"v\"}]",
                     "schema_version" to 2,
                 )
             )
@@ -42,10 +41,38 @@ class CloudDataMapperTest {
         assertEquals(2, m.assist)
         assertEquals("WIN", m.result)
         assertEquals(1, m.resultRaw)
-        assertEquals("[{\"k\":\"v\"}]", m.rawKv)
+        assertEquals("[]", m.rawKv)
         assertEquals(2, m.schemaVersion)
         assertEquals(nowMs, m.syncedAt)
         assertEquals(true, m.cloudSynced)
+    }
+
+    @Test
+    fun `matches maps result_raw 0 to FINISHED`() {
+        // 数字状态表：0=FINISHED（缺省显式化）/1=WIN/2=LOSE/3=UNFINISHED（官方 f2 兼容）
+        val snap = CloudSnapshot(
+            matches = listOf(
+                mapOf("play_at" to 1L, "result_raw" to 0),
+                mapOf("play_at" to 2L, "result_raw" to 3),
+            )
+        )
+        val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
+        assertEquals(2, result.size)
+        assertEquals("FINISHED", result[0].result)
+        assertEquals(0, result[0].resultRaw)
+        assertEquals("UNFINISHED", result[1].result)
+        assertEquals(3, result[1].resultRaw)
+    }
+
+    @Test
+    fun `matches result_raw missing maps result null without crashing`() {
+        // 恢复行缺 result_raw（不应发生，防御）：result 为 null，其余字段照常
+        val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 1L, "kill" to 2)))
+        val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
+        assertEquals(1, result.size)
+        assertNull(result[0].result)
+        assertNull(result[0].resultRaw)
+        assertEquals("[]", result[0].rawKv)
     }
 
     @Test

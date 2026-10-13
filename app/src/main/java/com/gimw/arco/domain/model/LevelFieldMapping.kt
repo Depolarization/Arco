@@ -21,6 +21,7 @@ val LEVEL_FIELD_MAPPINGS: Map<String, LevelFieldMapping> = mapOf(
         schemaVersion = 2,
         recordResultField = 2,
         recordResultMap = mapOf(
+            0 to "FINISHED",
             1 to "WIN",
             2 to "LOSE",
             3 to "UNFINISHED",

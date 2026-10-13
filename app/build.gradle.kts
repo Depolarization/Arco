@@ -42,8 +42,8 @@ android {
         applicationId = "com.gimw.arco"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "com.gimw.arco.debug.DebugCredentialInjector"
         // debug 共存：debug 包名加 .debug 后缀，与正式版同机共存；启动器标签一并区分
         manifestPlaceholders["appLabel"] = "Arco"

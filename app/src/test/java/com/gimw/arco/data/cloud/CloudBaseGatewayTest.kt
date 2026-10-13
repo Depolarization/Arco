@@ -196,9 +196,10 @@ class CloudBaseGatewayTest {
 
         val columns = fake.inserts.associate { it.table to it.rows.first().keys }
         assertEquals(
+            // 🔴 2026-10-14 云侧精简（R10）：result/raw_kv/synced_at 不再上云（migration 008 已删列）
             setOf(
                 "cloud_uid", "game_uid", "play_at", "kill", "death", "assist",
-                "result", "result_raw", "raw_kv", "schema_version", "synced_at",
+                "result_raw", "schema_version",
             ),
             columns[CloudBaseGateway.TABLE_MATCHES],
         )
@@ -397,7 +398,7 @@ class CloudBaseGatewayTest {
         val row = mapOf<String, Any?>(
             "play_at" to 1_730_000_000L,
             "game_uid" to "888",
-            "result" to "WIN",
+            "result_raw" to 1,
             "nickname" to null,
             "avatar_type" to 3L,
             "avatar_thumb_key" to null,
@@ -407,7 +408,7 @@ class CloudBaseGatewayTest {
         val gameRow = mapped!!
         assertEquals(1_730_000_000L, gameRow.playAt)
         assertEquals("888", gameRow.gameUid)
-        assertEquals("WIN", gameRow.result)
+        assertEquals(1, gameRow.resultRaw)
         assertNull(gameRow.nickname)
         assertEquals(3, gameRow.avatarType)
         assertNull(gameRow.avatarThumbKey)

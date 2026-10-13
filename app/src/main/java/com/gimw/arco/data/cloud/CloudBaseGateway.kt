@@ -191,11 +191,11 @@ class CloudBaseGateway(
         put("kill", m.kill)
         put("death", m.death)
         put("assist", m.assist)
-        put("result", m.result)
-        put("result_raw", m.resultRaw)
-        put("raw_kv", m.rawKv)
+        // 🔴 2026-10-14 云侧精简（R10）：云端只收数字态 result_raw（0=FINISHED/1=WIN/2=LOSE/
+        //    3=UNFINISHED，官方 f2 语义兼容）；result 文本、raw_kv 原始体、synced_at 一律不再上云
+        //    （列已从 migration 008 删除，PostgREST 收到未知键会 400）。本地 Room 仍全量保留。
+        put("result_raw", m.resultRaw ?: 0)
         put("schema_version", m.schemaVersion)
-        put("synced_at", m.syncedAt)
     }
 
     /**
@@ -260,7 +260,7 @@ internal fun mapPublicGameRow(m: Map<String, Any?>): PublicGameRow? {
     return PublicGameRow(
         playAt = playAt,
         gameUid = uid,
-        result = textOf(m["result"]),
+        resultRaw = (m["result_raw"] as? Number)?.toInt(),
         nickname = textOf(m["nickname"]),
         avatarType = (m["avatar_type"] as? Number)?.toInt(),
         avatarThumbKey = textOf(m["avatar_thumb_key"]),

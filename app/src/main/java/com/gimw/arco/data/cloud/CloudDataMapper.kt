@@ -5,6 +5,7 @@ import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
+import com.gimw.arco.domain.model.mapResult
 
 object CloudDataMapper {
 
@@ -16,18 +17,24 @@ object CloudDataMapper {
         fallbackGameUid: String,
         nowMs: Long,
     ): List<MatchEntity> {
+        val mapping = LEVEL_FIELD_MAPPINGS[ArcoConstants.LEVEL_ID]
         return snap.matches.mapNotNull { row ->
             val playAt = row.asLong("play_at") ?: return@mapNotNull null
             val gameUid = row.asString("game_uid") ?: fallbackGameUid
+            // 🔴 2026-10-14 云侧精简（R10）：云端只存数字态 result_raw（0=FINISHED/1=WIN/
+            //    2=LOSE/3=UNFINISHED），result 文本经 LevelFieldMapping 在客户端还原；
+            //    raw_kv 不再上云 ⇒ 恢复行占位 "[]"（UI 原始 kv 美化区在换设备场景为空，
+            //    方案 §五已显式写死该取舍）。本地 Room 结构不动。
+            val resultRaw = row.asInt("result_raw")
             MatchEntity(
                 gameUid = gameUid,
                 playAt = playAt,
                 kill = row.asInt("kill"),
                 death = row.asInt("death"),
                 assist = row.asInt("assist"),
-                result = row.asString("result"),
-                resultRaw = row.asInt("result_raw"),
-                rawKv = row.asString("raw_kv") ?: "[]",
+                result = resultRaw?.let { raw -> mapping?.let { mapResult(raw, it) } },
+                resultRaw = resultRaw,
+                rawKv = "[]",
                 schemaVersion = row.asInt("schema_version") ?: DEFAULT_SCHEMA_VERSION,
                 syncedAt = nowMs,
                 cloudSynced = true,

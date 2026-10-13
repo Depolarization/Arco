@@ -748,7 +748,7 @@ val cloudPassword = base32(HMAC_SHA256(ARCO_CLOUD_SALT, gameUid)).take(32)
 | 集合 | 内容 | 权限建议 | 备注 |
 |---|---|---|---|
 | `arco_accounts` | `{ gameUid, nickname, avatarType, avatarFullKey, avatarThumbKey, region, fetchedAt, createdAt, updatedAt }` | 仅创建者可读写 | 🔴 **绝不存任何凭据**（stoken / cookie / ugc_token 只留本地 Keystore）；昵称与头像 key 来自 E6，**图片本身不入库**（CDN 内容寻址，§2.7） |
-| `arco_matches` | 与 `matches` 同构 + `rawKv` | 仅创建者可读写 | 唯一索引 `(cloudUid, gameUid, levelId, playAt)`，幂等 upsert |
+| `arco_matches` | 与 `matches` 同构（**精简版**：仅 `resultRaw` 数字态，**无** `result` 文本 / `rawKv` / `syncedAt`——R10 精简，migration 008，2026-10-14） | 仅创建者可读写 | 唯一索引 `(cloudUid, gameUid, levelId, playAt)`，幂等 upsert |
 | `arco_level_stats` | 与 `level_stats` 同构 | 仅创建者可读写 | 仅保留最近 N=180 条/关，旧的可裁剪 |
 | `arco_sync_log` | `{ ts, rows, oldestAgeDays, retcode, ok }` | 仅创建者可读写 | 观测用，保留 90 天 |
 | `arco_seasons` | 与 `seasons` 同构 | **可读：所有用户；可写：见 D-04** | 唯一索引 `seasonKey`，幂等 upsert |
@@ -757,7 +757,7 @@ val cloudPassword = base32(HMAC_SHA256(ARCO_CLOUD_SALT, gameUid)).take(32)
 
 | 存 | 不存 |
 |---|---|
-| ✅ 玩家**全量游玩历史**：逐局 `arco_matches`（含 `rawKv`）、关卡聚合 `arco_level_stats`、同步日志 `arco_sync_log`、赛季 `arco_seasons` | ❌ `stoken` / `cookie_token` / `ltoken` / `authkey` / `ugc_token` |
+| ✅ 玩家**全量游玩历史**：逐局 `arco_matches`（🔴 2026-10-14 R10 起**只存数字态字段**，原始 kv 不再上云——本地 Room 仍全量保留）、关卡聚合 `arco_level_stats`、同步日志 `arco_sync_log`、赛季 `arco_seasons` | ❌ `stoken` / `cookie_token` / `ltoken` / `authkey` / `ugc_token` |
 | ✅ 账号的**非凭据元信息**：`gameUid` / 昵称 / 头像 / `region` / 时间戳 | ❌ `device_id`（跨设备无意义，且是 token 绑定因子） |
 | ✅ 结构化的赛季解析结果（含 `annId` 溯源） | ❌ 任何可用于冒充用户调官方接口的中间产物 |
 
@@ -785,7 +785,7 @@ fun assertNoCredential(collection: String, doc: Map<String, Any?>) {
 ```
 
 **上行策略**：仅当本地有**新增**记录时才写云；批量（≤200 条/批）；失败重试 3 次后退避；失败只置 `cloudSynced = false`，下次同步补推。
-🔴 **历史的完整性优先于体积**：`arco_matches` **不做裁剪**（用户要求存全量）；只有 `arco_level_stats` 与 `arco_sync_log` 可按保留期裁剪。
+🔴 **历史的完整性优先于体积**：`arco_matches` **不做行级裁剪**（用户要求存全量）；字段级精简见 R10（2026-10-14，云端只存数字态结构化列）；只有 `arco_level_stats` 与 `arco_sync_log` 可按保留期裁剪。
 
 ### 4.3 关卡存档语义层（字段映射表）★ 核心抽象
 

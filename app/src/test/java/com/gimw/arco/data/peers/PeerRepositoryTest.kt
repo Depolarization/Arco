@@ -72,15 +72,15 @@ class PeerRepositoryTest {
     private fun row(
         uid: String,
         playAt: Long = 1_730_000_000L,
-        result: String? = "WIN",
+        resultRaw: Int? = 1,
         nickname: String? = "昵称",
         avatarType: Int? = 1,
         avatarThumbKey: String? = "thumb-key",
-    ) = PublicGameRow(playAt, uid, result, nickname, avatarType, avatarThumbKey)
+    ) = PublicGameRow(playAt, uid, resultRaw, nickname, avatarType, avatarThumbKey)
 
-    /** 瘦身后的视图形状：只有 (play_at, game_uid, result)，资料一律靠 home_info 补。 */
+    /** 精简后的视图形状：只有 (play_at, game_uid, result_raw)，资料一律靠 home_info 补。 */
     private fun bareRow(uid: String, playAt: Long = 1_730_000_000L) =
-        PublicGameRow(playAt, uid, "WIN", null, null, null)
+        PublicGameRow(playAt, uid, 1, null, null, null)
 
     // ------------------------------------------------------------------ 拉取 + 落库
 
@@ -292,7 +292,7 @@ class PeerRepositoryTest {
     @Test
     fun matchEntity_hasNullKda_emptyRawKv_andIsAlreadyCloudSynced() {
         val before = System.currentTimeMillis() / 1000L
-        val entity = publicRowToMatchEntity(row("peer-a", playAt = 1_730_000_005L, result = "LOSE"), before)
+        val entity = publicRowToMatchEntity(row("peer-a", playAt = 1_730_000_005L, resultRaw = 2), before)
         val after = System.currentTimeMillis() / 1000L
 
         assertEquals("peer-a", entity.gameUid)
@@ -301,7 +301,7 @@ class PeerRepositoryTest {
         assertNull(entity.death)
         assertNull(entity.assist)
         assertEquals("LOSE", entity.result)
-        assertNull(entity.resultRaw)
+        assertEquals(2, entity.resultRaw)
         assertEquals("", entity.rawKv)
         assertEquals(ArcoConstants.MAPPING_SCHEMA_VERSION, entity.schemaVersion)
         assertTrue(entity.cloudSynced)

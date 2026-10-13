@@ -15,7 +15,7 @@ data class CloudUploadResult(
 data class PublicGameRow(
     val playAt: Long,
     val gameUid: String,
-    val result: String?,
+    val resultRaw: Int?,
     val nickname: String?,
     val avatarType: Int?,
     val avatarThumbKey: String?,

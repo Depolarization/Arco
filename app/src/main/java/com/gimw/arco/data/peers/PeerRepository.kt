@@ -13,6 +13,8 @@ import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
+import com.gimw.arco.domain.model.mapResult
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import kotlinx.coroutines.flow.first
 
@@ -88,8 +90,12 @@ internal fun publicRowToMatchEntity(r: PublicGameRow, nowSec: Long) = MatchEntit
     kill = null,
     death = null,
     assist = null,
-    result = r.result,
-    resultRaw = null,
+    // 🔴 2026-10-14 云侧精简（R10）：视图列 result(text) → result_raw(int)，
+    //    展示文本经 LevelFieldMapping 在客户端还原（0=FINISHED/1/2/3 同官方 f2 兼容）。
+    result = r.resultRaw?.let { raw ->
+        LEVEL_FIELD_MAPPINGS[ArcoConstants.LEVEL_ID]?.let { mapping -> mapResult(raw, mapping) }
+    },
+    resultRaw = r.resultRaw,
     rawKv = "",
     schemaVersion = ArcoConstants.MAPPING_SCHEMA_VERSION,
     syncedAt = nowSec,
