@@ -27,11 +27,17 @@ data class PeerPlayer(
     val result: String?,
 )
 
-/** 一个 playAt 秒 = 一张卡片：自己的那行 + 同秒的别人。 */
+/**
+ * 一个 playAt 秒 = 一行：自己的那行 + 同秒的别人。
+ * 🔴 [scoreAfter] = 该局「结算后」的 Arco 逐局推算分（自研非官方，见 domain/rank/ScoreAfterMatch.kt）；
+ *    null = 不属任何赛季 / 数据不足 ⇒ 分数列显示 `/`。分组纯函数不算分（保持职责单一），
+ *    由 ViewModel 经 scoreAfterEachMatch 算好后 copy(scoreAfter=…) 注入。
+ */
 data class GameGroup(
     val playAt: Long,
     val own: MatchEntity,
     val peers: List<PeerPlayer>,
+    val scoreAfter: Long? = null,
 )
 
 /** palette 天列表：按游戏天去重、计自己的局数、天倒序（入参本就 playAt DESC，分组后仍需显式排序）。 */
@@ -93,6 +99,12 @@ private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 /** 卡片首行 / 详情标题的钟点（Asia/Shanghai 绝对钟点，与天分界无关）。 */
 fun formatClock(epochSecond: Long): String =
     Instant.ofEpochSecond(epochSecond).atZone(ArcoConstants.ZONE).format(clockLabel)
+
+/** 分数列展示：null（不属任何赛季 / 数据不足）⇒ `/`（自研推算分，非官方，见 domain/rank/ScoreAfterMatch.kt）。 */
+fun scoreCell(scoreAfter: Long?): String = scoreAfter?.toString() ?: "/"
+
+/** K/D/A 单元格展示：null ⇒ `/`（用户口径，与规格 §6.1 的 `—` 差异已在 F8 设计稿标注）。 */
+fun kdaCell(value: Int?): String = value?.toString() ?: "/"
 
 /** 中文星期（palette 副文本用）。 */
 fun weekdayLabel(day: LocalDate): String = when (day.dayOfWeek) {

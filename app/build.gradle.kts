@@ -78,6 +78,12 @@ android {
         }
     }
 
+    // 2026-10-12：instrumentedTest 走 release 变体（同 release keystore 签名）。
+    // 目的：正式版装机后用 DebugCredentialInjector 从 debug 包转移登录态（Cookie Inject，免扫码）
+    // —— release 非 debuggable ⇒ run-as 不可用，instrumentation 是唯一路径，且必须与目标包同签名。
+    // 🔴 不影响 assembleRelease 的 APK 产物本身，只让 AGP 生成 release 变体的 androidTest APK。
+    testBuildType = "release"
+
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17

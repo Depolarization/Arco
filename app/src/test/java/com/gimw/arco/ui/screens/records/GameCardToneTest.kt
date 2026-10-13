@@ -4,7 +4,10 @@ import com.gimw.arco.domain.stats.MatchResults
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 施工单 D：卡片三态背景纯映射（四态 + null，另验未识别值兜底）。 */
+/**
+ * F8a 行三态纯映射：胜/负（左条 + 状态列「胜利/失败」）；完成/未完成（右条中性灰 + 状态列灰字）；未知（右条深档 + 状态列留空）。
+ * 🔴 cardToneFor 现把 FINISHED / UNFINISHED 分列（供右条深浅两档），null 与未识别值归 Unknown。
+ */
 class GameCardToneTest {
 
     @Test
@@ -13,15 +16,17 @@ class GameCardToneTest {
     @Test
     fun loseMapsToLoseTone() = assertEquals(GameCardTone.Lose, cardToneFor(MatchResults.LOSE))
 
-    @Test
-    fun finishedMapsToDoneTone() = assertEquals(GameCardTone.Done, cardToneFor(MatchResults.FINISHED))
+    // ── 三态右条角色名（完成/未完成/未知）──
 
     @Test
-    fun unfinishedMapsToDoneTone() = assertEquals(GameCardTone.Done, cardToneFor(MatchResults.UNFINISHED))
+    fun finishedMapsToFinishedTone() = assertEquals(GameCardTone.Finished, cardToneFor(MatchResults.FINISHED))
 
     @Test
-    fun nullMapsToDoneTone() = assertEquals(GameCardTone.Done, cardToneFor(null))
+    fun unfinishedMapsToUnfinishedTone() = assertEquals(GameCardTone.Unfinished, cardToneFor(MatchResults.UNFINISHED))
 
     @Test
-    fun unrecognizedMapsToDoneTone() = assertEquals(GameCardTone.Done, cardToneFor("WHATEVER"))
+    fun nullMapsToUnknownTone() = assertEquals(GameCardTone.Unknown, cardToneFor(null))
+
+    @Test
+    fun unrecognizedMapsToUnknownTone() = assertEquals(GameCardTone.Unknown, cardToneFor("WHATEVER"))
 }

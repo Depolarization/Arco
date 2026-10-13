@@ -240,6 +240,34 @@ class RecordsContractTest {
         assertEquals(listOf("p1", self), visible.map { it.gameUid })
     }
 
+    // ── 分数列 / KDA 列展示（F8a 拆列）─────────────────────────────
+
+    /** scoreAfter=null（不属任何赛季/数据不足）⇒ `/`；非 null 原样十进制（自研分，非官方）。 */
+    @Test
+    fun scoreCellRendersSlashWhenNull() {
+        assertEquals("/", scoreCell(null))
+        assertEquals("2080", scoreCell(2080L))
+        assertEquals("0", scoreCell(0L))
+    }
+
+    /** K/D/A 单元格：null ⇒ `/`；否则原值。 */
+    @Test
+    fun kdaCellRendersSlashWhenNull() {
+        assertEquals("/", kdaCell(null))
+        assertEquals("12", kdaCell(12))
+        assertEquals("0", kdaCell(0))
+    }
+
+    /** GameGroup 默认 scoreAfter=null（groupGames 不算分，纯函数职责不变）。 */
+    @Test
+    fun groupGamesLeaveScoreAfterNullByDefault() {
+        val t = sec(day1, 14)
+        val rows = listOf(match(self, t, result = "WIN"))
+        val groups = groupGames(day1, boundaryHour = 0, self, setOf(self), rows, noProfile)
+        assertEquals(1, groups.size)
+        assertNull(groups[0].scoreAfter)
+    }
+
     // ── weekdayLabel ─────────────────────────────────    @Test
     fun weekdayLabelMatchesDayOfWeek() {
         assertEquals("周五", weekdayLabel(LocalDate.of(2026, 4, 10)))

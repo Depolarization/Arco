@@ -351,8 +351,8 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
         when (val result = updateChecker.check()) {
             is UpdateResult.UpToDate -> {
                 versionRepository.markUpToDate(System.currentTimeMillis())
-                _updateState.value = UpdateUiState.UpToDate(result.versionName)
-                Toast.makeText(getApplication(), R.string.update_up_to_date, Toast.LENGTH_SHORT).show()
+                // 自动检查完全静默回 Idle；手动检查交给 AboutScreen 的 Snackbar。
+                _updateState.value = if (manual) UpdateUiState.UpToDate(result.versionName) else UpdateUiState.Idle
             }
             is UpdateResult.Available -> {
                 versionRepository.recordLatest(result.info, System.currentTimeMillis())
@@ -366,6 +366,10 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissUpdateDialog() {
         if (_updateState.value is UpdateUiState.Available) _updateState.value = UpdateUiState.Idle
+    }
+
+    fun consumeUpToDate() {
+        if (_updateState.value is UpdateUiState.UpToDate) _updateState.value = UpdateUiState.Idle
     }
 }
 
@@ -417,7 +421,10 @@ fun AppGate() {
         LocalAutostartEnabled provides autostart,
         LocalAutostartActions provides AutostartActions(toggle = vm::toggleAutostart),
         LocalUpdateState provides updateState,
-        LocalUpdateActions provides UpdateUiActions(checkUpdate = vm::requestUpdateCheck),
+        LocalUpdateActions provides UpdateUiActions(
+            checkUpdate = vm::requestUpdateCheck,
+            consumeUpToDate = vm::consumeUpToDate,
+        ),
     ) {
         Box(Modifier.fillMaxSize()) {
             when (val current = gateState) {

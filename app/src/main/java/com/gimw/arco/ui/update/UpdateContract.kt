@@ -14,7 +14,10 @@ sealed interface UpdateUiState {
     ) : UpdateUiState
 }
 
-data class UpdateUiActions(val checkUpdate: () -> Unit)
+data class UpdateUiActions(
+    val checkUpdate: () -> Unit,
+    val consumeUpToDate: () -> Unit,
+)
 
 val LocalUpdateState = compositionLocalOf<UpdateUiState> { UpdateUiState.Idle }
 val LocalUpdateActions = compositionLocalOf<UpdateUiActions> { error("UpdateUiActions 未提供") }

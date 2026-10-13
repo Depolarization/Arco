@@ -64,3 +64,17 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+
+# ── release androidTest instrumentation（DebugCredentialInjector）────────────────
+# testBuildType="release" ⇒ androidTest APK 也走 R8，且 AGP 对 androidTest 运行 applymapping，
+# 于是「app 类名」两边一致（注入器调 com.gimw.arco.data.auth.** 能对上）。
+# 但**方法级成员不共享**：app 的 R8 运行把「只有测试代码才会调」的方法当死代码裁掉；
+# 运行期类加载器解析短名时先命中 app dex 那份 ⇒ NoSuchMethodError（实测案例：
+# kotlin.io.FilesKt.readText$default，两边都被命名 q4.a，app 侧被裁 ⇒ instrument 崩）。
+# 应对分两层：
+#   ① 注入器自身只用框架类（android.*/java.*/org.json）+ 纯 java.io，不碰 kotlin.io 扩展；
+#   ② app 侧必须保留的唯一一条：runBlocking —— 全工程**没有业务代码调用**它
+#      （RecordsViewModel 里只有"禁止 runBlocking"的注释），只有注入器需要。
+# 保留 BuildersKt 的成员会连带保留其调用闭包（BlockingEventLoop/EventLoop/Dispatchers...），
+# 这些类名仍照常混淆，泄露面仅是"某处用了协程"这一信息。不要再加更多 keep。
+-keepclassmembers class kotlinx.coroutines.BuildersKt { *; }

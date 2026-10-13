@@ -13,6 +13,9 @@ import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.peers.createPeerRepository
 import com.gimw.arco.data.settings.DEFAULT_BOUNDARY_HOUR
 import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.domain.rank.MatchInput
+import com.gimw.arco.domain.rank.SeasonInput
+import com.gimw.arco.domain.rank.scoreAfterEachMatch
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,30 +56,45 @@ class RecordsViewModel(
      */
     private val selfUids = MutableStateFlow<Set<String>>(setOf(selfGameUid))
 
-    val uiState: StateFlow<RecordsUiState> = combine(
-        localRepo.observeAllMatches(),
-        settings.dayBoundaryHour,
-        heldDay,
-        settings.ignoreFinished,
-        selfUids,
-    ) { rows, boundary, held, ignoreFinished, allSelfUids ->
-        val visibleRows = filterVisibleRows(rows, allSelfUids, ignoreFinished)
-        val own = visibleRows.filter { it.gameUid == selfGameUid }
-        val days = dayEntries(own, boundary)
-        val selected = held?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
-        val profiles = localRepo.listProfiles()
-        val groups = selected?.let { day ->
-            groupGames(day, boundary, selfGameUid, allSelfUids, visibleRows) { uid ->
-                profiles.firstOrNull { it.gameUid == uid }
-            }
-        }.orEmpty()
-        RecordsUiState(
-            ready = true,
-            days = days,
-            selectedDay = selected,
-            groups = groups,
-            boundaryHour = boundary,
-        )
+    val uiState: StateFlow<RecordsUiState> = run {
+        // 分数列需要 seasons + 全量 own 局：先把两路 Room Flow 合成一路（combine typed 上限 5，嵌套绕开）。
+        val rowsAndSeasons = combine(
+            localRepo.observeAllMatches(),
+            localRepo.observeSeasons(),
+        ) { rows, seasons -> rows to seasons }
+
+        combine(
+            rowsAndSeasons,
+            settings.dayBoundaryHour,
+            heldDay,
+            settings.ignoreFinished,
+            selfUids,
+        ) { (rows, seasons), boundary, held, ignoreFinished, allSelfUids ->
+            val visibleRows = filterVisibleRows(rows, allSelfUids, ignoreFinished)
+            val own = visibleRows.filter { it.gameUid == selfGameUid }
+            val days = dayEntries(own, boundary)
+            val selected = held?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
+            val profiles = localRepo.listProfiles()
+            // 逐局分数游标：账号全部 own 局（不限选中天、不受 ignoreFinished 影响 FINISHED 的 delta=0）
+            // 按 playAt 升序累加，得 playAt -> 结算后分（自研口径，见 ScoreAfterMatch）。
+            val ownForScore = rows.filter { it.gameUid == selfGameUid }
+            val scoreAfter = scoreAfterEachMatch(
+                seasons.map { SeasonInput(it.seasonKey, it.playStart, it.playEnd) },
+                ownForScore.map { MatchInput(it.playAt, it.result) },
+            )
+            val groups = selected?.let { day ->
+                groupGames(day, boundary, selfGameUid, allSelfUids, visibleRows) { uid ->
+                    profiles.firstOrNull { it.gameUid == uid }
+                }.orEmpty().map { it.copy(scoreAfter = scoreAfter[it.playAt]) }
+            }.orEmpty()
+            RecordsUiState(
+                ready = true,
+                days = days,
+                selectedDay = selected,
+                groups = groups,
+                boundaryHour = boundary,
+            )
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),

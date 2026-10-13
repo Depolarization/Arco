@@ -357,7 +357,10 @@ internal object RecordsColumnMetrics {
     const val timeColumnWeight = 1f
     val resultWidth = 48.dp
     val scoreWidth = 50.dp
-    val kdaWidth = 28.dp
+    // K/D/A：数值恒在 0–40（两位 ASCII 数字）⇒ 列宽 = 2×9dp 字宽 + 4dp 最小余量。
+    // 配合 DataCell 右对齐，A 列数值右缘恒落在 16dp 页边距上（左右边距严格相等、
+    // 不随位数跳动；仅缩宽不改对齐时左对齐 1 位仍余 ~29dp，不达标——2026-10-13 用户实测）。
+    val kdaWidth = 22.dp
 
     // —— 余量估算系数（labelSmall / tabularNumbers 口径）——
     const val CJK_CHAR_DP = 14f
@@ -396,19 +399,20 @@ private fun RecordsTableHeader() {
         HeaderCell(stringResource(R.string.records_col_time), Modifier.weight(m.timeColumnWeight))
         HeaderCell(stringResource(R.string.records_col_result), Modifier.width(m.resultWidth))
         HeaderCell(stringResource(R.string.records_col_score), Modifier.width(m.scoreWidth))
-        HeaderCell(stringResource(R.string.records_col_k), Modifier.width(m.kdaWidth))
-        HeaderCell(stringResource(R.string.records_col_d), Modifier.width(m.kdaWidth))
-        HeaderCell(stringResource(R.string.records_col_a), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(R.string.records_col_k), Modifier.width(m.kdaWidth), align = TextAlign.End)
+        HeaderCell(stringResource(R.string.records_col_d), Modifier.width(m.kdaWidth), align = TextAlign.End)
+        HeaderCell(stringResource(R.string.records_col_a), Modifier.width(m.kdaWidth), align = TextAlign.End)
     }
 }
 
 @Composable
-private fun HeaderCell(text: String, modifier: Modifier) {
+private fun HeaderCell(text: String, modifier: Modifier, align: TextAlign = TextAlign.Start) {
     Text(
         text = text,
         modifier = modifier,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = align,
         maxLines = 1,
     )
 }
@@ -462,19 +466,25 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
             GameCardTone.Unfinished -> DataCell(stringResource(R.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
         }
         DataCell(scoreCell(group.scoreAfter), Modifier.width(m.scoreWidth))
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth))
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.death), Modifier.width(m.kdaWidth))
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.assist), Modifier.width(m.kdaWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth), align = TextAlign.End)
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.death), Modifier.width(m.kdaWidth), align = TextAlign.End)
+        DataCell(if (isNeutral) "/" else kdaCell(group.own.assist), Modifier.width(m.kdaWidth), align = TextAlign.End)
     }
 }
 
 @Composable
-private fun DataCell(text: String, modifier: Modifier, color: Color = Color.Unspecified) {
+private fun DataCell(
+    text: String,
+    modifier: Modifier,
+    color: Color = Color.Unspecified,
+    align: TextAlign = TextAlign.Start,
+) {
     Text(
         text = text,
         modifier = modifier,
         style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
         color = color,
+        textAlign = align,
         maxLines = 1,
     )
 }

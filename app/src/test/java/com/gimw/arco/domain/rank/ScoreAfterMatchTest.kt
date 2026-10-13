@@ -1,0 +1,139 @@
+package com.gimw.arco.domain.rank
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * scoreAfterEachMatch() 单测（F8 逐局「分数」列，自研口径）：
+ * 单调性、新手保护、跨赛季连续、边界局不出列、赛季外不出分，以及与 simulate() 同源的一致性（每季末局 = endScore）。
+ */
+class ScoreAfterMatchTest {
+
+    private fun s(vararg pairs: Pair<Long, String?>) = pairs.map { MatchInput(it.first, it.second) }
+
+    // ── 单调性 + 单局分值 ──────────────────────────────────────────
+
+    @Test
+    fun winAlwaysAdds80() {
+        val season = listOf(SeasonInput("s1", 0L, 100_000L))
+        val scores = scoreAfterEachMatch(season, s(1L to "WIN", 2L to "WIN", 3L to "WIN"))
+        assertEquals(mapOf(1L to 1180L, 2L to 1260L, 3L to 1340L), scores)
+    }
+
+    @Test
+    fun loseAbove800Deducts20() {
+        val season = listOf(SeasonInput("s1", 0L, 100_000L))
+        val scores = scoreAfterEachMatch(season, s(1L to "LOSE"))
+        assertEquals(1080L, scores[1L])
+    }
+
+    @Test
+    fun finishedKeepsScoreUnchanged() {
+        val season = listOf(SeasonInput("s1", 0L, 100_000L))
+        val scores = scoreAfterEachMatch(season, s(1L to "FINISHED", 2L to null))
+        assertEquals(1100L, scores[1L])
+        assertEquals(1100L, scores[2L])
+    }
+
+    /** 连打 16 个 LOSE 从 1100 → 780；第 17 个在 780 触发新手保护 = 0 不扣。 */
+    @Test
+    fun loseNewbieProtectionFloorAt800() {
+        val season = listOf(SeasonInput("s1", 0L, 100_000L))
+        val losses = (1L..18L).map { MatchInput(it, "LOSE") }
+        val scores = scoreAfterEachMatch(season, losses)
+        assertEquals(800L, scores[15L]) // 1100 - 20*15 = 800
+        assertEquals(780L, scores[16L]) // 800 处仍扣 -20 → 780
+        assertEquals(780L, scores[17L]) // 780 (<800) 受保护 → 不扣
+        assertEquals(780L, scores[18L])
+    }
+
+    /** 🔴 UNFINISHED 不豁免：780 处 UNFINISHED 仍 -80 → 700。 */
+    @Test
+    fun unfinishedNeverExempted() {
+        val season = listOf(SeasonInput("s1", 0L, 100_000L))
+        val matches = (1L..18L).map { MatchInput(it, "LOSE") } + MatchInput(19L, "UNFINISHED")
+        val scores = scoreAfterEachMatch(season, matches)
+        assertEquals(780L, scores[18L])
+        assertEquals(700L, scores[19L])
+    }
+
+    // ── 跨赛季连续 ────────────────────────────────────────────────
+
+    /** 上季 24 胜 → 末分 3020（传奇0星）⇒ 下季继承下界 1100 ⇒ 首胜 1180。 */
+    @Test
+    fun crossSeasonInheritanceContinuity() {
+        val seasons = listOf(SeasonInput("s1", 0L, 1000L), SeasonInput("s2", 1001L, 2000L))
+        val wins1 = (1L..24L).map { MatchInput(it, "WIN") } // 全落 s1（<=1000）
+        val scores = scoreAfterEachMatch(seasons, wins1 + MatchInput(1001L, "WIN"))
+        assertEquals(3020L, scores[24L])  // s1 末局 = endScore
+        assertEquals(1180L, scores[1001L]) // s2 继承 1100 起 + 80
+    }
+
+    // ── 边界局 / 赛季外 ──────────────────────────────────────────
+
+    /** 落在任何赛季 [playStart,playEnd] 闭区间外的局 ⇒ 不进 map（不猜值）。 */
+    @Test
+    fun matchesOutsideAllSeasonsAbsent() {
+        val seasons = listOf(SeasonInput("s1", 0L, 1000L))
+        val scores = scoreAfterEachMatch(seasons, s(500L to "WIN", 1500L to "WIN", 2000L to "LOSE"))
+        assertEquals(setOf(500L), scores.keys)
+        assertFalse(scores.containsKey(1500L))
+        assertFalse(scores.containsKey(2000L))
+    }
+
+    /** playStart/playEnd 缺失的赛季不出分；其后实边界赛季正常出分。 */
+    @Test
+    fun nullBoundarySeasonEmitsNothing() {
+        val seasons = listOf(SeasonInput("null", null, null), SeasonInput("real", 100L, 200L))
+        val scores = scoreAfterEachMatch(seasons, s(150L to "WIN"))
+        assertEquals(1, scores.size)
+        assertEquals(580L, scores[150L]) // null 季 delta0 前值 1100 → 继承 500 → +80
+    }
+
+    /** 只有 null 边界赛季 ⇒ 全 map 空。 */
+    @Test
+    fun onlyNullBoundarySeasonGivesEmpty() {
+        val scores = scoreAfterEachMatch(listOf(SeasonInput("null", null, null)), s(5L to "WIN"))
+        assertTrue(scores.isEmpty())
+    }
+
+    @Test
+    fun emptySeasonsOrEmptyMatchesGiveEmpty() {
+        assertTrue(scoreAfterEachMatch(emptyList(), s(1L to "WIN")).isEmpty())
+        assertTrue(scoreAfterEachMatch(listOf(SeasonInput("s1", 0L, 100L)), emptyList()).isEmpty())
+    }
+
+    // ── 反向：单调性 / 一致性 ─────────────────────────────────────
+
+    /** 纯 LOSE 序列分数非增。 */
+    @Test
+    fun loseOnlySequenceIsNonIncreasing() {
+        val scores = scoreAfterEachMatch(listOf(SeasonInput("s1", 0L, 100_000L)), (1L..20L).map { MatchInput(it, "LOSE") })
+        val seq = (1L..20L).mapNotNull { scores[it] }
+        assertEquals(20, seq.size)
+        seq.zipWithNext().forEach { (a, b) -> assertTrue("期望非增：$a -> $b", b <= a) }
+    }
+
+    /** 🔴 与 simulate() 同源：每季「窗内最后一局」的游标值 == 该季 simulate().endScore。 */
+    @Test
+    fun agreesWithSimulateEndScore() {
+        val seasons = listOf(SeasonInput("s1", 0L, 1000L), SeasonInput("s2", 1001L, 2000L))
+        val matches = listOf(
+            MatchInput(100, "WIN"), MatchInput(500, "LOSE"), MatchInput(900, "UNFINISHED"),
+            MatchInput(1100, "WIN"), MatchInput(1101, "WIN"), MatchInput(2500, "WIN"), // 2500 出窗
+        )
+        val scores = scoreAfterEachMatch(seasons, matches)
+        val sim = simulate(seasons, matches)
+        for (season in seasons) {
+            val start = season.playStartSec!!; val end = season.playEndSec!!
+            val lastInWindow = matches.filter { it.playAtSec in start..end }.maxOfOrNull { it.playAtSec }
+            val endResult = sim.first { it.seasonKey == season.seasonKey }
+            if (lastInWindow != null) {
+                assertEquals("${season.seasonKey} 末局应等于 simulate endScore", endResult.endScore, scores.getValue(lastInWindow))
+            }
+        }
+        assertFalse("出窗局不应有分", scores.containsKey(2500L))
+    }
+}

@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -29,7 +30,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.BuildConfig
 import com.gimw.arco.R
+import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.update.LocalUpdateActions
+import com.gimw.arco.ui.update.LocalUpdateState
+import com.gimw.arco.ui.update.UpdateUiState
 import kotlinx.coroutines.launch
 
 private const val ARCO_FEEDBACK_URL = "https://space.bilibili.com/560719483"
@@ -40,7 +44,17 @@ fun AboutScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val noBrowser = stringResource(R.string.about_no_browser)
+    val upToDate = stringResource(R.string.update_up_to_date)
     val updateActions = LocalUpdateActions.current
+    val updateState = LocalUpdateState.current
+
+    // 手动检查「已最新」→ Snackbar。先 consume 再 show，避免状态残留导致重复弹。
+    LaunchedEffect(updateState) {
+        if (updateState is UpdateUiState.UpToDate) {
+            updateActions.consumeUpToDate()
+            snackbarHostState.showSnackbar(upToDate)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 无外层 padding / 行间距：行波纹与屏幕同宽，内容自 padding（全宽 clickable）
@@ -57,7 +71,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                             scope.launch { snackbarHostState.showSnackbar(noBrowser) }
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
             ) {
                 Column {
                     Text(
@@ -77,7 +91,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { updateActions.checkUpdate() }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
             ) {
                 Column {
                     Text(
@@ -97,7 +111,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
             ) {
                 Column {
                     Text(
@@ -118,7 +132,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(16.dp),
+                .padding(ArcoSpacing.lg),
         )
     }
 }

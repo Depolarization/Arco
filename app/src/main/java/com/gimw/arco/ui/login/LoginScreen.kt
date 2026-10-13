@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.R
+import com.gimw.arco.ui.components.ArcoSpacing
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,9 +120,9 @@ fun LoginScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(ArcoSpacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.xl),
         ) {
             if (!addAccount) {
                 Text(
@@ -154,7 +155,7 @@ fun LoginScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
+                        .padding(ArcoSpacing.lg),
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
@@ -174,7 +175,7 @@ fun LoginScreen(
 
             // 操作组：两个等宽 OutlinedButton 横向并列（spacedBy 12dp）。
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 // 左：保存到相册；保存中转 18dp 进度环
@@ -252,7 +253,7 @@ private fun QrFace(qr: LoginUiState.Qr, viewModel: LoginViewModel) {
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.CheckCircle,

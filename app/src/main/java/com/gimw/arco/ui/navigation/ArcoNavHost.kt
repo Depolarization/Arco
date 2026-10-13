@@ -58,6 +58,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.gimw.arco.R
+import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
@@ -187,7 +188,7 @@ fun ArcoNavHost() {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 12.dp, bottom = 12.dp),
+                                    .padding(top = ArcoSpacing.md, bottom = ArcoSpacing.md),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(

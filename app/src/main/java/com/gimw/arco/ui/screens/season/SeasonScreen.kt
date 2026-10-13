@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.R
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.login.LocalAccounts
@@ -145,7 +146,7 @@ private fun RetrySection(phase: CapturePhase, onRetry: () -> Unit) {
 
 @Composable
 private fun EmptySection(lastSuccessAtMs: Long?, onRetry: () -> Unit) {
-    Card(shape = RoundedCornerShape(12.dp)) {
+    Card(shape = RoundedCornerShape(ArcoShapes.card)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(ArcoSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
@@ -173,7 +174,7 @@ private fun formatMillis(epochMilli: Long): String =
 
 @Composable
 private fun SeasonCard(season: SeasonEntity) {
-    Card(shape = RoundedCornerShape(12.dp)) {
+    Card(shape = RoundedCornerShape(ArcoShapes.card)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(ArcoSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
