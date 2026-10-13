@@ -472,10 +472,10 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
     }
 
     SectionCard(title = stringResource(R.string.my_section_data)) {
-        Column(
+        Row(
             Modifier.fillMaxWidth()
                 .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
         ) {
             OutlinedButton(
                 onClick = {
@@ -483,22 +483,12 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                     backupFileName = fileName
                     exportLauncher.launch(fileName)
                 },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.my_export_title)) }
-            Text(
-                stringResource(R.string.my_export_desc),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.my_export_action)) }
             OutlinedButton(
                 onClick = { importLauncher.launch(arrayOf(BACKUP_MIME, "*/*")) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.my_import_title)) }
-            Text(
-                stringResource(R.string.my_import_desc),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.my_import_action)) }
         }
     }
 

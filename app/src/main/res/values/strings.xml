@@ -205,10 +205,8 @@
 
     <!-- ── F4-c · 数据管理（导出/导入）── -->
     <string name="my_section_data">数据管理</string>
-    <string name="my_export_title">导出数据到文件</string>
-    <string name="my_export_desc">备份本机全部账号的战绩与段位记录</string>
-    <string name="my_import_title">从文件导入数据</string>
-    <string name="my_import_desc">合并其它设备的备份，不重复不遗漏</string>
+    <string name="my_export_action">导出</string>
+    <string name="my_import_action">导入</string>
     <string name="my_export_success">已导出 %1$d 个账号 · %2$d 局</string>
     <string name="my_export_failed">导出失败：%1$s</string>
     <string name="my_import_confirm_title">确认导入</string>
