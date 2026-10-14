@@ -26,9 +26,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.BuildConfig
 import com.gimw.arco.R
+import com.gimw.arco.data.update.UpdateLink
 import com.gimw.arco.data.update.UpdateMirror
 import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import kotlinx.coroutines.launch
+
+// R11-A：下载地址优先读 update.json 的 links（android 平台、url 非空），缺省回落发布页。
+internal fun downloadUrlFor(links: List<UpdateLink>): String =
+    links.firstOrNull { it.platform.equals("android", ignoreCase = true) && it.url.isNotBlank() }?.url
+        ?: UpdateMirror.RELEASES_URL
 
 // F-C 项7：「没有浏览器」的反馈走 Snackbar，与关于页同口径（AboutScreen.kt）。
 // 🔴 SnackbarHost 不能随弹窗卸载：onClose() 之后 showSnackbar 才刚开始挂起，提前 return 会让 host 与 scope 同帧销毁。
@@ -41,51 +47,67 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (available != null) {
-            AlertDialog(
-                onDismissRequest = onClose,
-                title = { Text(stringResource(R.string.update_dialog_title)) },
-                text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        Text(
-                            text = stringResource(
-                                R.string.update_dialog_versions,
-                                BuildConfig.VERSION_NAME,
-                                available.versionName,
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
+            val openDownload: () -> Unit = {
+                if (!openBrowser(context, downloadUrlFor(available.links))) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.about_no_browser),
+                            duration = SnackbarDuration.Short,
                         )
-                        val notes = available.releaseNotes
-                        if (!notes.isNullOrBlank()) {
-                            Spacer(Modifier.size(8.dp))
-                            Text(
-                                text = notes,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        // 来源（jsDelivr / gh-proxy 等）不对用户展示（用户裁决 2026-10-13）——多源是内部实现细节。
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        if (!openBrowser(context, UpdateMirror.RELEASES_URL)) {
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    context.getString(R.string.about_no_browser),
-                                    duration = SnackbarDuration.Short,
+                }
+                onClose()
+            }
+            if (available.force) {
+                // R11 强制态（计划 §二）：单按钮、无「稍后」、onDismissRequest 空实现——
+                // 返回键/遮罩都关不掉，是有意阻断，不是遗漏。
+                AlertDialog(
+                    onDismissRequest = {},
+                    title = { Text(stringResource(R.string.update_force_title)) },
+                    text = { Text(stringResource(R.string.update_force_body)) },
+                    confirmButton = {
+                        TextButton(onClick = openDownload) {
+                            Text(stringResource(R.string.update_force_action))
+                        }
+                    },
+                )
+            } else {
+                AlertDialog(
+                    onDismissRequest = onClose,
+                    title = { Text(stringResource(R.string.update_dialog_title)) },
+                    text = {
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                            Text(
+                                text = stringResource(
+                                    R.string.update_dialog_versions,
+                                    BuildConfig.VERSION_NAME,
+                                    available.versionName,
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            val notes = available.releaseNotes
+                            if (!notes.isNullOrBlank()) {
+                                Spacer(Modifier.size(8.dp))
+                                Text(
+                                    text = notes,
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
+                            // 来源（jsDelivr / gh-proxy 等）不对用户展示（用户裁决 2026-10-13）——多源是内部实现细节。
                         }
-                        onClose()
-                    }) {
-                        Text(stringResource(R.string.update_dialog_download))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = onClose) {
-                        Text(stringResource(R.string.update_dialog_later))
-                    }
-                },
-            )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = openDownload) {
+                            Text(stringResource(R.string.update_dialog_download))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onClose) {
+                            Text(stringResource(R.string.update_dialog_later))
+                        }
+                    },
+                )
+            }
         }
 
         ArcoSnackbarHostBottom(snackbarHostState)
