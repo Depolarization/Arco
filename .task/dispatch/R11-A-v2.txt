@@ -1,0 +1,85 @@
+# 派单 R11-A-v2 · 强制更新机制（续做版 · 已由主代理完成 3/5 处）
+
+> 派发：2026-10-14 · qoder CLI · 模型 Qwen3.8-Flash · 工程根：D:\AndroidStudioProjects\Arco
+> 🔴 本单是**续做**：派发前主代理已改 3 处（见 §3），你只做剩余 3 项。**不要重做已完成部分。**
+
+## 0. 必读（按序）
+
+1. `.task/任务清单-main.md`（上下文）
+2. `ARCO-正式版发布计划-2026-10-14.md` §二（强制更新机制设计与交互矩阵）
+3. 源码（必须先读再改）：
+   - `app/src/main/java/com/gimw/arco/ui/update/UpdateDialogs.kt`（**你要改的主文件**，全文读）
+   - `app/src/main/java/com/gimw/arco/ui/update/UpdateContract.kt`（Available 已加 force 字段，读现状）
+   - `app/src/main/java/com/gimw/arco/data/update/UpdateMirror.kt`（RELEASES_URL 常量）
+   - `app/src/main/res/values/strings.xml`（grep update_ 看文案块）
+   - `app/src/test/java/com/gimw/arco/data/update/`（既有测试风格，若无则新建）
+
+## 1. 授权与闸门
+
+- 你**只能改**：
+  - `app/src/main/java/com/gimw/arco/ui/update/UpdateDialogs.kt`
+  - `app/src/main/res/values/strings.xml`（仅追加 3 条新键）
+  - 新建 `app/src/test/java/com/gimw/arco/data/update/UpdateForceFlagTest.kt`
+- 🔴 开工前跑 `git diff --quiet -- <上述三个路径>`：**这些文件当前应为干净（未改动）**；若非 0 立即停手，贴 diff，探针写 blocked。
+- 🔴 只跑 `testDebugUnitTest`（不许跑 assembleRelease——并行纪律）
+- 🔴 不准改：data/update/UpdateModels.kt、ui/update/UpdateContract.kt、ui/login/AppGate.kt（**主代理已改完，见 §3**）；records/、sync/、local/、peers/
+
+## 2. 需求
+
+### 2.1 UpdateDialogs.kt —— `UpdateDialogHost` 的 Available 弹窗加 force 变体
+
+现状：Available ⇒ AlertDialog（标题=update_dialog_title，正文=版本对比行+notes，[前往下载][稍后]，onDismissRequest=onClose 可关）。
+
+改后行为（`available.force == true` 时）：
+- 标题 = `R.string.update_force_title`（新）
+- 正文**只渲染一句** = `R.string.update_force_body`（新）；**不渲染**版本对比行、**不渲染** notes
+- confirmButton = 单按钮 `R.string.update_force_action`（新「立即更新」），点击行为与现有「前往下载」完全一致（见下）
+- **没有 dismissButton**（去掉「稍后」）
+- 🔴 🔴 **不可关闭**：`onDismissRequest = {}`（空实现）⇒ 系统返回键关不掉、点遮罩关不掉。这是有意的强制阻断（计划文档 §二）。
+- force == false 时**完全走现有逻辑不变**（普通弹窗可「稍后」）
+
+### 2.2 下载 URL 改为优先读 update.json 的 links（原硬编码 RELEASES_URL）
+
+现状确认 Click 逻辑：`openBrowser(context, UpdateMirror.RELEASES_URL)`。
+改为：
+
+    fun downloadUrlFor(links: List<UpdateLink>): String =
+        links.firstOrNull { it.platform.equals("android", true) && it.url.isNotBlank() }?.url
+            ?: UpdateMirror.RELEASES_URL
+
+force 与普通两个分支的点击都用这个函数（旧行为兼容：links 为空时回落 RELEASES_URL）。
+铁友：`UpdateLink` 已 import 于 UpdateContract.kt，UpdateDialogs.kt 需要补 import `com.gimw.arco.data.update.UpdateLink`。
+
+### 2.3 strings.xml（追加 3 条，放 update_ 文案块内，禁动其它条目）
+
+- `update_force_title` = 必须更新
+- `update_force_body` = 当前版本已停止服务，请更新至最新版本继续使用
+- `update_force_action` = 立即更新
+
+### 2.4 单测 UpdateForceFlagTest.kt（纯 JVM，无 Android 依赖）
+
+位置：`app/src/test/java/com/gimw/arco/data/update/UpdateForceFlagTest.kt`
+用 kotlinx.serialization Json（看工程既有测试怎么反序列化 RemoteUpdateInfo 的，若没有先例就用 `Json { ignoreUnknownKeys = true }` 对齐 UpdateApi/UpdateChecker 的解析配置——先读那两个文件确认）。用例：
+1. 含 `"force": true` 的 JSON ⇒ `force == true`
+2. 旧格式（无 force 键）⇒ `force == false`
+3. 显式 `false` ⇒ false
+4. （可选）若你能不引入 Robolectric 而测到 `downloadUrlFor`（把它写成 internal 顶层函数或 companion）⇒ 补两条：links 含 android url ⇒ 返回该 url；links 空 ⇒ 回落 RELEASES_URL。**若需要 Android Context 就别硬测**，只测 Models 层即可。
+
+## 3. 主代理已完成（不要重做/重改，仅作上下文）
+
+1. `UpdateModels.kt`：`RemoteUpdateInfo` 已加 `@SerialName("force") val force: Boolean = false`
+2. `ui/update/UpdateContract.kt`：`Available` 已加 `val force: Boolean = false`
+3. `AppGate.kt`（:370 附近）：构造 Available 时已加 `force = result.info.force`
+
+## 4. 验收（硬性）
+
+- `JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest --console=plain` ⇒ BUILD SUCCESSFUL，聚合 tests/failures/errors 写进探针
+- `git show --stat HEAD` 只含你的 3 个白名单路径
+- 敏感自检：`git diff | grep -Ei "api[_-]?key|secret|password|token|keystore|\.jks|BEGIN"` 为空
+- 报告 ≤200 字
+
+## 5. 提交与探针
+
+    git -c user.name=qoder-subagent -c user.email=qoder@local commit -m "R11-A: 强制弹窗（force 分支/不可关闭/单按钮）+ 下载链接读 update.json.links + 3 文案 + 兼容单测" -- <白名单路径>
+
+探针 `.task/progress/R11-A-v2.md`：开工 doing、每步落盘、收工 done（结论+commit hash+测试聚合数字）。

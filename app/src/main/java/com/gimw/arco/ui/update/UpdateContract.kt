@@ -13,6 +13,9 @@ sealed interface UpdateUiState {
         val releaseNotes: String?,
         val links: List<UpdateLink>,
         val source: String? = null,
+        // 🔴 强制态（R11）：弹窗不可关闭、单按钮「立即更新」；背后界面不可用。
+        //   正式包由服务端 force=false 服务 ⇒ 普通「有更新」弹窗（可稍后）。
+        val force: Boolean = false,
     ) : UpdateUiState
 }
 
