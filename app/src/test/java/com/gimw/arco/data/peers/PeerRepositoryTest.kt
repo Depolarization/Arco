@@ -298,13 +298,44 @@ class PeerRepositoryTest {
 
     @Test
     fun homeInfoToProfile_keysByViewUid_notByEchoedUid() {
-        val profile = homeInfoToProfile("111", CreatorHomeInfo(999L, "昵称", 900003, "full", "thumb"), 42L)
+        val profile = homeInfoToProfile("111", CreatorHomeInfo(999L, "昵称", 900003, "full", "thumb"), 42L)!!
         assertEquals("111", profile.gameUid)
         assertEquals("昵称", profile.nickname)
         assertEquals(900003, profile.avatarType)
         assertEquals("thumb", profile.avatarThumbKey)
         assertNull(profile.avatarFullKey)
         assertEquals(42L, profile.fetchedAt)
+    }
+
+    @Test
+    fun homeInfoToProfile_nullNickname_isNotStored() {
+        // 官方响应无 f4 的兜底分支（三样全空）：不建行——否则残行进 knownProfileUids，
+        // 该 uid 被永久判为「已补过」，再也不会重问 home_info。
+        assertNull(homeInfoToProfile("111", CreatorHomeInfo(111L, null, null, null, null), 42L))
+    }
+
+    @Test
+    fun fetchAndStore_homeInfoWithoutNickname_storesNoProfileButStillRetriesNextRound() = runTest {
+        val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bareRow("111"))))
+        val store = RecordingStore()
+        val asked = ArrayList<Long>()
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            asked += uid
+            CreatorHomeInfo(uid, null, null, null, null)   // 官方无 f4 兜底
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
+
+        assertEquals("问过一轮", listOf(111L), asked)
+        assertTrue("残行不落库 ⇒ 不会毒化 knownProfileUids", store.profiles.isEmpty())
+
+        // 第二轮：该 uid 仍不在已知集合里 ⇒ 继续补源（不会像残行那样被永久跳过）
+        asked.clear()
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            asked += uid
+            CreatorHomeInfo(uid, "迟到昵称", 900001, null, "thumb-late")
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
+
+        assertEquals("第二轮重问", listOf(111L), asked)
+        assertEquals("迟到资料正常落库", "迟到昵称", store.profiles.single().nickname)
     }
 
     // ------------------------------------------------------------------ 行 → 实体

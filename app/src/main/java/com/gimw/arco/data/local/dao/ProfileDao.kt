@@ -27,6 +27,14 @@ interface ProfileDao {
     @Query("SELECT gameUid FROM profiles")
     suspend fun uidList(): List<String>
 
+    /**
+     * 「有可用资料」的 uid：nickname 非空。补源判据必须用这个而不是 [uidList]——
+     * home_info 无 f4 时会产出 nickname=null 的残行（见 CreatorHomeInfo 兜底分支），
+     * 用全量 uid 集合判「已补过」会把残行当已补 ⇒ 该 uid 永远不再问 home_info。
+     */
+    @Query("SELECT gameUid FROM profiles WHERE nickname IS NOT NULL")
+    suspend fun uidsWithData(): List<String>
+
     // 首页个人信息卡：与 level_stats 同一口径，返回单行 List 而非可空 Flow（Room 的可空 Flow 支持不作依赖假设）。
     @Query("SELECT * FROM profiles WHERE gameUid = :gameUid LIMIT 1")
     fun observeOne(gameUid: String): Flow<List<ProfileEntity>>

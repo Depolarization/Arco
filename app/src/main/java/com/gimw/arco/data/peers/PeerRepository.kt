@@ -119,9 +119,13 @@ internal fun publicRowToProfile(r: PublicGameRow, nowSec: Long): ProfileEntity? 
 /**
  * creator/home_info → peer 资料行：以**视图里的 uid 字符串**为主键（官方回显的 f1 不参与，
  * 免得回显缺失/不符时把资料挂到别的 uid 上）。🔴 full_key 一律不存——peer 用不到原图。
+ *
+ * 🔴 昵称为空（官方响应无 f4 的兜底分支）⇒ 返回 null 不建行：这种残行没有任何可展示的资料，
+ *    却会进 [PeerStore.knownProfileUids] 把该 uid 判成「已补过」⇒ 之后永远不再问 home_info。
  */
-internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long): ProfileEntity =
-    ProfileEntity(
+internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long): ProfileEntity? {
+    if (info.nickname == null) return null
+    return ProfileEntity(
         gameUid = uid,
         nickname = info.nickname,
         avatarType = info.avatarType,
@@ -129,6 +133,7 @@ internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long)
         avatarThumbKey = info.avatarThumbKey,
         fetchedAt = nowSec,
     )
+}
 
 // ------------------------------------------------------------------ Android 接线
 
@@ -145,7 +150,7 @@ private class RoomPeerStore(context: Context) : PeerStore {
     }
 
     override suspend fun knownProfileUids(): Set<String> =
-        database.profileDao().uidList().toSet()
+        database.profileDao().uidsWithData().toSet()
 }
 
 fun createPeerRepository(context: Context): PeerRepository {
