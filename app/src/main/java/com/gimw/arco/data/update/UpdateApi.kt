@@ -109,6 +109,10 @@ class UpdateApi(
         const val READ_TIMEOUT_SECONDS = 8L
         // 总时限：断网时若无 callTimeout，请求可挂数分钟，状态卡在 Checking 挡掉后续点击。
         const val CALL_TIMEOUT_SECONDS = 30L
-        const val UPDATE_JSON_PATH = "update.json"
+        // 🔴 2026-10-14：从 "update.json" 换到 "arco-update.json"——事故：仓库早间 private→public
+        //    切换导致 jsDelivr 对该 repo 索引失效（data API 502，边缘缓存持续服务旧内容且
+        //    无法 purge），旧路径实际卡死。新路径首次访问即索引、无陈旧缓存。
+        //    旧 update.json 保留在仓库作历史兼容（老版本 App 仍读它，jsDelivr 自愈后内容一致）。
+        const val UPDATE_JSON_PATH = "arco-update.json"
     }
 }
