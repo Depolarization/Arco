@@ -119,7 +119,7 @@ class RecordsViewModel(
                 .collect { (day, boundary) ->
                     if (day == null) return@collect
                     val (from, to) = dayBoundsEpoch(day, boundary)
-                    runCatching { peerRepo.fetchAndStore(selfGameUid, from, to) }
+                    runCatching { peerRepo.fetchAndStore(selfGameUid, selfUids.value, from, to) }
                 }
         }
     }

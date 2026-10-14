@@ -97,7 +97,7 @@ class PeerRepositoryTest {
             ),
         )
         val store = RecordingStore()
-        PeerRepository(gateway, store).fetchAndStore(SELF_UID, 1_730_000_000L, 1_730_086_399L)
+        PeerRepository(gateway, store).fetchAndStore(SELF_UID, setOf(SELF_UID), 1_730_000_000L, 1_730_086_399L)
 
         assertEquals(1, gateway.calls)
         assertEquals(SELF_UID, gateway.lastGameUid)
@@ -111,11 +111,31 @@ class PeerRepositoryTest {
     }
 
     @Test
+    fun fetchAndStore_dropsAllLocalAccountRows_notOnlyCurrentOne() = runTest {
+        // R11：selfUids 排除本机全部凭据账号——本机另一账号的同秒行不算同玩
+        val gateway = FakeGateway(
+            PublicGamesResult(
+                ok = true,
+                rows = listOf(
+                    row(SELF_UID),
+                    row(SELF_OTHER_UID),
+                    row("peer-a"),
+                ),
+            ),
+        )
+        val store = RecordingStore()
+        PeerRepository(gateway, store).fetchAndStore(SELF_UID, setOf(SELF_UID, SELF_OTHER_UID), 0L, 10L)
+
+        assertEquals(listOf("peer-a"), store.matches.map { it.gameUid })
+        assertEquals(listOf("peer-a"), store.profiles.map { it.gameUid })
+    }
+
+    @Test
     fun fetchAndStore_peerWithNoProfileData_isNotStoredAsProfile() = runTest {
         val bare = row("peer-a", nickname = null, avatarType = null, avatarThumbKey = null)
         val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bare, row("peer-b"))))
         val store = RecordingStore()
-        PeerRepository(gateway, store).fetchAndStore(SELF_UID, 0L, 10L)
+        PeerRepository(gateway, store).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals(2, store.matches.size)
         assertEquals(1, store.profiles.size)
@@ -126,7 +146,7 @@ class PeerRepositoryTest {
     fun fetchAndStore_disabled_neverTouchesStore() = runTest {
         val gateway = FakeGateway(PublicGamesResult.DISABLED)
         val store = RecordingStore()
-        PeerRepository(gateway, store).fetchAndStore(SELF_UID, 0L, 10L)
+        PeerRepository(gateway, store).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals(1, gateway.calls)
         assertEquals(0, store.matchCalls)
@@ -137,7 +157,7 @@ class PeerRepositoryTest {
     fun fetchAndStore_gatewayFailure_neverTouchesStoreAndNeverThrows() = runTest {
         val gateway = FakeGateway(PublicGamesResult(ok = false, message = "云请求失败（HTTP 500）"))
         val store = RecordingStore()
-        PeerRepository(gateway, store).fetchAndStore(SELF_UID, 0L, 10L)
+        PeerRepository(gateway, store).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals(0, store.matchCalls)
         assertEquals(0, store.profileCalls)
@@ -150,7 +170,7 @@ class PeerRepositoryTest {
             PublicGamesResult(ok = true, rows = listOf(row("peer-a"), row("peer-b"))),
         )
         val store = RecordingStore()
-        PeerRepository(gateway, store, cloudEnabled = { _ -> false }).fetchAndStore(SELF_UID, 0L, 10L)
+        PeerRepository(gateway, store, cloudEnabled = { _ -> false }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals(0, gateway.calls)
         assertEquals(0, store.matchCalls)
@@ -174,7 +194,7 @@ class PeerRepositoryTest {
         // 判据必须拿到自己的 UID（换库后「云通道是否可用」是按 UID 探测的，不能传空）。
         var probedUid: String? = null
         PeerRepository(gateway, store, cloudEnabled = { uid -> probedUid = uid; true })
-            .fetchAndStore(SELF_UID, 1_730_000_000L, 1_730_086_399L)
+            .fetchAndStore(SELF_UID, setOf(SELF_UID), 1_730_000_000L, 1_730_086_399L)
 
         assertEquals(SELF_UID, probedUid)
         assertEquals(1, gateway.calls)
@@ -195,7 +215,7 @@ class PeerRepositoryTest {
         PeerRepository(gateway, store, homeInfo = { uid ->
             asked += uid
             CreatorHomeInfo(uid, "昵称$uid", 900001, "full-key", "thumb-$uid")
-        }).fetchAndStore(SELF_UID, 0L, 10L)
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals("同一 peer 一页多局也只问一次", listOf(111L, 222L), asked)
         assertEquals(listOf("111", "222"), store.profiles.map { it.gameUid })
@@ -213,7 +233,7 @@ class PeerRepositoryTest {
         PeerRepository(gateway, store, homeInfo = { uid ->
             asked += uid
             CreatorHomeInfo(uid, "昵称", 900001, null, "thumb")
-        }).fetchAndStore(SELF_UID, 0L, 10L)
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals(listOf(222L), asked)
         assertEquals(listOf("222"), store.profiles.map { it.gameUid })
@@ -226,7 +246,7 @@ class PeerRepositoryTest {
         val store = RecordingStore()
         val asked = ArrayList<Long>()
         PeerRepository(gateway, store, homeInfo = { uid -> asked += uid; CreatorHomeInfo(uid, "X", 1, null, null) })
-            .fetchAndStore(SELF_UID, 0L, 10L)
+            .fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertTrue(asked.isEmpty())
         assertEquals("只落视图那一次", 1, store.profileCalls)
@@ -239,7 +259,7 @@ class PeerRepositoryTest {
         PeerRepository(gateway, store, homeInfo = { uid ->
             if (uid == 111L) throw IllegalStateException("网关拒")
             else CreatorHomeInfo(uid, "昵称", 900002, null, "thumb-222")
-        }).fetchAndStore(SELF_UID, 0L, 10L)
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals(listOf("222"), store.profiles.map { it.gameUid })
         assertEquals("局数据不受补源失败影响", 2, store.matches.size)
@@ -251,7 +271,7 @@ class PeerRepositoryTest {
         val store = RecordingStore()
         var calls = 0
         PeerRepository(gateway, store, homeInfo = { calls++; CreatorHomeInfo(it, "X", 1, null, null) })
-            .fetchAndStore(SELF_UID, 0L, 10L)
+            .fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals(0, calls)
         assertTrue(store.profiles.isEmpty())
@@ -267,7 +287,7 @@ class PeerRepositoryTest {
         PeerRepository(gateway, store, homeInfo = { uid ->
             calls++
             CreatorHomeInfo(uid, "昵称", 900001, null, "thumb")
-        }).fetchAndStore(SELF_UID, 0L, 10L)
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
 
         assertEquals("每轮上限 20，剩下的留待下轮", 20, calls)
         assertEquals(20, store.profiles.size)
@@ -329,5 +349,6 @@ class PeerRepositoryTest {
 
     private companion object {
         const val SELF_UID = "261958214"
+        const val SELF_OTHER_UID = "277195128"
     }
 }

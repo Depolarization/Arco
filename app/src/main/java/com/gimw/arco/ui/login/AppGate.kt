@@ -251,6 +251,16 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
         _syncState.value = SyncUiState.Idle(lastMs)
     }
 
+    /**
+     * R11：「永不」档同玩者残留清洗。切到「永不」时由组合层 [AppGate] 调用；
+     * 幂等（已清过 ⇒ 删 0 行）。selfUids = 本机全部凭据账号 uid（缺当前账号时兜底加入）。
+     */
+    fun purgePeerRows(selfUids: Set<String>) {
+        val uids = selfUids.filter { it.isNotBlank() }
+        if (uids.isEmpty()) return
+        viewModelScope.launch { local.deletePeerMatches(uids) }
+    }
+
     fun autoSync() = launchSync(force = false, forceCloud = false)
 
     /** 米哈游层强制全量；云端仍按用户设定的间隔走（两层不传导）。 */
@@ -369,6 +379,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
                 versionRepository.recordLatest(result.info, System.currentTimeMillis())
                 _updateState.value = UpdateUiState.Available(
                     result.info.versionName, result.info.body, result.info.links, result.source,
+                    force = result.info.force,
                 )
             }
             // 自动检查保持静默；手动检查失败必须给用户回执（网络/源/解析异常在 UpdateChecker 统一收敛成 NoSource）。
@@ -408,6 +419,14 @@ fun AppGate() {
     val cloudChannelReady by vm.cloudReady.collectAsStateWithLifecycle()
     val cloudEnabled = CloudSyncInterval.isEnabled(cloudIntervalDays) && cloudChannelReady
     val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
+    // R11：切到「永不」⇒ 清洗本地同玩者残留行（与关于页「永不 = 同玩者查询一并关闭」文案对齐）。
+    // 幂等：每次档位/账号变化都跑一次 DELETE（百行级，<10ms；已清过删 0 行）。
+    val selfUidsAll = remember(accounts, currentUid) {
+        (accounts.map { it.gameUid } + listOfNotNull(currentUid)).toSet()
+    }
+    LaunchedEffect(cloudIntervalDays, selfUidsAll) {
+        if (cloudIntervalDays <= 0) vm.purgePeerRows(selfUidsAll)
+    }
     val cloudResultStore = remember { CloudResultStore(app) }
     val lastUpload = currentUid?.let { uid ->
         cloudResultStore.snapshot(uid)?.let {

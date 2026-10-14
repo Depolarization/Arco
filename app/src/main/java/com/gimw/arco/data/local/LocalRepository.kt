@@ -86,6 +86,12 @@ class LocalRepository(context: Context) {
             database.matchDao().deleteForGame(gameUid)
         }
 
+    // R11：「永不」档同玩者残留清洗（幂等：已清过 ⇒ 0）。selfUids = 本机全部凭据账号 uid。
+    suspend fun deletePeerMatches(selfUids: List<String>): Int =
+        withContext(Dispatchers.IO) {
+            database.matchDao().deletePeerRows(selfUids)
+        }
+
     // T11c：tier_scores 派生分读写。
     suspend fun upsertTierScores(rows: List<TierScoreEntity>) = withContext(Dispatchers.IO) {
         database.tierScoreDao().upsert(rows)

@@ -46,12 +46,13 @@ class PeerRepository(
     private val cloudEnabled: suspend (selfGameUid: String) -> Boolean = { true },
     private val homeInfo: suspend (gameUid: Long) -> CreatorHomeInfo? = { null },
 ) {
-    suspend fun fetchAndStore(selfGameUid: String, fromSec: Long, toSec: Long) {
+    suspend fun fetchAndStore(selfGameUid: String, selfUids: Set<String>, fromSec: Long, toSec: Long) {
         // 「永不」= 彻底禁用云端（用户裁决）：同玩公开对局也是云端请求，必须一起被闸掉。
         if (!cloudEnabled(selfGameUid)) return
         val result = gateway.fetchPublicGames(selfGameUid, fromSec, toSec)
         if (!result.ok) return
-        val peers = result.rows.filter { it.gameUid != selfGameUid }
+        // 🔴 R11：排除本机全部凭据账号（不止当前账号）——本机其他账号的同秒行不是「同玩」。
+        val peers = result.rows.filter { it.gameUid !in selfUids }
         val now = System.currentTimeMillis() / 1000L
         store.saveMatches(peers.map { publicRowToMatchEntity(it, now) })
         val fromView = peers.mapNotNull { publicRowToProfile(it, now) }
