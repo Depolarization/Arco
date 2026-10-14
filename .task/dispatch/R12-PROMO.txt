@@ -1,0 +1,65 @@
+# R12-PROMO 派单：Arco 1.0.0 宣传物料（竖版视频）
+
+## 任务
+把 7 张 Arco 1.0.0 真机截图制作成一支 B 站竖版宣传视频（无配音、无版权 BGM）。
+参考并改造 GIGI 的成熟脚本（构图/BGM/编码全部验证过），不要从零发明。
+
+## 环境（绝对路径，必须用这些）
+- Python（带 Pillow）：`C:/Python314/python.exe`（🔴 只有它有 PIL；其他 python 没有，import 会失败）
+- ffmpeg：`D:\Agent\tools\ffmpeg.exe`
+- 参考脚本（通读后再改）：`D:\Agent\res\gigi-promo\make_video.py`
+- BGM（Mixkit Free License，可商用免署名，直接复用此文件）：`D:\Agent\res\gigi-promo\bgm.mp3`
+- 中文字体：`C:\Windows\Fonts\msyh.ttc`（常规）、`C:\Windows\Fonts\msyhbd.ttc`（粗体）
+
+## 素材（7 张真机截图，1080x2400，已核验无 bug）
+目录：`D:\AndroidStudioProjects\Arco\.agent_work\promo_shots\`
+按此顺序入片（文件名即顺序）：
+1. `01_home.png`      — 游玩首页：段位卡 + 总览统计（胜率/净胜/连胜）
+2. `02_kda_chart.png` — KDA 2.20 / 总 K/D/A / 场均 + 场次柱状图
+3. `03_records.png`   — 逐局记录列表：胜负彩色标签 + 分数 + K/D/A
+4. `04_detail.png`    — 对局详情对话框：时段 + 结果 + K/D/A + 头像
+5. `05_rank.png`      — 段位推算：传奇 17 星 / 距下一段位 / 历届赛季双行
+6. `06_my.png`        — 我的：云同步频率 + 上次同步时间 + 导出/导入
+7. `07_about.png`     — 关于：版本 1.0.0 + 段位说明 + 云端数据说明
+
+## 产出（目录不存在就建）
+- 目录：`D:\Agent\res\arco-promo\`（与 GIGI 物料目录平级）
+- 视频：`D:\Agent\res\arco-promo\Arco-宣传片.mp4`
+- 脚本：`D:\Agent\res\arco-promo\make_video.py`（改造后存档，保证可复现）
+- 中间帧：`D:\Agent\res\arco-promo\frames\s%02d.png`
+
+## 影片规格（与 GIGI 宣传片一致，这是验证过的浏览器/ B 站友好参数）
+- 竖版 1080x1920，H.264（libx264, crf 20, yuv420p, +faststart）+ AAC 192k
+- 每屏 4.0s，交叉淡入 0.6s，共 9 段（片头 + 7 截图 + 片尾），总长约 36s
+- Ken Burns 上限 1.06（保字幕与品牌条在安全区）
+- BGM：afade 淡入 1.5s / 淡出 3.0s，volume 0.9；音频必须作为独立 -i 输入（照抄 GIGI 写法）
+
+## 构图与文案
+完全沿用 GIGI 的 build_bg（截图模糊压暗打底）+ draw_card（手机卡圆角描边）+ 顶部品牌条 + 金色短线 + 底部说明字幕结构，只改以下常量与文本：
+- BRAND = "Arco  ·  猛弓战绩助手"
+- 片头：大字 "Arco"（鎏金/白）；副题 「元素战争：猛弓」战绩助手；小字 "自动同步 · 统计 · 段位推算 · 云备份"
+- 片尾：「感谢观看」/ "Arco v1.0.0  ·  Android" / "扫码登录即用  ·  战绩存本机与私有云"
+- 各屏说明字幕（金色短线下，58px 粗体）：
+  1. 游玩总览 · 段位胜率一目了然
+  2. KDA 与场次趋势
+  3. 逐局记录 · 胜负与 K/D/A
+  4. 对局详情 · 秒级定位
+  5. 段位推算 · 历届赛季
+  6. 云端备份 · 导出导入换机恢复
+  7. 数据说明 · 隐私透明
+- 深色主题（Arco 本身深色），底色压暗系数与 GIGI 相同即可
+
+## 验收标准（全部满足才算完成，逐条执行并把输出写进报告）
+1. `ffprobe` 验证：视频流 1080x1920 / h264 / yuv420p；音频流存在且为 aac
+2. 时长在 30–60 秒之间（公式核对：4 + 8×3.4 = 35.2s 左右）
+3. `blackdetect` 无超过 0.5s 的全黑段（防止有空帧）
+4. `volumedetect` 的 mean_volume > -40 dB（BGM 确实混入）
+5. 文件大小 3–25 MB
+6. 抽 3 帧（首段/intro、中段任意、尾段/outro）导出 PNG 确认非空白且构图正常（文件大小 > 50KB 且尺寸 1080x1920）
+7. 脚本 make_video.py 已存档，二次运行不报错（幂等覆盖输出）
+
+## 纪律
+- 只在新目录与素材目录内写文件；🔴 不准碰 D:\AndroidStudioProjects\Arco 工程内任何文件（那是主代理的地盘）
+- 不准联网下载音乐/图片/字体（版权风险 + 不需要）；BGM 用上面给的文件
+- 遇到 ffmpeg 报错：读完整 stderr，对照 GIGI 脚本找差异，最多重试 3 次，仍失败就停下来把错误写进报告，不许绕道改验收标准
+- 完成后报告：产物路径 + 上面 7 条验收的实测输出 + 遇到的所有问题
