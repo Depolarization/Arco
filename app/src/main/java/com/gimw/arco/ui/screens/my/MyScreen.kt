@@ -194,6 +194,9 @@ fun MyScreen(
             item(key = "cloud_sync") {
                 CloudSyncCard(currentUid = current?.gameUid)
             }
+            item(key = "heat") {
+                MyHeatCard()
+            }
             item(key = "data") {
                 DataCard(snackbarHostState = snackbarHostState)
             }
@@ -541,7 +544,7 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(ArcoShapes.card),
