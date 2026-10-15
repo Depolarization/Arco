@@ -58,8 +58,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.gimw.arco.R
+import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.screens.detail.StageDetailScreen
 import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
 import com.gimw.arco.ui.screens.my.MyScreen
@@ -75,6 +77,9 @@ private const val ROUTE_MY = "my"
 /** 二级页路由（§8.5.1）：🔴 不进 destinations，也因此永远不可能成为 startDestination。 */
 private const val ROUTE_SEASONS = "seasons"
 private const val ROUTE_ABOUT = "about"
+
+/** 奇域详情页（T5）：带 levelId 参数（本期官方只认猛弓一个关卡，参数为后续扩展留位）。 */
+private const val ROUTE_DETAIL = "detail/{levelId}"
 
 private data class ArcoDestination(
     val route: String,
@@ -227,12 +232,18 @@ fun ArcoNavHost() {
                         startDestination = graphStartDestination,
                         modifier = Modifier.fillMaxSize().weight(1f),
                     ) {
-                        composable(ROUTE_HOME) { HomeScreen() }
+                        composable(ROUTE_HOME) { HomeScreen(onOpenDetail = { navController.navigate("detail/${ArcoConstants.LEVEL_ID}") }) }
                         composable(ROUTE_RECORDS) { RecordsScreen() }
                         composable(ROUTE_RANK) { RankScreen() }
                         composable(ROUTE_MY) {
                             MyScreen(
                                 onAbout = { navController.navigate(ROUTE_ABOUT) },
+                            )
+                        }
+                        composable(ROUTE_DETAIL) { entry ->
+                            StageDetailScreen(
+                                levelId = entry.arguments?.getString("levelId") ?: ArcoConstants.LEVEL_ID,
+                                onBack = { navController.popBackStack() },
                             )
                         }
                         composable(ROUTE_SEASONS) {

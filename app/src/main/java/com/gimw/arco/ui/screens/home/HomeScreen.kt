@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -108,7 +109,7 @@ private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Local
 private const val MILLIS_PER_DAY = 86_400_000L
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onOpenDetail: () -> Unit) {
     val app = LocalContext.current.applicationContext as Application
     val current = LocalAccounts.current.firstOrNull { it.isCurrent }
     if (current == null) {
@@ -120,12 +121,12 @@ fun HomeScreen() {
         key = "home_${current.gameUid}",
         factory = HomeViewModel.factory(app, current.gameUid),
     )
-    HomeContent(vm)
+    HomeContent(vm, onOpenDetail)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeContent(vm: HomeViewModel) {
+private fun HomeContent(vm: HomeViewModel, onOpenDetail: () -> Unit) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val ignoreFinished by vm.ignoreFinished.collectAsStateWithLifecycle()
     val syncState = LocalSyncState.current
@@ -166,6 +167,11 @@ private fun HomeContent(vm: HomeViewModel) {
 
             item(key = "window_bar") {
                 WindowBar(state.selection, state.window, state.seasons, onClick = { sheetOpen = true })
+            }
+
+            // T5：奇域详情页入口（二级页，走 NavHost 路由；本页只给一行入口，不取任何详情数据）
+            item(key = "detail_entry") {
+                DetailEntryRow(onClick = onOpenDetail)
             }
 
             if (showStale) {
@@ -475,6 +481,36 @@ private fun WindowBar(
                 Icons.Outlined.ExpandMore,
                 contentDescription = stringResource(R.string.home_window_sheet_title),
             )
+        }
+    }
+}
+
+// ── 奇域详情页入口（T5：一行，点击走 NavHost 的 detail/{levelId} 二级路由）──
+@Composable
+private fun DetailEntryRow(onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        shape = RoundedCornerShape(ArcoShapes.card),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(ArcoSpacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Outlined.Article,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(end = ArcoSpacing.sm),
+            )
+            Text(
+                stringResource(R.string.home_entry_detail),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.Outlined.ExpandMore, contentDescription = null)
         }
     }
 }
