@@ -75,7 +75,9 @@ def print_table(days, ok, fail, users):
 
 def render_html(days, ok, fail, users, version_events, out_path):
     def bars(series, color):
-        mx = max(series) or 1
+        # 🔴 series 是 [(day, value)] 元组列表：最大值必须取「值」那一列
+        #    （写成 max(series) 会拿到元组本身 ⇒ v / tuple 报 TypeError）
+        mx = max((v for _, v in series), default=0) or 1
         return "".join(
             f'<div class="bar" style="height:{max(2, int(v / mx * 100))}%;background:{color}" '
             f'title="{d}：{v}"></div>' for d, v in series
@@ -138,12 +140,16 @@ def main():
     for v, n in sorted(ver.items(), key=lambda kv: -kv[1]):
         print(f"  {v:<12}{n}")
     out = os.path.join(_output_dir(), f"arco-stats-{datetime.now():%Y%m%d}.html")
-    render_html(days, ok, fail, users, ver, out)
-    print(f"\n[√] 已生成 HTML：{out}")
     try:
-        webbrowser.open("file:///" + out.replace("\\", "/"))
-    except Exception:  # noqa: BLE001
-        pass
+        render_html(days, ok, fail, users, ver, out)
+        print(f"\n[√] 已生成 HTML：{out}")
+        try:
+            webbrowser.open("file:///" + out.replace("\\", "/"))
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception as e:  # noqa: BLE001
+        # 🔴 控制台表格是主产出，HTML 渲染失败不得让它看起来「整个脚本挂了」
+        print(f"\n[!] HTML 生成失败（控制台数据仍有效）：{type(e).__name__}: {e}")
     return 0
 
 
