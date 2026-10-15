@@ -1,5 +1,6 @@
 package com.gimw.arco.data.cloud
 
+import com.gimw.arco.BuildConfig
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.StoredCredential
 import com.gimw.arco.domain.ArcoConstants
@@ -27,6 +28,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
  *
  * 🔴 盐派生链（旧 CloudBase「用户名+密码」）已整体作废：本工程不再有任何云密码概念。
  * 🔴 凭据纪律沿用旧云封装层：cookieToken / JWT 绝不出现在日志、异常消息或 toString 里。
+ *
+ * 请求体含可选 `version`/`platform`（服务端用于匿名使用统计；缺失不影响鉴权）。
  */
 
 /**
@@ -116,6 +119,8 @@ class ArcoAuthClient(
             put("cookieToken", credential.cookieToken)
             put("accountId", credential.accountId)
             put("gameUid", credential.gameUid)
+            put("version", BuildConfig.VERSION_NAME)   // 形如 "1.0.0"；服务端白名单化 [A-Za-z0-9._-]，超长截断
+            put("platform", PLATFORM_NAME)             // "android"（桌面端移植时改 "windows"）
         }
         val request = Request.Builder()
             .url(baseUrl + ArcoConstants.ARCO_AUTH_FN)
@@ -170,12 +175,15 @@ class ArcoAuthClient(
         else -> null
     }
 
-    private companion object {
-        const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
+    companion object {
+        /** 统计用平台标识；Windows 版移植后取 "windows"（服务端只做白名单截断，不做枚举校验）。 */
+        const val PLATFORM_NAME = "android"
+
+        private const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
 
         /** Edge Function 的服务端故障码：换票失败但**不是**用户凭据的问题。 */
-        const val ERROR_CONFIG_MISSING = "server_config_missing"
-        const val ERROR_INTERNAL = "internal_error"
+        private const val ERROR_CONFIG_MISSING = "server_config_missing"
+        private const val ERROR_INTERNAL = "internal_error"
     }
 }
 

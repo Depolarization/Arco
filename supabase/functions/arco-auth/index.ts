@@ -1,8 +1,16 @@
 // arco-auth · Supabase Edge Function（T17 阶段2 / P1）
-// 契约：POST /functions/v1/arco-auth  body { cookieToken, accountId, gameUid }
+// 契约：POST /functions/v1/arco-auth  body { cookieToken, accountId, gameUid, version?, platform? }
 //   200 → { token, expiresAt }   4xx → { error: "<短码>" }
 // 验证链：cookieToken+accountId 调米哈游 getUserGameRolesByCookie → 校验 gameUid 归属 → ES256 自签 JWT。
 // 🔴 纪律：凭据（cookieToken/accountId/请求体）绝不落日志与响应；上游 5s 超时且不重试；60s 防重放缓存。
+//
+// 匿名使用统计（2026-10-15 用户批准「轻量统计」）：
+//   · 仅在**新鲜验证路径**上计一次数（缓存命中不计，避免 60s 防重放把数字吹大）：
+//     成功 → kind='auth_ok' + uid_hash；失败（米哈游拒/归属不符）→ kind='auth_fail'（不带 uid_hash）。
+//   · uid_hash = HMAC-SHA256(ARCO_USAGE_SALT, gameUid) 前 16 位；**盐缺失则退化为空串**
+//     （只统计总量与版本分布，绝不落无盐 hash——9 位 uid 的裸 sha256 可秒级爆破）。
+//   · 写入走 arco_usage_bump RPC（service_role），1.5s 超时、失败静默 —— 🔴 统计绝不阻断鉴权主流程。
+//   · 需要的环境变量：ARCO_USAGE_SALT（可选，缺失则 DAU 维度不可得）。
 
 // 直写 npm: 完整 specifier（edge runtime 对 deno.json import map 的支持历史上不稳定，避免部署期意外）
 import { SignJWT, importPKCS8 } from "npm:jose@5.9.6";
@@ -16,6 +24,8 @@ const MIHOYO_ROLES_URL =
   "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hk4e_cn";
 const JWT_AUD = "authenticated"; // Supabase 角色口径：aud=authenticated
 const JWT_ROLE = "authenticated";
+const USAGE_RPC_PATH = "/rest/v1/rpc/arco_usage_bump"; // 匿名计数（service_role）
+const USAGE_TIMEOUT_MS = 1_500; // 计数超时上限：绝不让统计拖慢鉴权
 
 // ---- 错误码（响应体只出现短码，不含任何凭据） ----
 const ERR_BAD_REQUEST = "bad_request"; // 请求体无效
@@ -68,8 +78,72 @@ function cacheSet(key: string, result: CachedResult): void {
   replayCache.set(key, { expireAtMs: Date.now() + REPLAY_CACHE_TTL_MS, result });
 }
 
+// ---- 匿名使用统计（轻量；失败静默，绝不阻断鉴权） ----
+
+/**
+ * uid_hash = HMAC-SHA256(ARCO_USAGE_SALT, gameUid) 前 16 位十六进制。
+ * 🔴 盐缺失 ⇒ 返回空串（只统计总量与版本分布）：**绝不回退到无盐 hash** ——
+ *    game_uid 是 9–10 位数字，裸 sha256 可被秒级枚举反推。
+ */
+async function usageUidHash(gameUid: string): Promise<string> {
+  const salt = Deno.env.get("ARCO_USAGE_SALT") ?? "";
+  if (!salt) return "";
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(salt),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(gameUid));
+    return Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+  } catch {
+    return "";
+  }
+}
+
+/** 计数 +1（arco_usage_bump RPC，service_role）。任何失败都静默 —— 统计不是鉴权的前置条件。 */
+async function bumpUsage(
+  kind: "auth_ok" | "auth_fail",
+  uidHash: string,
+  version: string,
+  platform: string,
+): Promise<void> {
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!url || !serviceKey) return; // 环境变量缺失（本地/自托管）⇒ 跳过，不报错
+  try {
+    await fetch(`${url}${USAGE_RPC_PATH}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "apikey": serviceKey,
+        "Authorization": `Bearer ${serviceKey}`,
+      },
+      body: JSON.stringify({
+        p_kind: kind,
+        p_uid_hash: uidHash,
+        p_version: version,
+        p_platform: platform,
+      }),
+      signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
+    });
+  } catch {
+    // 统计失败一律忽略（超时/网络/权限），鉴权结果照常返回
+  }
+}
+
 // ---- 请求体校验 ----
-function validateBody(raw: unknown): { cookieToken: string; accountId: string; gameUid: string } | null {
+/** 统计字段白名单化：只留 [A-Za-z0-9._-]，超长截断；异常输入**降级为空串**而不是拒绝请求（统计不该挡登录）。 */
+function sanitizeStat(raw: unknown, maxLen: number): string {
+  if (typeof raw !== "string") return "";
+  return raw.trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, maxLen);
+}
+
+function validateBody(
+  raw: unknown,
+): { cookieToken: string; accountId: string; gameUid: string; version: string; platform: string } | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const b = raw as Record<string, unknown>;
   const cookieToken = typeof b.cookieToken === "string" ? b.cookieToken.trim() : "";
@@ -79,7 +153,13 @@ function validateBody(raw: unknown): { cookieToken: string; accountId: string; g
   if (cookieToken.length < 8 || cookieToken.length > 256) return null;
   if (!/^\d{6,20}$/.test(accountId)) return null;
   if (!/^\d{6,12}$/.test(gameUid)) return null; // 方案 §4.2 伪代码同口径
-  return { cookieToken, accountId, gameUid };
+  return {
+    cookieToken,
+    accountId,
+    gameUid,
+    version: sanitizeStat(b.version, 32), // 旧客户端不带 ⇒ ''
+    platform: sanitizeStat(b.platform, 16), // 旧客户端不带 ⇒ ''
+  };
 }
 
 type UpstreamResult = { ok: true; roles: Array<Record<string, unknown>> } | { ok: false; code: string };
@@ -206,7 +286,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!input) {
       return jsonResponse(400, { error: ERR_BAD_REQUEST });
     }
-    const { cookieToken, accountId, gameUid } = input;
+    const { cookieToken, accountId, gameUid, version, platform } = input;
     const uidMask = await maskGameUid(gameUid); // 日志只允许打这一级信息
 
     // 60s 防重放：同 (accountId, gameUid) 命中 → 直接复用上次结果，不再打米哈游
@@ -225,6 +305,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!upstream.ok) {
       cacheSet(ck, { kind: "err", code: upstream.code });
       console.log(`[arco-auth] verify failed code=${upstream.code} uid=${uidMask}`);
+      await bumpUsage("auth_fail", "", version, platform); // 新鲜失败路径才计数（缓存命中不重复计）
       return upstream.code === ERR_NOT_OWNED
         ? jsonResponse(403, { error: upstream.code })
         : jsonResponse(401, { error: upstream.code });
@@ -233,6 +314,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!rolesContainUid(upstream.roles, gameUid)) {
       cacheSet(ck, { kind: "err", code: ERR_NOT_OWNED });
       console.log(`[arco-auth] verify failed code=${ERR_NOT_OWNED} uid=${uidMask}`);
+      await bumpUsage("auth_fail", "", version, platform);
       return jsonResponse(403, { error: ERR_NOT_OWNED });
     }
 
@@ -244,6 +326,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     cacheSet(ck, { kind: "ok", token: signed.token, expiresAt: signed.expiresAt });
+    // 计数放在返回前（Edge 实例可能在响应后被冻结）；失败静默，绝不影响上面的 200。
+    await bumpUsage("auth_ok", await usageUidHash(gameUid), version, platform);
     console.log(`[arco-auth] verify ok uid=${uidMask} exp=${signed.expiresAt}`);
     return jsonResponse(200, { token: signed.token, expiresAt: signed.expiresAt });
   } catch {

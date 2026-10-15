@@ -1,0 +1,51 @@
+# R15-A 派单：arco-auth 请求补 version/platform（轻量统计配套）
+
+## 背景（30 秒读懂）
+服务端已上线「匿名使用统计」：`arco-auth` Edge Function 每次**新鲜验证**成功后调 `arco_usage_bump` RPC 记一条计数
+（已实测通过：无效凭据 → `auth_fail` 行；有效凭据 → `auth_ok` 行）。**版本/平台字段服务端已支持并已实测落库**，
+但客户端目前不发这两个字段 ⇒ 版本分布维度为空。本棒只补客户端上报，**不改服务端、不改协议语义**。
+
+## 改动面（🔴 只准动这两个文件，其余一律不碰）
+1. `app/src/main/java/com/gimw/arco/data/cloud/ArcoAuthClient.kt`
+2. `app/src/test/java/com/gimw/arco/data/cloud/ArcoAuthClientTest.kt`
+
+## 具体改动
+### 1) ArcoAuthClient.kt
+`fetchJwt` 里构造请求体的 `buildJsonObject { ... }` 现有三行（cookieToken / accountId / gameUid）**保持不动**，
+在其后追加两行：
+
+```kotlin
+put("version", BuildConfig.VERSION_NAME)   // 形如 "1.0.0"；服务端白名单化 [A-Za-z0-9._-]，超长截断
+put("platform", PLATFORM_NAME)             // "android"（桌面端移植时改 "windows"）
+```
+
+- 需要 `import com.gimw.arco.BuildConfig`（app 模块 BuildConfig 已开启，`buildFeatures { buildConfig = true }`）。
+- 在类的 `private companion object` 里加：
+  ```kotlin
+  /** 统计用平台标识；Windows 版移植后取 "windows"（服务端只做白名单截断，不做枚举校验）。 */
+  const val PLATFORM_NAME = "android"
+  ```
+- 文件头 KDoc 的契约注释补一句：请求体含可选 `version`/`platform`（服务端用于匿名使用统计；缺失不影响鉴权）。
+- 🔴 纪律不变：cookieToken / JWT 绝不进日志、异常消息、toString。
+
+### 2) ArcoAuthClientTest.kt
+- 现有用例 `fetchJwt_postsThreeFields_withApikey_returnsTokenAndExpiry`：
+  **改名**为 `fetchJwt_postsFiveFields_withApikey_returnsTokenAndExpiry`，并在原三条断言后补两条：
+  ```kotlin
+  assertTrue(body, body.contains("\"version\":\"" + BuildConfig.VERSION_NAME + "\""))
+  assertTrue(body, body.contains("\"platform\":\"android\""))
+  ```
+- **新增一条**用例 `fetchJwt_platformConstant_isAndroid`（或等价命名）：断言 `ArcoAuthClient.PLATFORM_NAME == "android"`
+  （把「平台标识不可被无意改动」钉成测试；该常量必须是 `const val` 且可公开访问，若可见性受限则改为通过请求体断言覆盖）。
+- 其余用例（401/403/500/missingToken 等）**一行都不改**。
+
+## 验收（逐条跑并贴输出）
+1. `JAVA_HOME=/c/Users/oscur/.jdks/ms-21.0.12.1 ./gradlew testDebugUnitTest --tests "com.gimw.arco.data.cloud.ArcoAuthClientTest" --console=plain` ⇒ BUILD SUCCESSFUL
+2. 全量：`... ./gradlew testDebugUnitTest --console=plain` ⇒ 全绿，用例总数 ≥ 342（原 341 + 新增 1）
+3. `grep -n "version\|platform\|PLATFORM_NAME" app/src/main/java/com/gimw/arco/data/cloud/ArcoAuthClient.kt` 的输出贴进报告
+4. 🔴 只改上述两个文件：`git status --short` 的输出必须只有这两个文件（不得出现其它改动）
+
+## 纪律
+- 不跑 assembleRelease（签名口令不在你环境里，会失败）；只跑单测。
+- 不碰 supabase/ 目录、不碰 AppGate/SyncOrchestrator 等其它文件（另有棒在动）。
+- 报告格式：改动摘要 + 上面 4 条验收的**原始输出** + 遇到的问题；不许只写「已完成」。

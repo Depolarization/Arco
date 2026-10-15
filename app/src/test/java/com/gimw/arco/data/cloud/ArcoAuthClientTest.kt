@@ -1,5 +1,6 @@
 package com.gimw.arco.data.cloud
 
+import com.gimw.arco.BuildConfig
 import com.gimw.arco.domain.ArcoConstants
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -39,7 +40,7 @@ class ArcoAuthClientTest {
     // ------------------------------------------------------------------ 成功路径
 
     @Test
-    fun fetchJwt_postsThreeFields_withApikey_returnsTokenAndExpiry() = runTest {
+    fun fetchJwt_postsFiveFields_withApikey_returnsTokenAndExpiry() = runTest {
         server.enqueue(MockResponse()
             .setResponseCode(200)
             .setHeader("Content-Type", "application/json")
@@ -59,6 +60,13 @@ class ArcoAuthClientTest {
         assertTrue(body, body.contains("\"cookieToken\":\"cookie-token-value-0123456789\""))
         assertTrue(body, body.contains("\"accountId\":\"100878814\""))
         assertTrue(body, body.contains("\"gameUid\":\"261958214\""))
+        assertTrue(body, body.contains("\"version\":\"" + BuildConfig.VERSION_NAME + "\""))
+        assertTrue(body, body.contains("\"platform\":\"android\""))
+    }
+
+    @Test
+    fun fetchJwt_platformConstant_isAndroid() {
+        assertEquals("android", ArcoAuthClient.PLATFORM_NAME)
     }
 
     @Test
