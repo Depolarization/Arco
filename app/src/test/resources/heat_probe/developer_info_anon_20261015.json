@@ -1,0 +1,79 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "resp_map": {
+   "developer_info": {
+    "api_url": "",
+    "data": {
+     "developer_news_response": {
+      "developer": {
+       "aid": "187449532",
+       "uid": "0",
+       "mys_user_info": {
+        "aid": "187449532",
+        "avatar_url": "https://upload-bbs.miyoushe.com/upload/2024/11/30/187449532/5042ff9b94dba72bfaeb662acd46c5df_688055088989503712.png",
+        "nickname": "披荆斩棘的张总",
+        "certification": {
+         "type": 2,
+         "label": "攻略作者、游戏领域作者"
+        },
+        "certifications": [
+         {
+          "id": "8282",
+          "certification_id": "17",
+          "type": 2,
+          "label": "攻略作者"
+         },
+         {
+          "id": "8292",
+          "certification_id": "18",
+          "type": 2,
+          "label": "游戏领域作者"
+         }
+        ],
+        "avatar_ext": {
+         "avatar_type": 0,
+         "avatar_assets_id": "",
+         "resources": [],
+         "hd_resources": []
+        },
+        "is_following": false
+       },
+       "game_avatar": "https://bbs-static.miyoushe.com/upload/op_manual_upload/ugc_community/1769653604473developer_default_avatar.png",
+       "game_nickname": "想暴富的张总"
+      },
+      "latest_update": {
+       "version": "3.21",
+       "content": ""
+      },
+      "update_list": [
+       {
+        "version": "3.21",
+        "content": ""
+       },
+       {
+        "version": "3.20",
+        "content": ""
+       },
+       {
+        "version": "3.19",
+        "content": ""
+       },
+       {
+        "version": "3.18",
+        "content": ""
+       },
+       {
+        "version": "3.17",
+        "content": ""
+       }
+      ]
+     }
+    },
+    "retcode": 0,
+    "message": ""
+   }
+  }
+ }
+}

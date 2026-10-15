@@ -1,0 +1,79 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "resp_map": {
+   "level_detail": {
+    "api_url": "",
+    "data": {
+     "level_detail_response": {
+      "level_info": {
+       "level_id": "7027512957",
+       "region": "cn_gf01",
+       "level_name": "元素战争：猛弓",
+       "video_info": {
+        "video_id": "c07f4dbcd74b71f094246632b68f0302",
+        "video_url": "https://ugc-upload.mihoyo.com/vod-4ec0e6/c07f4dbcd74b71f094246632b68f0302/00785a4cf21a458ab883814fee94315f-d71e4a770606c203c3bdc0da618ffbf6-2k.mp4?auth_key=1790067845-e8a03b81bdd04b3d-0-ce839a1115cf0c5b9db71d963f2e74d1",
+        "video_cover": "https://ugc-upload.mihoyo.com/vod-4ec0e6/c07f4dbcd74b71f094246632b68f0302/snapshots/normal/548FACFD-19B12450D97-1282-1500-156-4281400001.jpg?auth_key=1790067845-d4931f9dbe7ee7eb-0-37ce67f766e720193d9dc590fe43298c"
+       },
+       "cover_img": {
+        "url": "https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030801005094/20260108/fc49cd21-2842-409b-8415-a3568726c71e.jpg?auth_key=1790074777-d759fd13a402e3bb-0-663b45c596b4fc3e6f1640bdc3e1aa0d"
+       },
+       "images": [
+        {
+         "url": "https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030801005094/20251022/8c70a3d6-39f8-4a37-8710-511218b66648.jpg?auth_key=1790074777-64b10fbeb2a41543-0-43bbaa901d78478c082b16e2be5e5157"
+        },
+        {
+         "url": "https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030801005094/20251022/29b3fa0d-2de6-4cb3-a59f-c40fffd61c2a.jpg?auth_key=1790074777-f9052bd77f635a90-0-91e970de797207f9d673dd4d24350ed2"
+        },
+        {
+         "url": "https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030801005094/20251022/7fcd6526-9465-45c1-ab56-f38a54838d36.jpg?auth_key=1790074777-e125a03ba8e0b004-0-09c43e93c247bc79d9534a58cf483210"
+        },
+        {
+         "url": "https://ugc-upload.mihoyo.com/ugcprodgf/image/cn_gf01/54030801005094/20251022/63338fe0-ce55-4a24-ab80-a837bd71166b.jpg?auth_key=1790074777-fd29c0e0fdbf5322-0-c2c0efadb4222778376353a2f206d67b"
+        }
+       ],
+       "device_type": [],
+       "limit_play_num_min": 4,
+       "limit_play_num_max": 8,
+       "hot_score": "2860",
+       "hot_score_icon": "https://bbs-static.miyoushe.com/upload/op_manual_upload/ugc_community/1761036754870hot_score_icon.png",
+       "good_rate": "68%",
+       "good_rate_icon": "https://bbs-static.miyoushe.com/upload/op_manual_upload/ugc_community/1761036693530good_rate_icon.png",
+       "play_type": "第三人称射击",
+       "play_cate": "LEVEL_CATE_QUICK_EXPERIENCE",
+       "play_tags": [
+        "第三人称",
+        "越肩视角",
+        "动态难度"
+       ],
+       "desc": "战斗操作：\n①射击：长按普攻（可切换成战绩瞄准+鼠标射击模式）。\n②手雷/技能：战技捏雷，普攻丢出，其他技能点按即可。\n③刺刀：近战技能，倍率较高的物理伤害。\n④换弹：填充消耗的子弹。\n⑤商店：购买关键装备提升自身属性。\n职业区分：\n①凝霜：冰狙击手，射距越远伤害越高。\n②圣泉：水奶，战斗力较弱，拥有回复能力，生命值越高奶量越高。\n③炎鸣：火突击，战斗力较强，反应万能，但手雷容易伤到自己与队友。\n④雷暴：雷冲锋，射速较快，闪光弹干扰能力极强。\n⑤灵风：风霰弹，射速最快，移动灵活，烟雾弹掩护能力极强。\n⑥磐佑：物理大菠萝，防御较高，钟离同款岩脊，可以为队友叠加反伤盾。\n⑦绿洲；地雷手，自身战斗力较弱，通过埋雷阴人，但是埋多伤害会下降。\n\n敌我识别：队友脚下会有与自己相同的色块，同时头部有血条和阵营图标，当距离过远时还会显示追踪器，图标与自身阵营相同，小地图会全程显示队友位置。当玩家攻击到其他人时会被短暂地全图透视。\n\n关键资源：地脉镇石。游戏过程中逐一解锁的地标建筑，分别位于地图的四个角落，进入镇石领域会被挂载元素，同时每秒获得3金币，完全占领后获得5个积分。\n\n赏金与补偿：\n①击败玩家会获得80金币，同时被击败玩家获得20金币，6秒内参与助攻的玩家获得10金币。\n①当玩家连续击败3人以上时，自身会被挂上赏金（周身会有金币特效，最多4层），被击败时会为对方额外提供金币（每1枚金币=20赏金）。\n②当玩家被连续击败3次以上时，自身的击杀金额会降低，每多被击败一次，自身价值会减少10金币，最多叠加4层。\n\n爆头：命中玩家头部会造成1.5倍伤害。\n呼吸回血：当玩家脱离战斗4秒后，会以800点/秒的速度累计恢复值，当玩家重新参战或累计至上限时，为玩家恢复血量，呼吸回血最多恢复至总生命值的80%,恢复量越大，累积所需时间越久。",
+       "is_fav": false,
+       "user_played_time": "0",
+       "play_link": [
+        {
+         "link_content": "yuanshen://?deferred_deeplink=event_type%3Dugc_level_info%26activity_id%3D7027512957%26source%3Dbbs",
+         "link_type": "HOYO_LINK_TYPE_DEEPLINK"
+        },
+        {
+         "link_content": "https://oig.mihoyo.com/ys/?default_url=https%3A%2F%2Foig.mihoyo.com%2Fyscloud%2F%3Fdefault_url%3Dhttps%253A%252F%252Fys.mihoyo.com%252Fcloud%252F%253Flaunch_client%253D1&deferred_deeplink=event_type%3Dugc_level_info%26activity_id%3D7027512957%26source%3Dbbs",
+         "link_type": "HOYO_LINK_TYPE_APP_LINK"
+        }
+       ],
+       "level_source_type": "LEVEL_SOURCE_TYPE_DEFAULT",
+       "show_limit_play_num_str": "4,8",
+       "level_intro": "《猛弓》为第三人称死斗占点玩法。\n第一准备阶段，选择好职业与出门装，然后设计准备标靶准备即可。\n第二阶战斗阶段，会随时间依次随机开启四座地脉镇石，并向四周释放元素，进入元素领域即可开始占领获取经济，占领成功后获得5个积分，率先获得40积分或者时间结束时击积分最多的一方获胜！"
+      },
+      "can_post_reply": false,
+      "has_played": false,
+      "has_reply": false,
+      "has_enough_post": true,
+      "uid": "0"
+     }
+    },
+    "retcode": 0,
+    "message": ""
+   }
+  }
+ }
+}

@@ -8,21 +8,28 @@ import org.junit.Test
 import java.io.File
 
 /**
- * T3-DETAIL-DATA 单测：fixture 直接复用免登录实测证据
- * `.agent_work/evidence/heat_probe/` 下三份 2026-10-15 JSON，不复制进 test/resources、不碰 android res。
+ * T3-DETAIL-DATA 单测：fixture 用 2026-10-15 免登录实测证据的三份 JSON 副本
+ * （`app/src/test/resources/heat_probe/`，已入库 ⇒ 新环境 clone 后也能跑）。
+ *
+ * 🔴 为什么不直接读 `.agent_work/evidence/`：那里按工程约定 `.json` 不入 git，
+ *    外部 clone 后测试会因「证据文件未找到」而挂 ⇒ 测试必须自包含。
+ *    副本是**死数据快照**（接口只读、无凭据依赖），与线上现拉值允许有时差；
+ *    需要更新时同步改副本并把证据 README 的实测值一起更新。
+ *
  * 纯 JVM：走 kotlinx.serialization，不依赖 org.json 桩（见 DetailParser 顶部注释）。
  */
 class DetailParserTest {
 
     private fun evidence(name: String): String {
+        // ① 优先走 classpath（入库副本，任何环境可用）
+        javaClass.getResourceAsStream("/heat_probe/$name")?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?.let { return it }
+        // ② 兜底：本地 .agent_work 现场（开发者本机有、CI 上没有）
         val rel = ".agent_work/evidence/heat_probe/$name"
         val userDir = System.getProperty("user.dir") // Gradle JVM 测试通常在 app/ 模块目录
-        val candidates = listOf(
-            File(userDir, rel),
-            File(userDir, "../$rel"),
-        )
-        val file = candidates.firstOrNull { it.isFile }
-            ?: throw AssertionError("证据文件未找到：$rel（user.dir=$userDir）")
+        val file = listOf(File(userDir, rel), File(userDir, "../$rel"))
+            .firstOrNull { it.isFile }
+            ?: throw AssertionError(" fixture 未找到：classpath:/heat_probe/$name 与 $rel 都不存在")
         return file.readText(Charsets.UTF_8)
     }
 

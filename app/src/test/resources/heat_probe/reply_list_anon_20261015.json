@@ -1,0 +1,1057 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "can_reply": false,
+  "user_play_time": 0,
+  "my_reply": null,
+  "reply_list": [
+   {
+    "user_info": {
+     "uid": "239382384",
+     "avatar": "https://fastcdn.mihoyo.com/static-resource-v2/2025/10/11/9af264338c53b222754ed72b8a5190d7_7273255220510621943.png",
+     "nickname": "没名字"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1985009515208601600",
+    "is_recommend": true,
+    "content": "有bug,击杀后出现一个白色的页面上面写着：原神，__。建议删掉攀爬，打着打着突然爬上墙了很难受，希望换弹时能移动不然很难受，不知道能不能做出来右键瞄准",
+    "is_owner": false,
+    "created_at": 1762098123,
+    "client_ip": "辽宁",
+    "floor_id": 1575,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "210888556",
+       "avatar": "https://cngf01-picture-download.yuanshen.com/f9f0008dca3578dcdbe6499d1caaf79073f6f2740ac70a1e0b59ca2be348a61f_i_41",
+       "nickname": "睡一个忘一个"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1991170371114070016",
+      "is_recommend": false,
+      "content": "那不是bug是闪光弹",
+      "is_owner": false,
+      "created_at": 1763566985,
+      "client_ip": "湖北",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     },
+     {
+      "user_info": {
+       "uid": "123874122",
+       "avatar": "",
+       "nickname": "Radiant"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1995073221606600704",
+      "is_recommend": false,
+      "content": "那是吃闪光弹了",
+      "is_owner": false,
+      "created_at": 1764497497,
+      "client_ip": "英国",
+      "floor_id": 2,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "1",
+     "reply_count": "35"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "310404658",
+     "avatar": "https://fastcdn.mihoyo.com/static-resource-v2/2025/10/11/a2411b4ea43592c9e8225b88a08c80da_8848621592773736386.png",
+     "nickname": "云渡"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1983804860419678208",
+    "is_recommend": false,
+    "content": "不知道怎么装装备买了只能在背包里放着也不知道该怎么样才能装备",
+    "is_owner": false,
+    "created_at": 1761810911,
+    "client_ip": "河南",
+    "floor_id": 1238,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "213299767",
+       "avatar": "",
+       "nickname": "艾"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1983822016688148480",
+      "is_recommend": false,
+      "content": "买了自动就装备了",
+      "is_owner": false,
+      "created_at": 1761815001,
+      "client_ip": "吉林",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     },
+     {
+      "user_info": {
+       "uid": "208980918",
+       "avatar": "",
+       "nickname": "夏旹柒"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1984501582334664704",
+      "is_recommend": false,
+      "content": "买了就行",
+      "is_owner": false,
+      "created_at": 1761977022,
+      "client_ip": "湖南",
+      "floor_id": 2,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "13"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "245417694",
+     "avatar": "https://fastcdn.mihoyo.com/static-resource-v2/2025/10/11/9af264338c53b222754ed72b8a5190d7_7273255220510621943.png",
+     "nickname": "暮暮"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1982829831527772160",
+    "is_recommend": false,
+    "content": "玩不懂，看不懂，搜也搜不到教程，感觉所有人都开挂了就我一个人机，装备也安装不上不知道咋回事，能不能出教程！你们到底怎么玩的，一搜都是精彩操作，根本没有人教基础，啊啊啊啊啊，给萌新一条活路吧，进去就是噶",
+    "is_owner": false,
+    "created_at": 1761578446,
+    "client_ip": "河南",
+    "floor_id": 1101,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "157399488",
+       "avatar": "",
+       "nickname": "网袜套吞星之鲸"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1984250674250129408",
+      "is_recommend": false,
+      "content": "装备只要出现在物品栏就是买好了",
+      "is_owner": false,
+      "created_at": 1761917201,
+      "client_ip": "广东",
+      "floor_id": 2,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     },
+     {
+      "user_info": {
+       "uid": "216483036",
+       "avatar": "",
+       "nickname": "水瓶星云"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1982832725601726464",
+      "is_recommend": false,
+      "content": "装备买了就行，不需要装",
+      "is_owner": false,
+      "created_at": 1761579136,
+      "client_ip": "湖北",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "1",
+     "reply_count": "14"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "194751363",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/b9cc0e792a5e9bd28384c60f5f6010dcbb8c3f37e47c2e8c621ae97dae32f869_i194751363_4",
+     "nickname": "不会取名"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1987075746400706560",
+    "is_recommend": true,
+    "content": "为什么我推荐大家都来玩猛弓？\n\n想要秀实力，虐菜？\n那我推荐猛弓！\n\n是M，想要受虐？\n那我推荐猛弓！\n\n想要在初程局得到传奇大佬“指点”？\n那我推荐猛弓！\n\n想要获得各种不一样的游戏体验？\n那我推荐猛弓！\n\n猛弓还是太全面了！！！\n如果不玩猛弓，你只会度过一个不玩猛弓的一生！！！（震声！！！）\n\n可以玩一辈子猛弓吗（哭\n新人都被打跑了，匹配不到人（悲",
+    "is_owner": false,
+    "created_at": 1762590751,
+    "client_ip": "陕西",
+    "floor_id": 1680,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "194751363",
+       "avatar": "https://cngf01-picture-download.yuanshen.com/b9cc0e792a5e9bd28384c60f5f6010dcbb8c3f37e47c2e8c621ae97dae32f869_i194751363_4",
+       "nickname": "不会取名"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1993604912839225344",
+      "is_recommend": false,
+      "content": "康康这回复评论是怎么一回事（",
+      "is_owner": false,
+      "created_at": 1764147425,
+      "client_ip": "陕西",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     },
+     {
+      "user_info": {
+       "uid": "282163375",
+       "avatar": "",
+       "nickname": "白草行处落花红"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1994747338874486784",
+      "is_recommend": false,
+      "content": "同意",
+      "is_owner": false,
+      "created_at": 1764419801,
+      "client_ip": "陕西",
+      "floor_id": 2,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "1",
+     "reply_count": "7"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "218314272",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/8b6b5206a641ed2e918c5ab50a9eda91eabdb78e432ae6cd74052cc4a326678d_i218314272_11",
+     "nickname": "空"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1981540811737284608",
+    "is_recommend": false,
+    "content": "商店完全不知道在哪里光是找个商店就死了好几次，弹药打完了不知道在哪里加，那个随身商店完全就是一个累赘生吃一个开火键手机端难受的要死，还动不动把武器卡没了。",
+    "is_owner": false,
+    "created_at": 1761271119,
+    "client_ip": "江苏",
+    "floor_id": 659,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "199952165",
+       "avatar": "",
+       "nickname": "空"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1981937851734790144",
+      "is_recommend": false,
+      "content": "不用找商店，按按键3就行了",
+      "is_owner": false,
+      "created_at": 1761365781,
+      "client_ip": "广东",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     },
+     {
+      "user_info": {
+       "uid": "328362593",
+       "avatar": "",
+       "nickname": "柳枝下的悠闲"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1982110124114046976",
+      "is_recommend": false,
+      "content": "弹药攻击键上方偏左，商店从血条右改到左中小攻击键上，备弹在血条左（火属性是这样其他的我不知道好像之前备弹：蓝色药瓶要买，只有有蓝才能换弹）",
+      "is_owner": false,
+      "created_at": 1761406854,
+      "client_ip": "湖南",
+      "floor_id": 2,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "4"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "220727335",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/6aac69847cc07ba86a631ed0e01627f7c722a6de7e4e58d2ae49680f2be9afb8_i_5",
+     "nickname": "阿汐"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1981354363406606336",
+    "is_recommend": true,
+    "content": "很喜欢玩！不过建议作者可以试着多做一些地图增加一下随机性，时间可以长一点，五分钟完全不够玩，可以增加十分钟或者十几分钟，指引可以多一点，刚开始玩的时候完全意识不到怎么补弹药，不过也很好摸索，可有可无吧。作者做的真的很棒！喜欢和朋友一块玩",
+    "is_owner": false,
+    "created_at": 1761226667,
+    "client_ip": "山东",
+    "floor_id": 531,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "218314272",
+       "avatar": "https://cngf01-picture-download.yuanshen.com/8b6b5206a641ed2e918c5ab50a9eda91eabdb78e432ae6cd74052cc4a326678d_i218314272_11",
+       "nickname": "空"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1981536237047496704",
+      "is_recommend": false,
+      "content": "所以怎么补弹药？",
+      "is_owner": false,
+      "created_at": 1761270029,
+      "client_ip": "江苏",
+      "floor_id": 3,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     },
+     {
+      "user_info": {
+       "uid": "206535845",
+       "avatar": "",
+       "nickname": "暗云"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1981393336456331264",
+      "is_recommend": false,
+      "content": "所以怎么补",
+      "is_owner": false,
+      "created_at": 1761235959,
+      "client_ip": "河南",
+      "floor_id": 2,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "4"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "240701799",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/a81b82b6f44f0eaa25172d1b3bf71cb0546d464562924de39a4e8b0225c699f6_i240701799_3",
+     "nickname": "漱冰"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1983851772393402368",
+    "is_recommend": false,
+    "content": "建议加大恶意退出的处罚，或者人数不均时自动结束，少打多严重影响游戏体验",
+    "is_owner": false,
+    "created_at": 1761822095,
+    "client_ip": "江苏",
+    "floor_id": 1249,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "157399488",
+       "avatar": "",
+       "nickname": "网袜套吞星之鲸"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1984255169772548096",
+      "is_recommend": false,
+      "content": "现在退出直接扣分了",
+      "is_owner": false,
+      "created_at": 1761918273,
+      "client_ip": "广东",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "100248051",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/8f6d448764324d1e8857937b940d7859f3ef5166997ce3c1e5accf3814a3e2cd_i_8",
+     "nickname": "极灬光"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1984547316921036800",
+    "is_recommend": true,
+    "content": "大家来玩猛弓啊，猛弓太好玩了(∩_∩)~你们玩猛弓好不好?",
+    "is_owner": false,
+    "created_at": 1761987926,
+    "client_ip": "广西",
+    "floor_id": 1421,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "2",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "100001478",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/028c7933078c2d1a6eff100023cf787d98ac57257be8ce76db58b486dec8c030_i100001478_4",
+     "nickname": "开拓中的绳匠"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1984242009598660608",
+    "is_recommend": false,
+    "content": "排位系统做的好烂啊，赢了5，6把就一把加了分，结果输了2把倒是把把扣分，弹道有延迟狙本来就难打，占点模式一出狙更没用了",
+    "is_owner": false,
+    "created_at": 1761915135,
+    "client_ip": "黑龙江",
+    "floor_id": 1338,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "208980918",
+       "avatar": "",
+       "nickname": "夏旹柒"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1984502564532404224",
+      "is_recommend": false,
+      "content": "这个bug已经修了",
+      "is_owner": false,
+      "created_at": 1761977256,
+      "client_ip": "湖南",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "210888556",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/f9f0008dca3578dcdbe6499d1caaf79073f6f2740ac70a1e0b59ca2be348a61f_i_41",
+     "nickname": "睡一个忘一个"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1984926413107003392",
+    "is_recommend": true,
+    "content": "我们这样喵喵喵喵喵喵装疯卖傻真的能吸引萌新来玩吗，萌新好少啊人太少了玩不了，好难过呀你们快来玩猛弓好不好呀",
+    "is_owner": false,
+    "created_at": 1762078310,
+    "client_ip": "湖北",
+    "floor_id": 1535,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "215828690",
+       "avatar": "",
+       "nickname": "赤焰"
+      },
+      "level_id": "7027512957",
+      "reply_id": "2097998763477037056",
+      "is_recommend": false,
+      "content": "喵喵喵喵喵喵",
+      "is_owner": false,
+      "created_at": 1789036859,
+      "client_ip": "江西",
+      "floor_id": 2,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "2"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "282381192",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/665a3181508c9205a958c03661c72dce6b3c57ae5dca930cb56973c83e0281ee_i_29",
+     "nickname": "☆芝士堡☆"
+    },
+    "level_id": "7027512957",
+    "reply_id": "2067268459233824768",
+    "is_recommend": true,
+    "content": "在最幼稚的年纪看到猛弓的宣传片，在最无聊的时间遇到第二春的猛弓，在最懵懂时被拐进猛弓群，在最狂热时和弓友开了一天房间来玩。会质疑一个FPS而已，没有传统模型没有刺激的射击体验，有那么上头吗？但是猛弓将传统FPS与元素反应+占点的策略性融合，在我看来恰恰是一个绝妙的设计。这让我回忆起另一款策略向类FPS的重装上阵，越玩越上头！弓三更新后弓友团建弓二更多，让我难以忘记的还是随手在首页点进猛弓的那个下午",
+    "is_owner": false,
+    "created_at": 1781710183,
+    "client_ip": "广西",
+    "floor_id": 2242,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "3",
+     "reply_count": "0"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "102111700",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/c1bdbf2600513bb4f87369d6479999fccf3cd19b5dd04e04a7979d5496c60240_i_34",
+     "nickname": "凛夙GLINT"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1985258675392733184",
+    "is_recommend": true,
+    "content": "很不错的射击手感，虽然有一些问题和bug，但是作者也在积极的修复，辛苦了。但现在可能是因为人比较少，匹配会出现双方实力不平衡的情况，希望后续玩的人可以多起来，也许会改善一点点(◦˙▽˙◦)",
+    "is_owner": false,
+    "created_at": 1762157527,
+    "client_ip": "陕西",
+    "floor_id": 1596,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "0"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "158422617",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/166ec32cfb2345e4e077420b116f57db366d80d00fa531c9311eac3a80b83348_i_9",
+     "nickname": "Furina"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1983901161472380928",
+    "is_recommend": false,
+    "content": "思路可以但是需要改动的地方太多了，商店不能随时购买，买的和装备的途中一下就死了，挨打没有提示，复活没有无敌也不是满血对面还能看见你回血，装备买了不能装备，元素配合太少，平衡性也很差，没有教程要不是之前B站看过你一步步做出来真一点不懂。",
+    "is_owner": false,
+    "created_at": 1761833871,
+    "client_ip": "山东",
+    "floor_id": 1272,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "213299767",
+       "avatar": "",
+       "nickname": "艾"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1983930765913772032",
+      "is_recommend": false,
+      "content": "有没有一种可能有随身商店）复活也有无敌时间 装备不用特意安装买完直接就能用 我都不知道你是玩了还是没玩。。",
+      "is_owner": false,
+      "created_at": 1761840929,
+      "client_ip": "吉林",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "2"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "113778789",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/f557b11714f5011ed039c90e814f56be4145a5b53963880f1337d20f2250a20b_i_39",
+     "nickname": "歪猫灵子しろ桜"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1981781894476193792",
+    "is_recommend": false,
+    "content": "不是这个优化是为什么，冰属性射击和开镜一个键位 导致不能关镜了 ",
+    "is_owner": false,
+    "created_at": 1761328598,
+    "client_ip": "广西",
+    "floor_id": 817,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "157399488",
+       "avatar": "",
+       "nickname": "网袜套吞星之鲸"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1984524152346214400",
+      "is_recommend": false,
+      "content": "按g能切回来",
+      "is_owner": false,
+      "created_at": 1761982403,
+      "client_ip": "广东",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "223969994",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/e0088c5d00560f0ff2357ce2a7d949c95ed96c4205fc9d8c4565a07dbf9f86aa_i_11",
+     "nickname": "愿风神护佑你"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1984485152935813120",
+    "is_recommend": true,
+    "content": "挺好玩的，就是需要一点枪战游戏的基础，希望手雷可以优化一下扔的距离吧，目前感觉雷的距离太短了",
+    "is_owner": false,
+    "created_at": 1761973105,
+    "client_ip": "江苏",
+    "floor_id": 1395,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "2",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "207112226",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/b760ec07b88f9ca232b94083d4add6e87d9670bebf7ab62bea0eacf122e5d60e_i207112226_1",
+     "nickname": "因芙而在"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1983208253236903936",
+    "is_recommend": false,
+    "content": "风系改的太强了，其他元素正面遇上风系根本打不过，一个射击为什么非要有一个专门近战的",
+    "is_owner": false,
+    "created_at": 1761668668,
+    "client_ip": "湖南",
+    "floor_id": 1164,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "208980918",
+       "avatar": "",
+       "nickname": "夏旹柒"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1984501899889897472",
+      "is_recommend": false,
+      "content": "那你是真不会打，只有冰遇到剑豪职业才会头疼",
+      "is_owner": false,
+      "created_at": 1761977098,
+      "client_ip": "湖南",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "0",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "304230820",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/f9e7ea9d8fbded3e80ff11eab850d9ab0f583102f86faeae0b868d836fda13e3_i_2",
+     "nickname": "当难逗路"
+    },
+    "level_id": "7027512957",
+    "reply_id": "2021216588618813440",
+    "is_recommend": false,
+    "content": "打了一会儿子弹没了，跳出来提示按换弹键更换弹夹，找遍页面也没看到哪里有换弹键",
+    "is_owner": false,
+    "created_at": 1770730562,
+    "client_ip": "上海",
+    "floor_id": 2023,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "278948359",
+       "avatar": "",
+       "nickname": "想带萌新的小妍"
+      },
+      "level_id": "7027512957",
+      "reply_id": "2021827371325255680",
+      "is_recommend": false,
+      "content": "攻击键左上角哦,有个换弹的键的",
+      "is_owner": false,
+      "created_at": 1770876184,
+      "client_ip": "云南",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "1",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "100777146",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/8a64779a81fc49311f26f09dd3b380381c5190a1da2d30aeca5c5cc4f494ac83_i100777146_2",
+     "nickname": "星"
+    },
+    "level_id": "7027512957",
+    "reply_id": "2020760854382919680",
+    "is_recommend": false,
+    "content": "新手直接匹配一堆熟手，机制都不清楚，直接暴毙，毫无游戏体验，差评",
+    "is_owner": false,
+    "created_at": 1770621906,
+    "client_ip": "重庆",
+    "floor_id": 1961,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "278948359",
+       "avatar": "",
+       "nickname": "想带萌新的小妍"
+      },
+      "level_id": "7027512957",
+      "reply_id": "2021827798448009216",
+      "is_recommend": false,
+      "content": "我这次也刚玩没多久",
+      "is_owner": false,
+      "created_at": 1770876286,
+      "client_ip": "云南",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "1",
+     "reply_count": "1"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "251766965",
+     "avatar": "https://cngf01-picture-download.yuanshen.com/b06855ac06164c7258764af7c6a08dfceed1f1550341b120dffb9ebed9db4a69_i_14",
+     "nickname": "Wavestar•浪泽"
+    },
+    "level_id": "7027512957",
+    "reply_id": "2020719773163339776",
+    "is_recommend": false,
+    "content": "说难听点，现在几个职业就是没有平衡，数值乱套。大狙独断万古，大喷紧随其后，火弓力大砖飞，步枪遇到狙毫无还手之力。今天又更新了新地图，还是利好狙的，那玩其他职业的都不用玩了，还不如直说不会玩狙就别来玩",
+    "is_owner": false,
+    "created_at": 1770612112,
+    "client_ip": "广东",
+    "floor_id": 1955,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "3",
+     "reply_count": "0"
+    }
+   },
+   {
+    "user_info": {
+     "uid": "153478303",
+     "avatar": "https://fastcdn.mihoyo.com/static-resource-v2/2025/10/11/a2411b4ea43592c9e8225b88a08c80da_8848621592773736386.png",
+     "nickname": "Cyan"
+    },
+    "level_id": "7027512957",
+    "reply_id": "1984273949944999936",
+    "is_recommend": false,
+    "content": "很混乱不知道应该去哪里打架，手机端的狙击很难用而且不能换转职，难受了一整场，体验不佳",
+    "is_owner": false,
+    "created_at": 1761922750,
+    "client_ip": "广东",
+    "floor_id": 1362,
+    "f_reply_id": "0",
+    "r_user": null,
+    "sub_replies": [
+     {
+      "user_info": {
+       "uid": "208980918",
+       "avatar": "",
+       "nickname": "夏旹柒"
+      },
+      "level_id": "7027512957",
+      "reply_id": "1984502426564669440",
+      "is_recommend": false,
+      "content": "一看就知道你是我那几十个不知道占点的队友，不能转职你买个火手雷当玉面手雷王啊",
+      "is_owner": false,
+      "created_at": 1761977223,
+      "client_ip": "湖南",
+      "floor_id": 1,
+      "f_reply_id": "0",
+      "r_user": null,
+      "sub_replies": [],
+      "self_operation": {
+       "attitude": 0
+      },
+      "reply_stat": {
+       "like_count": "0",
+       "reply_count": "0"
+      }
+     }
+    ],
+    "self_operation": {
+     "attitude": 0
+    },
+    "reply_stat": {
+     "like_count": "1",
+     "reply_count": "1"
+    }
+   }
+  ],
+  "total": 2257,
+  "cursor": {
+   "next": "20",
+   "has_more": true,
+   "sort_type": "SORT_TYPE_HOT"
+  }
+ }
+}
