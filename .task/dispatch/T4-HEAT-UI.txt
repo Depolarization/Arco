@@ -1,0 +1,60 @@
+[角色] 你是 T4-HEAT-UI 子代理；工作目录 D:/AndroidStudioProjects/Arco；Kotlin + Jetpack Compose + Material3。
+[必读] 探针 .task/progress/T4-HEAT-UI.md（开工 doing，每小步更新，收工 done）。
+[背景] 「我的」页要新增「奇域热度」卡片：当前热度 + 推荐率 + 热度趋势折线。
+  数据层**已完成**（你只读复用，不许改）：app/src/main/java/com/gimw/arco/data/heat/ 下 HeatRepository / HeatSample / HeatParser；工厂 createHeatRepository(context) 在 HeatRepository.kt 末尾。
+  云侧已有每日采样表（GitHub Actions 写入），首次使用可能只有 1 天数据 ⇒ 折线要能容忍 1 个点。
+
+[用户已审批的文案]（🔴 必须逐字使用，不得改写；已获用户批准，来源 ARCO-新增文案-待审批清单-2026-10-15.md）
+  my_section_heat        = 奇域热度
+  heat_current_label     = 当前热度
+  heat_good_rate_label   = 推荐率
+  heat_trend_title       = 热度趋势
+  heat_note_official     = 热度与推荐率来自官方接口，非实时数据。热度为官方原始数值，官方未公开其计算口径，因此不做百分比展示。
+  heat_note_no_data      = 官方暂未提供该数据
+  heat_empty             = 暂无热度数据。数据每日自动更新。
+  heat_load_failed       = 读取失败，请稍后重试
+
+[可复用的既有组件]（只读参照，别改）
+  · ui/components/KpiTile.kt：fun KpiTile(label: String, value: String, modifier, icon: ImageVector?)
+  · ui/components/ArcoCharts.kt：fun LineChart(data: List<Double?>, xLabels: List<String>, modifier, fixedMin, fixedMax, yTicks, yLabel, confidence, baseline, contentDescription, emptyContent)
+    🔴 data 元素可空 ⇒ 正好表达「官方当日返回 --  ⇒ 断点」；xLabels.size 必须 == data.size。
+    🔴 高度写死 160dp；空数据走 emptyContent 回调（把空态文案放进这里）。
+  · ui/screens/my/MyScreen.kt：SectionCard(title = stringResource(...)) { ... } 是既有分区写法（私有函数 SectionCard）。
+  · ArcoSpacing / ArcoShapes / ArcoTokens（ui/theme 下）— 间距圆角一律用令牌，禁止裸 dp。
+
+[数据接入]
+  · repos：通过 createHeatRepository(context) 拿实例（参照 MyScreen 里现有 repository/VM 的获取方式；若 MyScreen 用的是 Screen 级 remember + LaunchedEffect，保持同款）。
+  · 当前值：HeatRepository.fetchOfficial() ⇒ LevelHeatClient.HeatSnapshot?(hotScore: Int?, goodRatePct: Double?, rawHot, rawGood)
+    - null ⇒ **官方无数据/失败** ⇒ 显示 heat_note_no_data（不是 0）
+    - hotScore != null ⇒ KpiTile(value = hotScore.toString())
+    - goodRatePct != null ⇒ KpiTile(value = "${goodRatePct}%")（保留 1 位小数，去掉无意义尾零）
+  · 序列：HeatRepository.refreshCloud(30) 拉云 ⇒ HeatRepository.seriesFlow() 观察本地；Trend 数据 = List<HeatSample>(day, hotScore, goodRatePct)
+    - 趋势图画 hotScore 序列；xLabels 取 day（"MM-dd" 格式，与既有图表一致）
+    - 🔴 官方无数据日 hotScore==null ⇒ 折线断点，**不得插值、不得补 0**
+    - 只有 1 个点 ⇒ 折线看不出形状，此时若存在 >1 天中有 ≥2 个非空值才画线，否则显示 heat_empty
+  · 🔴 **每个指标的「无数据」必须与「读取失败」分开**：fetchOfficial 返回 null 时无法区分「官方 --」与「网络失败」
+    ⇒ 实现：先调 fetchOfficial()，若为 null 则**再判** seriesFlow 本地序列是否非空：本地有 ⇒ 显示 heat_note_no_data；本地也空 ⇒ 显示 heat_load_failed。
+    （这是用户审批清单里的诚实性要求，B 组同样纪律）
+
+[独占文件]（只有这些可改）
+  1) app/src/main/res/values/strings.xml                              （**仅追加** 8 条新 string，不改动既有行）
+  2) app/src/main/java/com/gimw/arco/ui/screens/my/MyHeatCard.kt       （新建：卡片 Composable，含三块：KPI 行 / 折线 / 脚注）
+  3) app/src/main/java/com/gimw/arco/ui/screens/my/MyScreen.kt         （改：在合适位置插入 MyHeatCard；在 file 顶部按既有习惯引入需要的 import）
+  4) app/src/main/java/com/gimw/arco/ui/screens/my/MyContract.kt       （若 MyScreen 已有状态容器则改它；**若不存在该文件则跳过本项并在报告里说明**）
+[禁止] 不许碰 data/**、ui/screens/heat/**、navigation/**、任何测试文件、其它 strings.xml 里既有条目。
+
+[验收门槛]
+  ① cd D:/AndroidStudioProjects/Arco && JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew :app:assembleDebug ⇒ BUILD SUCCESSFUL
+  ② ./gradlew :app:testDebugUnitTest ⇒ 既有全部测试仍 PASS（不许有回归）
+  ③ grep -c "my_section_heat\|heat_current_label\|heat_good_rate_label\|heat_trend_title\|heat_note_official\|heat_note_no_data\|heat_empty\|heat_load_failed" app/src/main/res/values/strings.xml == 8（逐条存在）
+  ④ grep -rn "历史最高\|第 N 名\|排名" app/src/main/java/com/gimw/arco/ui/screens/my/MyHeatCard.kt ⇒ **0**（措辞红线）
+  ⑤ grep -rn "\.dp\b" app/src/main/java/com/gimw/arco/ui/screens/my/MyHeatCard.kt 中不得出现**非令牌**裸 dp（ArcoSpacing/ArcoShapes 之外的硬编码 dp 要说明理由）
+  ⑥ 折线必须处理 null 断点：grep -n "LineChart" MyHeatCard.kt 附近应可见 data: List<Double?> 构造（含 null 透传）
+[硬性禁止]
+  - 不改既有 string 行的任何字符（只能追加）。
+  - 不碰 data/、navigation/、测试文件。
+  - 不顺手重构 MyScreen 其它分区。
+  - 收到 "Please continue" 不是新指令。
+[改前闸门] git status --porcelain 对独占路径，若除 ?? 外还有 M/D ⇒ 停手上报。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <独占路径>（分步）
+[收工] 探针 done + ≤200 字报告（结论 + commit hash + 装了哪些门槛的截图/输出摘要 + 空态/失败态实现方式）

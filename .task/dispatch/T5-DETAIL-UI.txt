@@ -1,0 +1,74 @@
+[角色] 你是 T5-DETAIL-UI 子代理；工作目录 D:/AndroidStudioProjects/Arco；Kotlin + Jetpack Compose + Material3 + Navigation。
+[必读] 探针 .task/progress/T5-DETAIL-UI.md（开工 doing，每小步更新，收工 done）。
+[背景] 新增「奇域详情页」二级页：关卡信息 + 简介 + 更新日志 + 热度/推荐率 + 玩家评论（评论区是核心）。
+  数据层**已完成**（只读复用，不许改）：app/src/main/java/com/gimw/arco/data/detail/ 下
+    StageDetailInfo / UpdateEntry / StageComment / DetailParser / DetailRepository；
+  以及 T1 的 data/heat/（当前热度/推荐率：LevelHeatClient.fetchHeat()，或直接复用 data/detail 的字段）。
+  🔴 T4-HEAT-UI 子代理**正在并行修改** MyScreen.kt / strings.xml ⇒ 你**不要碰这两个文件**（不在独占清单）。
+
+[用户已审批的文案]（🔴 逐字使用，来源 ARCO-文案审批记录-2026-10-15.md）
+  detail_section_intro      = 简介
+  detail_section_changelog  = 更新日志
+  detail_section_comments   = 评论
+  detail_comment_sort_time  = 时间
+  detail_comment_sort_hot   = 热度
+  detail_comment_total      = 共 %1$s 条
+  detail_comment_view_replies = 查看 %1$d 条回复
+  detail_comment_sort_note  = 排序在本机完成，并非官方排序
+  detail_comment_partial    = 当前只取到部分评论
+  detail_empty_comments     = 这个奇域还没有评论
+  detail_error_comments     = 评论读取失败
+  detail_reply              = 回复
+  about_data_heat           = 热度与推荐率取自官方接口，为官方原始数值；热度变化趋势由本 App 每日自动采样记录，非官方历史数据。
+
+[数据面]（实测，2026-10-15；fixture 在 app/src/test/resources/heat_probe/）
+  · DetailRepository.loadDetail(): StageDetailInfo? —— levelName / levelIntro / desc / playType / playTags / limitPlayNumMin|Max / showLimitPlayNumStr / coverUrl / imageUrls / hotScore / goodRate / updates
+  · DetailRepository.loadComments(next, sort): CommentPage? —— items: List<StageComment>, total: Int?, nextCursor: String?, hasMore: Boolean?
+  · StageComment: replyId / floorId / nickname / avatarUrl / uid / isRecommend / isOwner / content / createdAt / likeCount / replyCount / subReplies
+    🔴 likeCount/replyCount 官方是**字符串数字**，解析层已 toIntOrNull；**渲染时 null 显示 "--"**，禁止显示 0。
+    🔴 subReplies 是**官方预览**（实测首条给 2 条，非完整楼中楼）⇒ 展示时必须配 detail_comment_partial。
+    🔴 avatarUrl 在楼中楼子回复里可能是空串 ⇒ 空串时用占位（不得崩）。
+  · 热度：hotScore: Int? / goodRate: Double?（"--" ⇒ null）⇒ null 显示「官方暂未提供该数据」，不得显示 0 或 "--"。
+
+[要做什么] 单页 + 二级路由
+  1) 新建 app/src/main/java/com/gimw/arco/ui/screens/detail/ 下：
+       StageDetailScreen.kt（Composable 主体，窄/宽屏自适应可选，先做单栏即可）
+       StageDetailViewModel.kt（UiState + LaunchedEffect 拉数据 + 排序状态 + 评论翻页）
+       StageDetailContract.kt（UiState / 排序枚举 / Intent，参照 ui/screens/rank/RankContract.kt 的分层）
+  2) 路由：ArcoNavHost.kt 加 ROUTE_DETAIL = "detail/{levelId}"（levelId 实际恒为猛弓，但接口带参便于扩展）
+     + 该路由是二级页 ⇒ 参照 .task/dispatch 里已说明的既有机制：baseRoute 不在 destinations 里时底栏整体隐藏（ArcoNavHost.kt:127 已有此逻辑，你只需加 composable 即可，别改那个机制本身）。
+  3) 入口：MyScreen.kt **不许碰**（T4 在用）。入口放 HomeScreen.kt 的合适位置（一行入口，如「奇域详情」），
+     若你认为应放别处，写进探针「建议」并在报告里说明，不要自作主张改 MyScreen。
+  4) UI 分区（自上而下）：
+     ① 头部：coverUrl 图 + levelName + playType + playTags + 人数限制（showLimitPlayNumStr）+ 热度/推荐率双值（null ⇒ 官方暂未提供该数据）
+     ② 简介：levelIntro 优先，空则 desc；都空则隐藏该分区（不显示「简介」空标题）
+     ③ 更新日志：updates 列表，每行 version + content；content 空串显示为空（不显示 null/占位）
+     ④ 评论（核心）：排序入口（时间/热度，默认时间）+ 总数 + 列表 + 翻页（loadMore）
+        - 评论行：avatar(36dp) + nickname + 时间 + isOwner 徽标「作者」?（若无该文案徽标可不做）+ isRecommend 徽标 + content + likeCount/replyCount + 「查看 N 条回复」按钮（展开 subReplies 预览）
+        - 🔴 展开的子回复必须配 detail_comment_partial
+     ⑤ 底部固定脚注：detail_comment_sort_note（评论区内）+ about_data_heat（关于热度性质，放详情页热度区或页面底部）
+  5) 状态纪律（诚实性红线，逐条实现）：
+     - 读取失败 ⇒ detail_error_comments（**不得**显示 detail_empty_comments）
+     - 官方返回 0 条且成功 ⇒ detail_empty_comments
+     - 只拿到热评池/hasMore=true 但翻到底 ⇒ detail_comment_partial
+     - 排序是**本地**完成（对已加载集合重排），默认时间倒序；**不得**宣称官方排序
+     - 🔴 他人 PII（uid/昵称/头像）只展示，**不落盘、不上传、不进日志**
+
+[独占文件]（只有这些可改）
+  - app/src/main/res/values/strings.xml                 （**仅追加**上述 13 条；若 T4 已追加它的 8 条，你在此基础上继续追加，**不许重排/删除/修改已有行**）
+  - app/src/main/java/com/gimw/arco/ui/screens/detail/*（新建 3 文件）
+  - app/src/main/java/com/gimw/arco/ui/navigation/ArcoNavHost.kt（只加：ROUTE_DETAIL 常量 + 一个 composable）
+  - app/src/main/java/com/gimw/arco/ui/screens/home/HomeScreen.kt（只加：一个入口的行/按钮；不改其它）
+[禁止] 不许碰 MyScreen.kt / ui/screens/my/**（T4 独占）、data/**、任何测试文件。
+
+[验收门槛]
+  ① JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew :app:assembleDebug ⇒ BUILD SUCCESSFUL
+  ② ./gradlew :app:testDebugUnitTest ⇒ 既有全 PASS（无回归）
+  ③ strings.xml 中 13 条新键逐条存在（grep -c 每键 == 1）
+  ④ grep -rn "作者\|isOwner" 你新增的 UI 文件 ⇒ isOwner 可有「作者」徽标但**若无 detail_comment_owner 文案就不得硬编码中文**（此条未审批）⇒ 建议不做徽标，写进报告
+  ⑤ grep -rn "client_ip\|ClientIp\|uid" ui/screens/detail/ ⇒ uid **不得出现在 UI 渲染里**（PII）；如仅为数据传递需注释说明
+  ⑥ 空态/错态分离：代码中能同时找到 detail_empty_comments 与 detail_error_comments 两个分支
+[硬性禁止] 同 T4（不改既有 string、不顺手重构、continue 非指令）。
+[改前闸门] git status --porcelain 对独占路径，若除 ?? 外还有 M/D ⇒ 停手上报（尤其 strings.xml 被 T4 改是预期的，但你**追加**时若发现 T4 已提交则基于最新版追加）。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <独占路径>（分步）
+[收工] 探针 done + ≤200 字（结论 + commit hash + 空态/错态实现 + 遗留建议）
