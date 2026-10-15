@@ -53,3 +53,11 @@
   ## 截图索引（文件名 → 对应页面/状态）
   ## 问题清单（P0 功能错 / P1 应修 / P2 观感），每条给证据路径
 [收工] 探针 done + ≤200 字（结论 + ✅/❌ 计数 + 报告路径 + 截图张数）
+
+[2026-10-15 22:xx 重派补充 · 主代理]
+  0) 🔴 **第一步必须先验网络**（上一轮因真机 DNS 污染暂停过，不得把网络问题误判成 App 问题）：
+     adb -s 2162f16c shell "curl -s -o /dev/null -w 'HTTP=%{http_code}' --max-time 20 -H 'Referer: https://www.miyoushe.com/' -H 'Content-Type: application/json' -d '{\"region\":\"cn_gf01\",\"level_id\":\"7027512957\",\"agg_req_list\":[{\"api_name\":\"level_detail\"}]}' https://bbs-api.miyoushe.com/community/ugc_community/web/api/level/full/info"
+     **必须 HTTP=200 才继续**；若 !=200 ⇒ 停手、写 blocked_by_network、上报（不要硬跑完再报「UI 失败」）。
+     主代理 22:0x 已实测通过（HTTP=200 / 0.17s），但你仍要自己复验一次（设备状态可能再变）。
+  1) 上一轮的 adb unauthorized 问题已自愈记录在探针，你可直接开始；若再遇到同样现象，用同款 kill-server 后重连。
+  2) 上一轮 ①② 步的截图/结论**作废**（网络污染期取得），本轮从 ① 重新完整走。
