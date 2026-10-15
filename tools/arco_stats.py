@@ -50,15 +50,24 @@ def fetch(days: int):
 
 
 def aggregate(rows):
-    """→ (days, ok_by_day, fail_by_day, users_by_day, version_events)"""
+    """→ (days, ok_by_day, fail_by_day, users_by_day, version_events)
+
+    服务端 `arco_usage_report` 返回两路：
+      scope='d'  按天、跨版本按 uid_hash 去重（DAU 口径 → 登录人数/每日序列）
+      scope='v'  按版本/平台明细（→ 版本分布）
+    旧版函数无 scope 列时按 'd' 处理（版本分布为空，可接受）。
+    """
     ok_by_day, fail_by_day = defaultdict(int), defaultdict(int)
     users_by_day, version_events = defaultdict(int), defaultdict(int)
     for r in rows:
         d, kind, n = r["day"], r["kind"], int(r["events"])
+        if r.get("scope") == "v":
+            if kind == "auth_ok":
+                version_events[(r.get("version") or "(未知)")] += n
+            continue
         if kind == "auth_ok":
             ok_by_day[d] += n
-            users_by_day[d] += int(r["users"])          # 跨版本同日可能重复计（近似 DAU）
-            version_events[(r.get("version") or "(未知)")] += n
+            users_by_day[d] += int(r["users"])          # 服务端已跨版本去重（DAU 口径）
         else:
             fail_by_day[d] += n
     return sorted(set(list(ok_by_day) + list(fail_by_day))), ok_by_day, fail_by_day, users_by_day, version_events
