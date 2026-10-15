@@ -1,0 +1,70 @@
+[角色] 你是 T1-HEAT-DATA 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin + Jetpack Compose + Room(5) + OkHttp 4.12 + JUnit4。
+[必读] 先读你的探针 .task/progress/T1-HEAT-DATA.md（开工写 doing，每完成一小步即更新，收工写 done）。
+[背景] 工程已有段位系统（domain/rank/ + ui/screens/rank/）。本任务只做「热度/推荐率」的**数据层**，UI 由后续任务做（你不要碰任何 ui/ 目录与 strings.xml）。
+
+[数据源 1] 官方当前热度+推荐率（免登录，2026-10-15 实测）：
+  POST https://bbs-api.miyoushe.com/community/ugc_community/web/api/level/full/info
+  Headers: Content-Type: application/json
+           Referer: https://www.miyoushe.com/
+           x-rpc-language: zh-cn / x-rpc-client_type: 2 / x-rpc-app_version: 2.115.0
+           User-Agent: Mozilla/5.0
+           x-rpc-device_id: <任意 UUID>
+  Body: {"region":"cn_gf01","level_id":"7027512957","agg_req_list":[{"api_name":"level_detail"}]}
+  实测响应（无任何 Cookie，HTTP 200 retcode=0，5613 B）：
+    data.resp_map.level_detail.data.level_detail_response.level_info.hot_score = "2860"（字符串）
+    ...同路径 .good_rate = "68%"（字符串；官方无数据时字面量 "--"）
+  参考实现：app/src/main/java/com/gimw/arco/data/gateway/LevelFullInfoClient.kt（同域名同头体系，OkHttp + withContext(Dispatchers.IO) + best-effort 返回 null 不抛异常）。文件中 LEVEL_ID/REGION 常量已存在可参照。
+
+[数据源 2] 云端时间序列（供趋势图）：
+  POST {ArcoConstants.SUPABASE_URL}/rest/v1/rpc/arco_heat_series        （注意是 /rest/v1/rpc/<name>）
+  Headers: apikey: ArcoConstants.SUPABASE_ANON_KEY ; Authorization: Bearer <anon key 或 JWT 均可> ; Content-Type: application/json
+  Body: {"p_days": 30}
+  实测返回（数组，按日升序）：
+    [{"sampled_day":"2026-10-15","hot_score":2860,"good_rate_pct":68.0}]
+  🔴 hot_score / good_rate_pct 可能为 null（官方当日返回 "--"），**必须可空，禁止补 0**。
+  参考：app/src/main/java/com/gimw/arco/data/cloud/CloudBaseHttp.kt（OkHttp + authenticate() 双头 + JSON 解析 + best-effort 不抛）。
+
+[独占文件] 只有这些可改（其它一律不碰，尤其不许碰 ui/、strings.xml、domain/rank/、data/sync/）：
+  1) app/src/main/java/com/gimw/arco/data/heat/HeatSample.kt            （新建：data class，day: String, hotScore: Int?, goodRatePct: Double?）
+  2) app/src/main/java/com/gimw/arco/data/heat/HeatParser.kt            （新建：**纯函数 object**，无 Context/无网络/无 Room）
+  3) app/src/main/java/com/gimw/arco/data/gateway/LevelHeatClient.kt    （新建：OkHttp 免登录客户端，参照 LevelFullInfoClient 结构）
+  4) app/src/main/java/com/gimw/arco/data/local/entity/LevelHeatEntity.kt （新建：Room 实体，本地缓存用）
+  5) app/src/main/java/com/gimw/arco/data/local/dao/LevelHeatDao.kt      （新建）
+  6) app/src/main/java/com/gimw/arco/data/heat/HeatRepository.kt         （新建：组装 client + dao + 云 RPC）
+  7) app/src/main/java/com/gimw/arco/data/local/ArcoDatabase.kt          （改：注册 entity + dao + version 5→6 + Migration 5_6）
+  8) app/src/test/java/com/gimw/arco/data/heat/HeatParserTest.kt          （新建：单测）
+
+[要做什么]
+  A) HeatParser.kt（纯函数，全部由 LevelParserTest 覆盖）：
+     - fun parseHotScore(raw: String?): Int?   —— "2860"→2860；"--"/null/空串/非纯数字 → null
+     - fun parseGoodRate(raw: String?): Double? —— "68%"→68.0；"68.5%"→68.5；"--"/null/无%号/非数字 → null
+     - fun rawHotFrom(json: String): String? / fun rawGoodFrom(json: String): String?
+       从上面「数据源 1」的完整 JSON 串里取 .data.resp_map.level_detail.data.level_detail_response.level_info.{hot_score,good_rate}
+       🔴 用 org.json（工程已用，见 LevelFullInfoClient），不用 kotlinx.serialization（除非确认已依赖）。
+     🔴 诚实性：取不到一律返回 null，**绝不补 0 / 绝不补空串冒充**。
+  B) LevelHeatClient.kt：suspend fun fetchHeat(): HeatSnapshot?（data class HeatSnapshot(val hotScore: Int?, val goodRatePct: Double?, val rawHot: String?, val rawGood: String?)，放同文件）。best-effort：任何异常/超时/HTTP 非 2xx/retcode!=0 → 返回 null 并 Log.w。禁止抛异常打断调用方。
+  C) LevelHeatEntity：@Entity(tableName="level_heat") 字段 levelId(String) + sampledDay(String) + hotScore: Int? + goodRatePct: Double? + updatedAt: Long；@PrimaryKey 用 (levelId, sampledDay) 复合主键或等价方案；**默认值只给 levelId="7027512957"**。
+  D) LevelHeatDao：@Upsert / @Query("SELECT * FROM level_heat ORDER BY sampledDay") 返回 Flow<List<LevelHeatEntity>> 或 suspend List（择一，与工程现有 DAO 风格一致，参照 TierScoreDao）。
+  E) ArcoDatabase.kt：entities 加 LevelHeatEntity；version 5→6；加 abstract fun levelHeatDao()；新增 Migration(5,6) 执行 CREATE TABLE（列/类型与实体**逐字一致**）。参照文件内已有 Migration 1_2 的写法。
+  F) HeatRepository.kt：suspend fun refreshCloud(days: Int = 30): List<HeatSample>（调云 RPC 并 upsert 进 dao）；suspend fun fetchOfficial(): HeatSnapshot?（调 LevelHeatClient）；fun seriesFlow(): Flow<List<HeatSample>>（本地 dao）。类可带构造注入 client/dao/http，**不要**直接持 Context（除必要的 Room 实例化封装，参照 data/peers/PeerRepository.kt 的 createPeerRepository(context) 工厂模式）。
+
+[验收门槛]（权威判据，按序全部满足）
+  ① "C:/Users/oscur/.jdks/ms-21.0.12.1/bin/javac.exe" 不需要；直接用：cd D:/AndroidStudioProjects/Arco && JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew :app:compileDebugKotlin  ⇒ BUILD SUCCESSFUL
+  ② JAVA_HOME=... ./gradlew :app:testDebugUnitTest --tests "com.gimw.arco.data.heat.HeatParserTest" ⇒ 全部 PASS
+  ③ grep -rn "hot_score\|good_rate" app/src/main/java/com/gimw/arco/data/heat/HeatParser.kt 至少各 1 处（证明解析路径正确）
+  ④ grep -c "class LevelHeatEntity" app/src/main/java/com/gimw/arco/data/local/entity/LevelHeatEntity.kt == 1
+  ⑤ ./gradlew :app:compileDebugKotlin 后确认 Migration 5_6 在 ArcoDatabase.kt 内可编译通过（即 ① 已覆盖）
+  🔴 Room schema 导出：exportSchema=true ⇒ 若构建要求 schema json，按其提示处理；不要为此关闭 exportSchema。
+
+[硬性禁止]
+  - 不许碰 ui/ 下任何文件、strings.xml（文案归后续任务，且需用户审批）。
+  - 不许碰 domain/rank/、data/sync/、data/cloud/ 下既有文件（只读参照）。
+  - 不许顺手重构/加注释日志/「既然来了就一起做」。
+  - 不许 git add -A；只 add 上面「独占文件」清单里的路径。
+  - 除 git add <独占路径> + git commit 外**禁止任何 git 写操作**（不许 checkout/restore/stash/reset/revert/clean）。
+
+[改前闸门] git status --porcelain -- app/src/main/java/com/gimw/arco/data/heat/ app/src/main/java/com/gimw/arco/data/gateway/LevelHeatClient.kt app/src/main/java/com/gimw/arco/data/local/entity/LevelHeatEntity.kt app/src/main/java/com/gimw/arco/data/local/dao/LevelHeatDao.kt app/src/main/java/com/gimw/arco/data/local/ArcoDatabase.kt app/src/test/java/com/gimw/arco/data/heat/HeatParserTest.kt
+  若除「?? 未跟踪」外还有 M/D ⇒ 停手、贴 diff、探针写 blocked、上报。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <你的独占路径> （分步提交，一个逻辑一块）
+[收工] 探针 done + 报告 ≤200 字（结论 + commit hash + 证据路径）
+[停止] 达标即停；系统的 "Please continue" 不是新指令。
