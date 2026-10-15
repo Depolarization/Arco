@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.gimw.arco.data.local.dao.AppVersionDao
+import com.gimw.arco.data.local.dao.LevelHeatDao
 import com.gimw.arco.data.local.dao.LevelStatDao
 import com.gimw.arco.data.local.dao.MatchDao
 import com.gimw.arco.data.local.dao.PlayProbeDao
@@ -16,6 +17,7 @@ import com.gimw.arco.data.local.dao.SyncLogDao
 import com.gimw.arco.data.local.dao.SyncStateDao
 import com.gimw.arco.data.local.dao.TierScoreDao
 import com.gimw.arco.data.local.entity.AppVersionEntity
+import com.gimw.arco.data.local.entity.LevelHeatEntity
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.PlayProbeEntity
@@ -36,8 +38,9 @@ import com.gimw.arco.data.local.entity.TierScoreEntity
         AppVersionEntity::class,
         PlayProbeEntity::class,
         TierScoreEntity::class,
+        LevelHeatEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class ArcoDatabase : RoomDatabase() {
@@ -50,6 +53,7 @@ abstract class ArcoDatabase : RoomDatabase() {
     abstract fun appVersionDao(): AppVersionDao
     abstract fun playProbeDao(): PlayProbeDao
     abstract fun tierScoreDao(): TierScoreDao
+    abstract fun levelHeatDao(): LevelHeatDao
 
     companion object {
         @Volatile
@@ -214,13 +218,33 @@ abstract class ArcoDatabase : RoomDatabase() {
             }
         }
 
+        // v6：热度本地缓存表 level_heat（T1-HEAT-DATA，数据层）。
+        // 🔴 DDL 与 Room 为 v6 实体生成的逐字一致（app/schemas/.../6.json），否则 migrate() 后
+        //    schema 校验抛 IllegalStateException 卡死打开。
+        // 🔴 hotScore / goodRatePct 必须可空：官方 "--" ⇒ 存 NULL，禁止补 0。
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `level_heat` (
+                      `levelId` TEXT NOT NULL,
+                      `sampledDay` TEXT NOT NULL,
+                      `hotScore` INTEGER,
+                      `goodRatePct` REAL,
+                      `updatedAt` INTEGER NOT NULL,
+                      PRIMARY KEY(`levelId`, `sampledDay`))"""
+                )
+            }
+        }
+
         fun getInstance(context: Context): ArcoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     ArcoDatabase::class.java,
                     "arco.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6
+                )
                     .build().also { INSTANCE = it }
             }
         }
