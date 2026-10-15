@@ -194,7 +194,11 @@ fun BarChart(
             val plotRpx = size.width - edgePx
             val labels = data.map { it.first }
             // R3 零 inset：绘图区两端不再为边缘标签让半字宽，标签以桶中心锚点、允许溢出。
-            val maxLabels = ((plotRpx - plotLpx) / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
+            // 🔴 2026-10-15：标签数预算由**实测最宽标签**决定（原先写死 40dp，是按「MM-dd」估的；
+            //    一旦标签更宽（如跨年月桶标签）预算就不够 ⇒ 相邻标签相叠糊成一行）。
+            val widestLabelPx = labels.maxOfOrNull { measurer.measure(it, labelStyle).size.width.toFloat() }
+                ?: with(density) { 40.dp.toPx() }
+            val maxLabels = ((plotRpx - plotLpx) / (widestLabelPx + labelGap)).toInt().coerceAtLeast(1)
             val sampled = sampleLabelIndices(data.size, maxLabels)
             val frame = ChartFrame(
                 plotL = plotLpx,

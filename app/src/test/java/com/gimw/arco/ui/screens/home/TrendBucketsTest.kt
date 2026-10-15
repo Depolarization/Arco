@@ -83,7 +83,7 @@ class TrendBucketsTest {
         assertEquals(0.6, b0.winRate!!, 1e-9)
     }
 
-    /** 粒度自适应：30 天日桶、100 天周桶（周一锚点）、400 天月桶（yyyy-MM 标签）。 */
+    /** 粒度自适应：30 天日桶、100 天周桶（周一锚点）、400 天月桶（yy-MM 标签）。 */
     @Test
     fun granularityAdapts() {
         val today = LocalDate.of(2026, 3, 3)
@@ -105,7 +105,7 @@ class TrendBucketsTest {
         val monthBuckets = buildTrendBuckets(emptyList(), monthWindow, today, 4)
         // 下界 2025-01-28，月桶 2025-01 .. 2026-03 共 15 个
         assertEquals(15, monthBuckets.size)
-        assertEquals("2025-01", monthBuckets.first().label)
-        monthBuckets.forEach { assertTrue(it.label, it.label.matches(Regex("\\d{4}-\\d{2}"))) }
+        assertEquals("25-01", monthBuckets.first().label)
+        monthBuckets.forEach { assertTrue(it.label, it.label.matches(Regex("\\d{2}-\\d{2}"))) }
     }
 }

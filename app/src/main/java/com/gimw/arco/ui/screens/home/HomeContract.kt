@@ -50,7 +50,9 @@ fun granularityFor(windowDays: Int): TrendGranularity = when {
 }
 
 private val labelDay = DateTimeFormatter.ofPattern("MM-dd", Locale.US)
-private val labelMonth = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
+// 月桶标签用两位年（yy-MM）：跨年窗口（如「全部」）下比 yyyy-MM 窄 2 字符，
+// 配合 ArcoCharts 的「按实测标签宽定标签数」才不会相叠（2026-10-15 用户裁决）。
+private val labelMonth = DateTimeFormatter.ofPattern("yy-MM", Locale.US)
 private val labelClock = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
 fun formatClock(epochSecond: Long): String =
