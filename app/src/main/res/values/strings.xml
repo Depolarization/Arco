@@ -229,4 +229,14 @@
     <string name="my_import_failed">导入失败：%1$s</string>
     <string name="my_share">分享</string>
     <string name="my_export_no_data">本机暂无数据可导出</string>
+
+    <!-- ── T4-HEAT-UI · 奇域热度（文案已获用户审批，逐字使用）── -->
+    <string name="my_section_heat">奇域热度</string>
+    <string name="heat_current_label">当前热度</string>
+    <string name="heat_good_rate_label">推荐率</string>
+    <string name="heat_trend_title">热度趋势</string>
+    <string name="heat_note_official">热度与推荐率来自官方接口，非实时数据。热度为官方原始数值，官方未公开其计算口径，因此不做百分比展示。</string>
+    <string name="heat_note_no_data">官方暂未提供该数据</string>
+    <string name="heat_empty">暂无热度数据。数据每日自动更新。</string>
+    <string name="heat_load_failed">读取失败，请稍后重试</string>
 </resources>
