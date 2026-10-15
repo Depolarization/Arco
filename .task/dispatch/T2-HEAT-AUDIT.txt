@@ -1,0 +1,41 @@
+[角色] 你是 T2-HEAT-AUDIT 代码审计子代理；工作目录 D:/AndroidStudioProjects/Arco；Kotlin/Android。
+[性质] 🔴 **只读审计，严禁修改任何代码/文档/配置**。你的产出 = 审计报告（问题清单，分 P0/P1/P2）。
+[必读] 探针 .task/progress/T2-HEAT-AUDIT.md（开工写 doing，收工写 done）。
+[背景] T1-HEAT-DATA 刚做完「热度/推荐率」数据层，声称 8 单测全过、编译通过、Room v6 迁移 DDL 与 schema json 逐字一致。
+🔴 **你的职责是独立验证这些自述，不是复述它。**
+
+[审计对象]（只读这 7 个文件）
+  app/src/main/java/com/gimw/arco/data/heat/HeatSample.kt
+  app/src/main/java/com/gimw/arco/data/heat/HeatParser.kt
+  app/src/main/java/com/gimw/arco/data/heat/HeatRepository.kt
+  app/src/main/java/com/gimw/arco/data/gateway/LevelHeatClient.kt
+  app/src/main/java/com/gimw/arco/data/local/entity/LevelHeatEntity.kt
+  app/src/main/java/com/gimw/arco/data/local/dao/LevelHeatDao.kt
+  app/src/main/java/com/gimw/arco/data/local/ArcoDatabase.kt
+  + 单测 app/src/test/java/com/gimw/arco/data/heat/HeatParserTest.kt
+  + schema app/schemas/com.gimw.arco.data.local.ArcoDatabase/6.json
+
+[必须逐项核对的权威判据]
+  1. 【诚实性】任何「官方无数据」路径都不准折算成 0 / 空串：
+     grep -n "0" app/src/main/java/com/gimw/arco/data/heat/HeatParser.kt 逐条判断哪些是合法默认、哪些是补假值。
+     🔴 重点看 HeatParserTest 是否真的覆盖「"--" → null」（不是只测了 null → null）。
+  2. 【Room 迁移一致性】ArcoDatabase.MIGRATION_5_6 的 CREATE TABLE DDL 与 6.json 的 createSql 是否**逐字一致**（列名/类型/可空/主键）。
+     🔴 不一致 ⇒ 真机升级必崩（Validation 失败）⇒ P0。用 python 或 jq 提取 6.json 的 createSql 逐字符对比。
+  3. 【并发/协程】HeatRepository.refreshCloud 里 dao.upsert 是否在 IO 线程；seriesFlow 的 Flow 是否在 Room 的正确调度器上（参照既有 TierScoreDao 是否也用 Flow，工程惯例是什么）。
+  4. 【错误分级】LevelHeatClient.fetchHeat 的返回 null 是否区分了「HTTP 失败 / retcode≠0 / 字段缺失」三种情况并各自 Log.w（不该静默吞）。
+  5. 【超时/连接】OkHttp 三档超时是否与 LevelFullInfoClient 一致（10/20/30s）；有没有 followRedirects（CloudBaseHttp 有禁重定向，参照对比其必要性）。
+  6. 【测试有效性】JVM 单测里 org.json 不可用 ⇒ HeatParser 是否已改用 kotlinx.serialization；测试是否**真的执行到了解析路径**（不是被 try-catch 吞成 null 而绿）。
+     🔴 复算方式：在 HeatParserTest 里临时加一个必然失败的断言不可行（不许改文件）⇒ 改为：用 grep 确认测试断言的是 `assertEquals(2860, ...)` 这种**值断言**，而非 `assertNull`。
+  7. 【命名/包结构】新包 data/heat/ 与既有 data/gateway|cloud|peers 的分层是否自洽；createHeatRepository(context) 工厂是否与 createPeerRepository 同款（不持 Context）。
+  8. 【依赖使用】SupabaseHeatCloud 的鉴权头写法（apikey + Bearer<publishable>）——主代理已实测两种都 200，你只需确认**工程内其它 Supabase 调用点**是否也是同款写法（CloudBaseHttpImpl），不一致要报 P2。
+  9. 【泄漏风险】grep -n "sb_publishable\|SERVICE_ROLE\|token\|Bearer" 审计范围内文件，确认没有硬编码密钥（密钥只能来自 ArcoConstants）。
+
+[改前闸门] git status --porcelain 若显示审计对象**已跟踪文件**有 M ⇒ 立即停手、上报（说明有人在改）。
+[禁止] 不许 git add/commit/checkout/restore/stash/reset；不许「顺手修」发现的问题；不许改动任何文件（包括探针以外）。
+[复跑命令]（可执行，只读）
+  cd D:/AndroidStudioProjects/Arco && JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew :app:testDebugUnitTest --tests "com.gimw.arco.data.heat.HeatParserTest" --rerun-tasks
+[产出] 写审计报告到 .agent_work/T2-HEAT-AUDIT-REPORT.md，格式：
+  ## 结论（可放行 / 有条件放行 / 打回）
+  ## P0（必须修，否则功能错误或崩溃）   ## P1（应修）   ## P2（建议）
+  每条：文件:行 + 问题 + 复算证据 + 建议修法（只写建议，不动手）
+[收工] 探针 done + 报告 ≤200 字（结论 + P0/P1 计数 + 报告路径）

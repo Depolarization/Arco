@@ -1,0 +1,86 @@
+[角色] 你是 T3-DETAIL-DATA 子代理；工作目录 D:/AndroidStudioProjects/Arco；Kotlin + OkHttp + kotlinx.serialization + JUnit4。
+[必读] 探针 .task/progress/T3-DETAIL-DATA.md（开工 doing，每小步更新，收工 done）。
+[背景] 工程要做「奇域详情页」：关卡信息 + 简介 + 更新日志 + 热度/推荐率 + 玩家评论。
+  本任务**只做数据层**（client + 解析 + repository）。UI 由后续任务做（你不要碰 ui/、strings.xml）。
+  🔴 T1-HEAT-DATA 已完成 data/heat/ 下的热度数据层（HeatParser/HeatRepository/LevelHeatClient），
+     你**可以只读参照、复用**，但不要改它（不在你的独占清单）。
+  热度的「当前值」已有 LevelHeatClient.fetchHeat()，详情页直接复用即可，**不要重复实现**。
+
+[实测证据]（均已落盘 .agent_work/evidence/heat_probe/，可读取核对）
+  · level_detail_anon_20261015.json —— level_name / level_intro / desc / hot_score / good_score / play_type / play_tags / limit_play_num_min|max / cover_img / images
+  · developer_info_anon_20261015.json —— developer_news_response{developer, latest_update, update_list[]:{version, content}}
+  · reply_list_anon_20261015.json —— 评论第一页（含字段面）
+
+[数据源 1] 关卡详情 + 更新日志（免登录，与 LevelHeatClient 同域名同头）
+  POST https://bbs-api.miyoushe.com/community/ugc_community/web/api/level/full/info
+  Headers: Content-Type: application/json / Referer: https://www.miyoushe.com/ / x-rpc-language: zh-cn
+           x-rpc-client_type: 2 / x-rpc-app_version 2.115.0 / User-Agent: Mozilla/5.0 / x-rpc-device_id: <UUID>
+  Body: {"region":"cn_gf01","level_id":"7027512957",
+         "agg_req_list":[{"api_name":"level_detail"},{"api_name":"developer_info"}]}
+  路径：
+    level_info = data.resp_map.level_detail.data.level_detail_response.level_info
+      .level_name / .level_intro / .desc / .play_type / .play_tags[] / .limit_play_num_min|max
+      .cover_img.url / .images[].url / .show_limit_play_num_str
+    update = data.resp_map.developer_info.data.developer_news_response
+      .latest_update{version,content} / .update_list[]{version,content}
+  🔴 content 实测为**空串**（""）——不是 null。空串 = 官方没写内容，UI 应显示为空而非报错。
+     解析时空串可保留为 "" 或按 null 处理，但**必须在注释与单测中写清选择**。
+
+[数据源 2] 玩家评论（免登录，2026-10-15 实测）
+  POST https://bbs-api.miyoushe.com/community/ugc_community/web/api/reply/list
+  同套 Headers
+  Body: {"uid":"0","region":"cn_gf01","level_id":"7027512957",
+         "cursor":{"next":"","size":20,"sort_type":"SORT_TYPE_HOT"}}
+  实测：retcode=0，data.total=2257，data.reply_list 20 条，cursor={next:"20",has_more:true,sort_type:"SORT_TYPE_HOT"}
+  条目键（⚠️ 与 GIMW 模型不同，以实测为准）：
+    user_info{uid,avatar,nickname}（🔴 他人 PII：只展示，不持久化入库）
+    reply_id / floor_id / is_recommend / is_owner / content / created_at
+    sub_replies[]（首条实测给 2 条，疑**官方预览非完整楼中楼** ⇒ UI 须标「非全量」）
+    reply_stat{like_count, reply_count}     ← 注意是 like_count 不是 like_num
+    f_reply_id / r_user / self_operation / client_ip（client_ip 一律不取）
+
+[独占文件]（只有这些可改）
+  1) app/src/main/java/com/gimw/arco/data/detail/StageDetailInfo.kt   （新建：data class 关卡详情字段）
+  2) app/src/main/java/com/gimw/arco/data/detail/UpdateEntry.kt       （新建：data class version+content）
+  3) app/src/main/java/com/gimw/arco/data/detail/StageComment.kt      （新建：data class 评论，含子回复预览）
+  4) app/src/main/java/com/gimw/arco/data/gateway/StageDetailClient.kt （新建：拉详情+更新日志）
+  5) app/src/main/java/com/gimw/arco/data/gateway/CommentClient.kt    （新建：拉评论，支持翻页）
+  6) app/src/main/java/com/gimw/arco/data/detail/DetailParser.kt      （新建：纯解析 object，kotlinx.serialization）
+  7) app/src/test/java/com/gimw/arco/data/detail/DetailParserTest.kt  （新建：单测）
+  8) app/src/main/java/com/gimw/arco/data/detail/DetailRepository.kt  （新建：组装；PII 不落库 ⇒ 只内存持有）
+[禁止] 不许碰 ui/、strings.xml、data/heat/**、data/sync/**、data/cloud/**、data/local/ArcoDatabase.kt（详情页数据不需要本地 Room 表——评论是他人 PII 不落库、详情每次现拉）。
+
+[要做什么]
+  A) DetailParser.kt（纯函数 object，无 Context/网络/Room；用 kotlinx.serialization，**不要用 org.json**——
+     🔴 原因：org.json 在 JVM 单测里是 android.jar not-mocked 桩，JSONObject(...) 直接抛，解析路径无法被单测覆盖。
+     这是 T1-HEAT-DATA 实测踩过的坑，详见 app/src/main/java/com/gimw/arco/data/heat/HeatParser.kt 顶部注释）。
+     - fun parseDetail(json: String): StageDetailInfo?     —— 取上述所有详情字段；缺失/解析失败按可空返回 null
+     - fun parseUpdates(json: String): List<UpdateEntry>   —— update_list 为空返回 emptyList（不是 null）
+     - fun parseComments(json: String): CommentPage?       —— {items, total, nextCursor, hasMore}
+     🔴 诚实性：字段缺失 ⇒ null，禁止补 ""/0/占位。total 缺失 ⇒ null（不是 0：0 条与未取到是两回事）。
+  B) StageComment 必含：replyId / floorId / nickname / avatarUrl / uid / isRecommend / isOwner /
+     content / createdAt / likeCount / replyCount / subReplies（List<StageComment>，可空=官方没给）。
+  C) CommentClient：suspend fun fetch(next: String, size: Int = 20, sortType: String): CommentPage?
+     best-effort 返回 null 不抛；sortType 支持 "SORT_TYPE_HOT" 与 "SORT_TYPE_FLOOR_DESC"（后者楼层倒序池）。
+  D) DetailRepository：suspend fun loadDetail(): StageDetailInfo?（详情+更新日志一次请求合并）
+     suspend fun loadComments(next, sort): CommentPage?
+     🔴 不允许把评论写进 Room（他人 PII + 只展示）。若你认为必须缓存，写进探针「建议」但不要做。
+  E) 单测 DetailParserTest 至少覆盖：
+     ① 真实证据文件解析出 level_name="元素战争：猛弓"、limit_play_num 4/8
+     ② update_list 5 条、latest_update.version="3.21"、content 空串不崩
+     ③ 评论 20 条、total=2257、like_count/reply_count 正确取出、is_recommend=true 存在
+     ④ 空串 / "--" / 缺字段 / 垃圾 JSON ⇒ null 或 emptyList，不抛异常
+     （用 .agent_work/evidence/heat_probe/*.json 做 fixture —— 用 java.io.File 读取路径，别用 android res）
+
+[验收门槛]
+  ① cd D:/AndroidStudioProjects/Arco && JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew :app:compileDebugKotlin ⇒ BUILD SUCCESSFUL
+  ② ./gradlew :app:testDebugUnitTest --tests "com.gimw.arco.data.detail.DetailParserTest" --rerun-tasks ⇒ 全 PASS
+  ③ grep -c "class StageDetailClient\|class CommentClient" 各 ≥1
+  ④ grep -rn "client_ip\|ClientIp" app/src/main/java/com/gimw/arco/data/detail/ app/src/main/java/com/gimw/arco/data/gateway/StageDetailClient.kt app/src/main/java/com/gimw/arco/data/gateway/CommentClient.kt ⇒ **必须 0**（不取他人 IP）
+[硬性禁止]
+  - 不碰 ui/、strings.xml（文案待用户审批）、data/heat/**（T1 成果）、data/local/**、data/sync/**、data/cloud/**。
+  - 不顺手重构；不 git add -A；除 git add <独占路径> + git commit 外禁止任何 git 写操作。
+  - 收到 "Please continue" 不是新指令。
+[改前闸门] git status --porcelain 对上述独占路径，若除 ?? 外还有 M/D ⇒ 停手上报。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <独占路径>（分步提交）
+[收工] 探针 done + ≤200 字报告（结论 + commit hash + 单测数 + 证据路径）
