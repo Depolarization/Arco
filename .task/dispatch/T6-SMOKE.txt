@@ -1,0 +1,55 @@
+[角色] 你是 T6-SMOKE 真机冒烟子代理；工作目录 D:/AndroidStudioProjects/Arco。
+[必读] 探针 .task/progress/T6-SMOKE.md（开工 doing，每个页面探一页，收工 done）。
+[背景] 本轮已上线两个 UI：「我的」页的「奇域热度」卡片（T4）与「奇域详情页」二级页（T5，入口在首页）。
+  数据层均已单测覆盖（356 tests / 0 failures）。**你的任务 = 真机视觉+交互验收**，不是改代码。
+
+[环境事实]（直接用，不要自己探测）
+- 测试真机：Redmi K30 5G，adb 序列号 **2162f16c**，Android 10 / API 29 / arm64-v8a
+- adb 路径（🔴 不在 PATH）： C:/Users/oscur/AppData/Local/Android/Sdk/platform-tools/adb.exe
+- APK：app/build/outputs/apk/debug/app-debug.apk（已构建，21:08，27.8MB）
+- 安装命令：& "C:/Users/oscur/AppData/Local/Android/Sdk/platform-tools/adb.exe" -s 2162f16c install -r app/build/outputs/apk/debug/app-debug.apk
+  🔴 若报 INSTALL_FAILED_USER_RESTRICTED（MIUI USB 安装限制，本工程已知坑）⇒ 不要反复重试，
+    改用 push + su 安装：adb push app-debug.apk /sdcard/ && adb shell su -c "pm install -r /sdcard/app-debug.apk"
+    仍失败则在探针写 blocked + 现象，**不要**尝试输入法注入/解锁屏幕。
+- 登录态：设备上应已有账号（本工程长期在用）。若需重新扫码登录，**停下来**写 blocked（扫码需要用户操作）。
+
+[取证纪律]（工程铁律）
+1. 每页先确认前台是目标 App（adb shell dumpsys window | findstr mCurrentFocus），再截图。
+2. 截图前若用 uiautomator dump，**先删旧 xml**。
+3. 关键结论要**两条独立证据**（截图 + dump 文本，或两个不同时段）。
+4. 截图与 dump 落盘 .agent_work/smoke/T6/（已 gitignore，仅作本轮证据）。
+5. 🔴 不得伪造/摆拍：看到什么报什么；失败就报失败。
+
+[验收清单]（逐项过，每项一条结论）
+① 安装启动：App 能装上、冷启动不崩（logcat 无 FATAL）。
+② 热度卡片（「我的」页）：
+   - 「奇域热度」分区存在，标题与已审批文案逐字一致（奇域热度）。
+   - KPI：当前热度 / 推荐率 两个瓦片；值应与官方一致（当前热度≈2860、推荐率≈68%，允许有时差）。
+     🔴 若显示「官方暂未提供该数据」或「读取失败，请稍后重试」——**如实记录显示的是哪条**，
+        并判断是否合理（例：设备无网络 ⇒ 读取失败是正确行为）。
+   - 折线：有 ≥2 个非空数据点时应出线；首用仅 1 天时应显示「暂无热度数据。数据每日自动更新。」
+   - 脚注「热度与推荐率来自官方接口，非实时数据。…」必须可见。
+③ 首页入口：找到「奇域详情」入口行（🔴 这条标签是子代理新增、**用户尚未追认**，你只记录事实不改）。
+④ 详情页（点入口进入）：
+   - 关卡名「元素战争：猛弓」+ 头像图加载。
+   - 简介 / 更新日志 / 热度 / 推荐率 四个分区呈现正常；更新日志版本号（如 3.21）可见。
+   - 评论区：能列出评论；昵称/头像/点赞数/楼层可见；点「查看 N 条回复」能展开子回复。
+   - 🔴 展开的子回复附近必须出现「当前只取到部分评论」。
+   - 排序切换（时间/热度）能用，脚注「排序在本机完成，并非官方排序」可见。
+   - 无数据显示时（若有）呈现的是 detail_empty_comments 而非报错。
+⑤ 返回：能从详情页返回首页。
+⑥ 暗/亮两档：至少各截 1 张（设置里切深色模式），确认热度卡片与详情页在暗色下可读。
+⑦ logcat 抓一遍：adb logcat -d > .agent_work/smoke/T6/logcat.txt，grep ArcoHeat|ArcoDetail 看有无异常栈。
+
+[禁止]
+- 🔴 **不许改任何代码/文案/配置**（你是验收方，不是实现方）。
+- 不许 git add/commit/checkout 等任何 git 写操作。
+- 不许因为「看起来不好看」自行调 UI——记录问题交回主代理。
+- 不许在设备上留下会破坏网络的配置（工程红线）。
+
+[产出] .agent_work/smoke/T6/SMOKE-REPORT.md：
+  ## 结论（通过 / 有条件通过 / 不通过）
+  ## 逐项结果（①–⑦，每项：✅/❌ + 一条事实）
+  ## 截图索引（文件名 → 对应页面/状态）
+  ## 问题清单（P0 功能错 / P1 应修 / P2 观感），每条给证据路径
+[收工] 探针 done + ≤200 字（结论 + ✅/❌ 计数 + 报告路径 + 截图张数）
