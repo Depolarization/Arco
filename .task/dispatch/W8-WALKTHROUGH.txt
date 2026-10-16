@@ -1,0 +1,49 @@
+[角色] 你是 W8-WALKTHROUGH 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W8-WALKTHROUGH.md（开工 doing，收工 done）。**先读 W7a/W7b/W7c/W7d 探针**（desktopMain 已实装范围、已知 CMP fork 差异、harness 用法、人工复测清单）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改；探针随时更新；**输出精炼**。
+[权威依据] `.trae/specs/windows-port/spec.md` Task 8 + §Task 8 的 TR-8.x + `ARCO-W7-桌面壳设计草案-2026-10-16.md`。
+
+[本单目标] 对**桌面端**做一次**全量功能走查**，产出「功能清单 + 证据 + 待人工项」三张表。
+🔴 **纪律红线：本机无法真登录（扫码需手机）⇒ 凡需真凭据才能验的，必须如实标「待人工」，绝不伪造成功。**
+
+[1. 逐 FR 走查桌面可达性（spec §Task 8 的 When 清单）]
+对 spec 里「桌面端按清单逐项操作」的每一步，给出：
+| FR | 功能 | 桌面可达性 | 证据类型 | 结论 |
+|---|---|---|---|---|
+| FR-3 | 游玩页（时间窗口条/个人信息卡/总览 KPI/趋势三图/节奏两卡/≥21 天提醒） | | 离屏截图 or 代码路径 | |
+| FR-4 | 逐局记录（BottomSheet dock/palette/选天翻日/局卡片/详情对话框/同玩者） | | | |
+| FR-5 | 段位页（含历届赛季） | | | |
+| FR-6 | 赛季页 | | | |
+| FR-7 | 我的页（账号管理/云频率四档/上次同步+立即同步/导出导入/忽略完成对局/天分界/关于） | | | |
+| FR-8 | 云端上云与恢复（自动同步/30min 定时/手动/云端恢复/状态显示/「永不」档） | | | |
+| FR-9 | 登录（二维码、过期重开上限 10 轮、已扫待确认） | | | |
+| FR-10 | 关于页 / 检查更新（普通 + force 强制） | | | |
+- 🔴 「可达」必须给证据：**离屏截图**（优先，复用 W7d harness + `ProbeProviders` 桩）或**代码路径举证**（从桌面壳到该 Screen 的调用链 `grep` 出来）。
+- 🔴 需真凭据/真扫码的 ⇒ 结论写 **「待人工」**，不得写「已验」。
+
+[2. 隐藏功能与不移植清单核查（AC-9）]
+- spec 的 **AC-9 四项检查**逐项给结论：`data/heat` / `data/detail` / `ui/screens/detail/**` / `MyHeatCard` / gateway 三 client / `ROUTE_DETAIL` 是否**仍在 `:app` 且未进 shared**，桌面端是否**不可达**。
+- 🔴 且**死代码纪律**：不得因「未使用」被清理删除（grep 举证这些符号仍存在）。
+
+[3. 云端 E2E 的代码级举证]
+- 🔴 **云端常量整组照搬**：`ArcoConstants` 的 `SUPABASE_URL` / `SUPABASE_ANON_KEY`(publishable) / `SUPABASE_REST_PREFIX` / `ARCO_AUTH_FN` / `CLOUD_USERNAME_PREFIX` ↔ 桌面实际调用处是否一致（grep 举证）。
+- 🔴 **无任何云盐、无口令派生**：`grep -rn "ARCO_CLOUD_SALT\|cloudSalt\|deriveKey\|PBKDF2\|Argon2" shared/src desktop/src` ⇒ **0**。
+- 🔴 **P0 三档闸在服务端**（客户端无闸）⇒ 客户端不得自行实现限流绕过；举证客户端没有绕过逻辑。
+- 真·云端 E2E（真 JWT / 真上行下行）⇒ **待人工**（需真登录）。
+
+[4. 验收门槛]
+① 编译：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin` ⇒ BUILD SUCCESSFUL
+② `:app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**
+④ 🔴 **截图证据**：本单新增的截图放 `.task/progress/W8-screens/`，文件名写进探针；**已由 W7c/W7d 覆盖的可引用不重跑**。
+⑤ 🔴 **三张表齐备**：功能清单（FR×可达性×证据×结论）/ 不移植清单核查（AC-9 四项）/ 待人工项清单。
+⑥ `grep -rn "import android\." shared/src/{jvmSharedMain,commonMain}` ⇒ **0**
+⑦ 🔴 **不得伪造结论**：探针里必须有一段「**本单未能验证的项**」，逐条写明原因。
+
+[5. 硬性禁止]
+- 不许为「让某功能看起来可达」而改产品行为/加假数据到产物路径（harness 桩只能用于离屏取证，且须标注）。
+- 不许引新依赖、不许改依赖版本、不许动不移植清单、不许删 `ROUTE_DETAIL` 注释。
+- 不许 `git add -A`。
+[提交] 2~4 个 commit（前缀 `feat(移植W8):`）。
+[收工] 探针 done + ≤350 字（结论 + commit hashes + ①–⑦ 实际结果 + 三张表摘要 + **本单未能验证的项**）

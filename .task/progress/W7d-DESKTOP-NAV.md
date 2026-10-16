@@ -71,3 +71,27 @@ Kotlin 硬约束：jvmSharedMain 有 `expect fun ArcoNavHost()` 时，androidMai
 3. 真登录后点「我的 → 关于」二级页：返回箭头出现、返回后停在「我的」原滚动位。
 4. 换账号（切到另一 uid）后应重建路由并停在最近停留的 tab（`DesktopTabMemory` 语义，与 Android V39-C 对齐）。
 5. 登录墙不受影响（W7c 已真渲染取证，本单未碰）；`login-*.png` 三张回归未破。
+
+---
+
+## ✅ 主代理独立终验（2026-10-17 00:2x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ①② 编译 | ✅ 全 BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **51/0/0**、shared desktop **329/0/0**、shared android **306/0/0**；**守恒 51+306 = 357** |
+| ⑥ 平台泄漏 | ✅ `jvmSharedMain`+`commonMain` `import android.` = **0** |
+| **④ Android 原件逐字不变** | ✅ `git show 9712610:.../ArcoNavHost.kt` vs `git show HEAD:shared/src/androidMain/.../ArcoNavHost.kt`：**`cmp` 逐字节相同** |
+| ⑦ 桌面 nav 零业务复制 | ✅ android actual 仅 8 行转发（`ArcoNavHostRoot()` → `ArcoNavHost()`），零路由决策 |
+| 截图 | ✅ **11 张**在 `.task/progress/W7d-screens/` |
+
+**🔴 桌面主界面目视确认**：`main-rail-1200x900.png` —— 左侧 **NavigationRail 四栏**（游玩/逐局记录/段位/我的，**宽度正常未被撑宽**）、标题「游玩」、个人卡（探针账号 000000000）、近 30 天分区、「还没有数据」空态 +「立即同步」按钮。⇒ **桌面主界面真可达，导航壳成立。**
+
+**对子代理「派单字面冲突」说明的裁定**：✅ **接受**。`expect` 函数不可能让 actual 同名且原文件一字不改（actual 必须带 `actual` 关键字）⇒ 用另名 `ArcoNavHostRoot()` 作 expect、原 `ArcoNavHost()` 保持 rename 100%，再由 8 行 actual 转发。**这是唯一能同时满足「expect 契约」与「Android 原件一字不改」的做法，正确。**
+
+**W7d 状态：done（主代理已终验）**
+
+**🎯 W7（Task 7 桌面壳与平台 actual）收官判定**：`:desktop` 已有 应用壳 + SyncTicker + 30 分钟定时同步 + 退出清理 + DPAPI 凭据 + device_id 文件 + PlatformEnv（`%APPDATA%\Arco`）+ 桌面 SyncOrchestrator/PeerRepository 装配 + 桌面图片加载 + 桌面备份文件对话框 + **桌面 state 驱动导航（rail/bar 断点 + 首访保活）**；`NotImplementedError` **0**；Android 侧**零改动**（导航原件逐字节相同）。
+**遗留（全部「待人工」，交 WT-SMOKE）**：真扫码登录 / 真登录后切 Tab 保状态 / rail↔bar 真窗目视 / TR-7.3 双端互导 / DPAPI 跨用户解密失败 / TR-7.4 交互自然度。
