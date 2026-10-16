@@ -5,10 +5,11 @@
 
 ## state: `running`
 
-- 当前：**W4-RES 进行中**（后台 task `xrWKRf`；Compose 资源迁移 —— 209 文案 + 20 drawable 入 `shared/src/commonMain/composeResources/`，并改 `:app` 里 259 处 `R.*` 调用点为 `Res.*`）
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → **W4 🔄** → W5 → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W5a-UI-LEAF 进行中**（后台 task `MYsHZu`；`ui/theme`(3) + `ui/components`(8) 入 shared —— **W5 的探针单**，目的是尽早暴露 Compose 版本对齐问题）
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → **W5a 🔄 → W5b → W5c** → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W4-RES`（丢失则重登记）
+- 守候登记：已 `--wait-done W5a-UI-LEAF`（丢失则重登记）
+- 🔴 **W4 子代理空转已处置**：工作已全部提交（3 commit）但进程仍跑 `TaskUpdate` 循环 30 分钟 ⇒ 主代理确认工作完成后 `Stop-Process` 停掉。**教训：子代理「干完不收工」是新失败模式，判据 = 探针已写「判定」+ 工作区干净 + 无新 commit。**
 
 ## 已完成（本次自主推进）
 1. `8430f95` 移植范围正交化
@@ -21,6 +22,10 @@
 8. **W3d1-GATEWAY ✅**（`OwnRecordsClient`+`LevelFullInfoClient`；`Log`→`ArcoLog`、`Base64`→`java.util.Base64`）
 9. **W3d2-SYNC ✅**（`SyncOrchestrator` 走 ArcoDatabase 式 Context 穿线；keepalive→androidMain；ArcoLog 补 3 参重载）
    - 🔴 **W3（Task 3 数据层）实质收官**：`data/**` 约 60 文件入 shared；357 用例全绿守恒；`jvmSharedMain` 零 `import android.`；**R8 通过**
+10. **W4-RES ✅**（`ui/theme`+`ui/components` 之外的资源层：209 文案 + 17 drawable 入 `shared/src/commonMain/composeResources/`；`:app` 16 个 UI 文件 **259 处 `R.*` → `Res.*`**，**不动任何 UI 文件**）
+    - 主代理终验：209 键与迁移前**逐字相同**；204 个被引用键**零缺失**；`R.*` 残留 **0**、`Res.*` 用法 **274** 处
+    - 🔴 20→17 的 drawable 偏差**有据**：3 个 `ic_launcher_*.xml` 被 `mipmap-anydpi-v26/*.xml` 与 `values-v31/themes.xml`(splash) 引用 ⇒ 必须留 `:app`
+    - 🔴 子代理**干完不收工**（工作全提交后进程仍空转 30 分钟）⇒ 主代理停掉（新失败模式，已记纪律）
 
 ## 🔴 org.json 裁决的**推翻与更正**（重要）
 - 先前裁决「不引 org.json 依赖、改 kotlinx.serialization 重写」——**已被实证推翻**。
