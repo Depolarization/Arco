@@ -4,11 +4,11 @@
 // 🔴 指标全部交给纯函数 summarize / buildTrendBuckets 计算，本类不做任何统计口径。
 package com.gimw.arco.ui.screens.home
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
+import kotlin.reflect.KClass
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
@@ -42,14 +42,13 @@ import java.time.LocalDateTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
-    app: Application,
     private val gameUid: String,
     private val clock: Clock = Clock.system(ArcoConstants.ZONE),
-) : AndroidViewModel(app) {
+) : ViewModel() {
 
-    private val windowPrefs = WindowPreferences(app)
-    private val settings = SettingsPreferences(app)
-    private val localRepo = LocalRepository(app)
+    private val windowPrefs = WindowPreferences()
+    private val settings = SettingsPreferences()
+    private val localRepo = LocalRepository()
 
     /**
      * 「今天」= 游戏天口径（T9 §7）：取自 clock（Asia/Shanghai）的 epoch 秒按分界回拨，便于替换成固定时钟做测试。
@@ -188,11 +187,11 @@ class HomeViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        fun factory(app: Application, gameUid: String): ViewModelProvider.Factory =
-            object : ViewModelProvider.AndroidViewModelFactory(app) {
+        fun factory(gameUid: String): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    HomeViewModel(app, gameUid) as T
+                override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T =
+                    HomeViewModel(gameUid) as T
             }
     }
 }

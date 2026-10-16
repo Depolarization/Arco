@@ -4,7 +4,6 @@
 // 🔴 同步只走 LocalSyncActions（Gate 层提供），本页不碰网络 / Orchestrator / AuthManager。
 package com.gimw.arco.ui.screens.home
 
-import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -111,7 +109,6 @@ private const val MILLIS_PER_DAY = 86_400_000L
 
 @Composable
 fun HomeScreen(onOpenDetail: () -> Unit) {
-    val app = LocalContext.current.applicationContext as Application
     val current = LocalAccounts.current.firstOrNull { it.isCurrent }
     if (current == null) {
         // §8.3 态 6：登录失效由 Gate 跳墙，本页只留白，代码路径不得崩。
@@ -120,7 +117,7 @@ fun HomeScreen(onOpenDetail: () -> Unit) {
     }
     val vm: HomeViewModel = viewModel(
         key = "home_${current.gameUid}",
-        factory = HomeViewModel.factory(app, current.gameUid),
+        factory = HomeViewModel.factory(current.gameUid),
     )
     HomeContent(vm, onOpenDetail)
 }

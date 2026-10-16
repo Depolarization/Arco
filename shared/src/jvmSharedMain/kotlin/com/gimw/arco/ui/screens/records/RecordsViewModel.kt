@@ -3,11 +3,11 @@
 // 🔴 profileOf 不能是 suspend：state 组装前一次 listProfiles() 预取，内存里查，禁止 runBlocking。
 package com.gimw.arco.ui.screens.records
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
+import kotlin.reflect.KClass
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.peers.createPeerRepository
@@ -37,14 +37,13 @@ data class RecordsUiState(
 )
 
 class RecordsViewModel(
-    app: Application,
     private val selfGameUid: String,
-) : AndroidViewModel(app) {
+) : ViewModel() {
 
-    private val localRepo = LocalRepository(app)
-    private val settings = SettingsPreferences(app)
-    private val peerRepo = createPeerRepository(app)
-    private val credentialStore = CredentialStore(app)
+    private val localRepo = LocalRepository()
+    private val settings = SettingsPreferences()
+    private val peerRepo = createPeerRepository()
+    private val credentialStore = CredentialStore()
 
     /** UI 主动选中的天；不在可选天列表里时（换关卡/切分界）自动回落到最近一天。 */
     private val heldDay = MutableStateFlow<LocalDate?>(null)
@@ -150,11 +149,11 @@ class RecordsViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        fun factory(app: Application, gameUid: String): ViewModelProvider.Factory =
-            object : ViewModelProvider.AndroidViewModelFactory(app) {
+        fun factory(gameUid: String): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    RecordsViewModel(app, gameUid) as T
+                override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T =
+                    RecordsViewModel(gameUid) as T
             }
     }
 }

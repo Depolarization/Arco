@@ -98,6 +98,11 @@ kotlin {
             // 版本与 :app / androidMain 一致（1.1.1），不新增版本轴。
             implementation("androidx.datastore:datastore-core:1.1.1")
             implementation("androidx.datastore:datastore-preferences-core:1.1.1")
+            // 🔴 W5b：三屏 ViewModel 用到 viewModel()/collectAsStateWithLifecycle()。
+            // 2.9.0 = :app 经 compose-bom 2025.09.00 在 debugRuntimeClasspath 上实际解析到的 lifecycle 版本
+            //（实测 :app:dependencies 得出），共享侧同值 ⇒ 运行时不产生第二套 lifecycle。
+            implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
+            implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
         }
         jvmSharedTest.dependencies {
             implementation(kotlin("test"))

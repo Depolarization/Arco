@@ -3,11 +3,11 @@
 // 🔴 「最长连胜」卡与首页总览同口径：窗口解析复用 data/window 的共享函数，保证两处数字一致（设计 §3.3）。
 package com.gimw.arco.ui.screens.rank
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
+import kotlin.reflect.KClass
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.window.WindowPreferences
@@ -21,13 +21,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 class RankViewModel(
-    app: Application,
     gameUid: String,
-) : AndroidViewModel(app) {
+) : ViewModel() {
 
-    private val localRepo = LocalRepository(app)
-    private val settings = SettingsPreferences(app)
-    private val windowPrefs = WindowPreferences(app)
+    private val localRepo = LocalRepository()
+    private val settings = SettingsPreferences()
+    private val windowPrefs = WindowPreferences()
 
     /** 「最长连胜」口径 = 首页同一生效窗口 + 忽略完成对局开关。 */
     private data class StreakCaliber(val window: TimeWindow, val ignoreFinished: Boolean)
@@ -73,11 +72,11 @@ class RankViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        fun factory(app: Application, gameUid: String): ViewModelProvider.Factory =
-            object : ViewModelProvider.AndroidViewModelFactory(app) {
+        fun factory(gameUid: String): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    RankViewModel(app, gameUid) as T
+                override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T =
+                    RankViewModel(gameUid) as T
             }
     }
 }

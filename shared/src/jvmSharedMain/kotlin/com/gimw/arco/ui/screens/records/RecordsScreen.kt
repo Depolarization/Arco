@@ -3,7 +3,6 @@
 // 🔴 scaffold 底色走 surface（本页要底色，与 GIGI 透明场景不同）；展开高系数 0.85 照 GIGI BoxWithConstraints 做法。
 package com.gimw.arco.ui.screens.records
 
-import android.app.Application
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -77,7 +75,6 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun RecordsScreen() {
-    val app = LocalContext.current.applicationContext as Application
     val current = LocalAccounts.current.firstOrNull { it.isCurrent }
     if (current == null) {
         // 态 6 同款：登录失效由 Gate 跳墙，本页只留白，代码路径不得崩。
@@ -86,7 +83,7 @@ fun RecordsScreen() {
     }
     val vm: RecordsViewModel = viewModel(
         key = "records_${current.gameUid}",
-        factory = RecordsViewModel.factory(app, current.gameUid),
+        factory = RecordsViewModel.factory(current.gameUid),
     )
     RecordsContent(vm, current)
 }

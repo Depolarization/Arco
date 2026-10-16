@@ -3,7 +3,6 @@
 // 🔴 本页零统计计算：数值全部来自 [RankUiState]（RankContract 纯函数产物）；分数→段位一律走 domain/rank 的 locate。
 package com.gimw.arco.ui.screens.rank
 
-import android.app.Application
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,8 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,7 +99,6 @@ private fun tierColorOf(tier: Int): Color {
 
 @Composable
 fun RankScreen() {
-    val app = LocalContext.current.applicationContext as Application
     val current = LocalAccounts.current.firstOrNull { it.isCurrent }
     if (current == null) {
         // 登录失效由 Gate 跳墙，本页只留白（与其他页同一处理）
@@ -109,7 +107,7 @@ fun RankScreen() {
     }
     val vm: RankViewModel = viewModel(
         key = "rank_${current.gameUid}",
-        factory = RankViewModel.factory(app, current.gameUid),
+        factory = RankViewModel.factory(current.gameUid),
     )
     RankContent(vm)
 }
@@ -414,9 +412,11 @@ private fun heroBadgeResOf(tier: Int): DrawableResource = when (RankTables.TIER_
 
 /** 宽屏（≥600dp）把内容宽度夹到 600dp，窄页满宽（与其他页一致）。 */
 @Composable
-private fun centeredMaxWidth(): Modifier =
-    if (LocalConfiguration.current.screenWidthDp >= 600) {
+private fun centeredMaxWidth(): Modifier {
+    val widthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    return if (widthDp >= 600.dp) {
         Modifier.fillMaxWidth().widthIn(max = 600.dp)
     } else {
         Modifier.fillMaxWidth()
     }
+}

@@ -2,7 +2,7 @@
 // 🔴 三态兜底：有 thumbKey 走 CDN 并忽略 avatarType（反例 Oscuro：f1=900002 却是自定义图）；
 // 无 thumbKey 按 f1 选占位图；加载失败/缺省一律默认占位图，不出破图。
 // 🔴 禁止用米游社 / 大世界头像，禁止自造色块或首字母。
-// W5a：远程加载（Coil2 + LocalContext 为 Android-only）抽成 expect 契约，actual 在各平台源集。
+// W5a：远程加载（Coil2 + Android 平台 context 取用为 Android-only）抽成 expect 契约，actual 在各平台源集。
 package com.gimw.arco.ui.components
 
 import androidx.compose.foundation.Image
