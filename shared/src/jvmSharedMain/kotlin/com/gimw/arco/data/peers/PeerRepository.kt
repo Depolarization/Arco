@@ -1,22 +1,13 @@
 package com.gimw.arco.data.peers
 
-import android.content.Context
-import com.gimw.arco.data.cloud.CloudAccess
-import com.gimw.arco.data.cloud.CloudBaseGateway
-import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.PublicGameRow
 import com.gimw.arco.data.gateway.CreatorHomeInfo
-import com.gimw.arco.data.local.ArcoDatabase
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
-import com.gimw.arco.data.settings.SettingsPreferences
-import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
 import com.gimw.arco.domain.model.mapResult
-import com.gimw.arco.domain.sync.CloudSyncInterval
-import kotlinx.coroutines.flow.first
 
 /** 每轮补源的家数上限：一页 peer 通常远少于此，超出留到下一轮（不做突发请求）。 */
 private const val MAX_PEER_PROFILE_FETCHES = 20
@@ -132,41 +123,5 @@ internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long)
         avatarFullKey = null,
         avatarThumbKey = info.avatarThumbKey,
         fetchedAt = nowSec,
-    )
-}
-
-// ------------------------------------------------------------------ Android 接线
-
-private class RoomPeerStore(context: Context) : PeerStore {
-
-    private val database = ArcoDatabase.getInstance(context)
-
-    override suspend fun saveMatches(rows: List<MatchEntity>) {
-        database.matchDao().insertAll(rows)
-    }
-
-    override suspend fun saveProfiles(rows: List<ProfileEntity>) {
-        database.profileDao().insertIgnore(rows)
-    }
-
-    override suspend fun knownProfileUids(): Set<String> =
-        database.profileDao().uidsWithData().toSet()
-}
-
-fun createPeerRepository(context: Context): PeerRepository {
-    val app = context.applicationContext
-    val settings = SettingsPreferences(app)
-    val gateway: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl())
-    return PeerRepository(
-        gateway,
-        RoomPeerStore(app),
-        // 判据 = 用户档位放行 ∧ 云通道可用（Edge Function 可达 ∧ 拿到 JWT）。
-        // 🔴 [CloudAccess.probe] 自带缓存（正例到票面到期、负例 60s 冷却）⇒ 拉数据不会因为开关本身反复探测。
-        cloudEnabled = { selfGameUid ->
-            CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) &&
-                CloudAccess.Shared.probe(selfGameUid)
-        },
-        // 复用同步链路的同一个网关实例（同一条 token 缓存、同一份节流预算），不另起一套鉴权。
-        homeInfo = { uid -> SyncOrchestrator.get(app).fetchHomeInfo(uid) },
     )
 }
