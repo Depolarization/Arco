@@ -80,3 +80,27 @@ P0 闸在服务端且客户端零绕过（`service_role` 命中 0）。门槛①
 1. `ArcoNavHostRoot.desktop.kt`：`DesktopNavShell` 新增 `startSecondary: String? = null`（默认 null ⇒ 生产调用点逐字不变；与 W7d `initialTab` 同「harness 直达」模式）。
 2. `ScreenshotHarness.kt`：MainCase 增 `secondary`/`dark` 字段 + 5 个新用例（about 亮/暗、seasons、home 暗、my 暗）+ 覆盖范围注释更新。
 3. 未引任何依赖、未改任何版本、未动不移植清单、未删 `ROUTE_DETAIL` 注释、未 `git add -A`。
+
+---
+
+## ✅ 主代理独立终验（2026-10-17 00:4x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`（删 test-results 强制重跑）
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ①② 编译 | ✅ 全 BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **51 / 0 fail / 0 err / 0 skipped**、shared android **306 / 0 / 0 / 0**；**守恒 51+306 = 357** |
+| ⑥ 平台泄漏 | ✅ `jvmSharedMain`+`commonMain` `import android.` = **0** |
+| 云端常量照搬 | ✅ `CloudBaseHttp.kt` 引用 `ArcoConstants` 的五常量符号 **3 处**（零硬编码分叉） |
+| 云盐残留 | ✅ **0** |
+| AC-9 不移植清单 | ✅ `:app` main 文件 **17**（不变）；`ArcoNavHost`（androidMain）里 `ROUTE_DETAIL` 注释 **2 处**仍在 |
+| 截图 | ✅ 本单 **5 张** + W7c/W7d 14 张引用 |
+
+**主代理对三处 spec 字面冲突的裁定**：
+1. ✅ **接受「`DetailEntryRow` 随 HomeScreen 迁入 shared」**：它是 `HomeScreen.kt` 内的 `private` composable，文件必须整迁，且**死代码纪律禁止移除**。**意图（功能不移植）成立**——桌面 `HomeScreen(onOpenDetail = {})` 是 no-op、Android 入口本就注释。**letter 不可能、intent 成立。**
+2. ✅ **接受「`deriveKey/PBKDF2` 误中 `BackupCodec`」的区分**：那是 FR-10 导出容器的**本地口令 KDF**（spec 原文即要求），与**已作废的云盐链无关**。子代理没有把误报当「有盐」上报，也没有忽略它——**正确**。
+3. ✅ **接受「spec 写 12 文件、实测 15」**：spec 计数过期，以实测 15 为准（已在此留痕更正）。
+
+**W8 状态：done（主代理已终验）**
+**⇒ 「本单未能验证的」= 表三 10 项，全部需真凭据/真交互，一律待人工，未伪造任何成功。**

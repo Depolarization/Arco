@@ -1,0 +1,48 @@
+[角色] 你是 W9-PACKAGE 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W9-PACKAGE.md（开工 doing，收工 done）。**先读 W8 探针**（三张表、待人工项、云端举证）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**。
+[权威依据] `.trae/specs/windows-port/spec.md` Task 9 + §Goals「产出免安装绿色 ZIP（含运行时），解压即用」+ §Non-Goals「不做 MSI/EXE 安装包」。
+
+[本单目标] 产出**可交付的绿色 ZIP** + 项目收尾。这是最后一个码务单。
+
+[1. 绿色 ZIP（含运行时，解压即用）]
+- 🔴 **优先 `jpackage --type app-image`**（产出「目录 + 自带运行时 + exe 启动器」），再把该目录打成 ZIP。
+  - **不产出 MSI/EXE 安装包**（Non-Goals）⇒ 只用 `app-image` 类型。
+  - `--name Arco`、`--icon`（用现有图标）、`--main-jar` / `--main-class` 指向 `:desktop` 的可运行产物。
+  - 运行时用 `--runtime-image` 或让 jpackage 用当前 JDK 21（若本机 JDK 21 非 jlink 镜像，按实际可用方式处理并在探针写明）。
+- 🔴 **体积目标 ≤ 80 MB**（spec/summary 的要求）。若超，先用 `jdeps`/压缩与模块裁剪（`--add-modules` 只留必要模块）收敛；**不许**为压体积砍掉功能。
+- 🔴 **ZIP 内容**：目录名带版本号（如 `Arco-1.0.0-windows-x64/`），内含 exe、自带运行时、`README.txt`（双击哪个、系统要求、数据目录 `%APPDATA%\Arco` 位置）。
+
+[2. 干净环境启动验证]
+- 🔴 **不能只报「打包成功」**：把 ZIP 解压到**一个全新临时目录**，从那里启动
+  - 至少验到「**窗口真起来 + 登录墙渲染**」这一步（离屏/截图或真窗口日志）。
+  - 若 headless 限制无法真弹窗，用**日志断言**「应用启动完成、进入登录墙」并如实标注。
+- 🔴 **不得**依赖工程目录里的资源/凭据（证明「解压即用」）。
+
+[3. 项目收尾]
+- 版本号：`versionName`/`versionCode` 在 `:app` 与 `:desktop`（`PlatformEnv.desktop` 的 `DESKTOP_VERSION_*`）**保持一致**（裁决③复用）⇒ 本单把桌面常量与 `:app` 对齐，并在探针写明「以后改版本要同步哪两处」。
+- 🔴 **不引入、不修改任何云盐**；🔴 **不引新依赖、不改依赖版本**。
+- 清理：`desktop/.task` 之类的临时产物不得进 ZIP、不得入库。
+
+[4. 验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug :app:assembleRelease` ⇒ BUILD SUCCESSFUL（🔴 `assembleRelease` 需要签名口令——**从用户环境变量读 `ARCO_STORE_PASSWORD`/`ARCO_KEY_PASSWORD`/`ARCO_KEY_ALIAS`**，无则只在探针记录「未验 release 签名」，**不得伪造**）
+③ 三套测试 0 failures/0 errors；🔴 **`app + shared(android) = 357`（守恒）**
+④ 🔴 **ZIP 产物**：路径 + 体积（≤80MB）写进探针；**ZIP 本身不入库**（放桌面或 `.agent_work/out/`）。
+⑤ 🔴 **解压即用证据**：全新临时目录解压 → 启动 → 窗口/登录墙成立的证据（截图或日志摘录）。
+⑥ 🔴 **ZIP 内容清单**：`unzip -l` 输出写进探针（证明含运行时）。
+⑦ `grep -rn "import android\." shared/src/{jvmSharedMain,commonMain}` ⇒ **0**
+⑧ 🔴 **版本一致性**：`:app` 与 `PlatformEnv.desktop` 的 versionName/versionCode 相同（写进探针）。
+
+[5. 🔴 人工复测项（本机不可自动化，写进探针）
+- **干净机器（无 JDK）解压即用**（本机有 JDK，无法证明「客户机无 JRE」场景——只能证明 ZIP 自带运行时**存在**）。
+- **TR-7.4 桌面交互自然度** rubric ≥4（真窗目视）。
+- 其余沿用 W8 表三的 10 项。
+
+[硬性禁止]
+- 不许做 MSI/EXE 安装包；不许为压体积砍功能；不许引新依赖/改版本。
+- 不许动不移植清单；不许删 `ROUTE_DETAIL` 注释。
+- 不许 `git add -A`；ZIP 与产物不入库。
+[提交] 2~4 个 commit（前缀 `feat(移植W9):`）。
+[收工] 探针 done + ≤300 字（结论 + commit hashes + ①–⑧ 实际结果 + **ZIP 路径体积内容清单** + 解压即用证据 + 人工复测项）
