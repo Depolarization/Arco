@@ -26,8 +26,11 @@ import java.util.Locale
  *   [PREFS_NAME] 本来就是同一个 prefs 文件，所以进程级（companion）锁才是正确的粒度。
  * - `apply()` 异步写盘、失败不可知，「持久化」会退化成尽力而为；写失败时内存里那个值
  *   下次冷启动就不存在了，届时会生成一个全新的 device_id。
+ *
+ * 🔴 W3b：本类是 [DeviceIdStore] 契约的 Android actual，逻辑与迁移前逐字一致；仅改类名并实现接口。
+ *   调用点 `DeviceIdProvider(app)` 由文件末尾同名工厂函数承接。
  */
-class DeviceIdProvider(context: Context) {
+class AndroidDeviceIdStore(context: Context) : DeviceIdStore {
 
     companion object {
         private const val PREFS_NAME = "arco_device_identity"
@@ -44,7 +47,7 @@ class DeviceIdProvider(context: Context) {
     private val appContext = context.applicationContext
 
     /** 生成或读取本机 device_id，冷启动后返回同一个值。 */
-    suspend fun deviceId(): String = withContext(Dispatchers.IO) {
+    override suspend fun deviceId(): String = withContext(Dispatchers.IO) {
         mutex.withLock {
             val prefs = prefs()
             val existing = prefs.getString(KEY_DEVICE_ID, null)
@@ -61,7 +64,7 @@ class DeviceIdProvider(context: Context) {
     }
 
     /** 客户端类型标识，与 device_id 同属设备指纹，供 header 使用。 */
-    suspend fun clientType(): String = CLIENT_TYPE_ANDROID
+    override suspend fun clientType(): String = CLIENT_TYPE_ANDROID
 
     private fun prefs(): SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -74,3 +77,9 @@ class DeviceIdProvider(context: Context) {
         return sb.toString()
     }
 }
+
+/**
+ * `DeviceIdProvider(app)` 调用点入口（AppGate / SyncOrchestrator）。类名 + 同名工厂函数并存，
+ * `import com.gimw.arco.data.auth.DeviceIdProvider` 带入本顶层函数，解析到工厂返回 [DeviceIdStore]（实际 [AndroidDeviceIdStore]）。
+ */
+fun DeviceIdProvider(context: Context): DeviceIdStore = AndroidDeviceIdStore(context)

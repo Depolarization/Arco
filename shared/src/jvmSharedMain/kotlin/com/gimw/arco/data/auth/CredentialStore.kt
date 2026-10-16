@@ -1,0 +1,44 @@
+package com.gimw.arco.data.auth
+
+/**
+ * 凭据加密存储契约（W3b 平台边界）。
+ *
+ * 🔴 具体实现（Android Keystore AES-256-GCM + SharedPreferences / 桌面端 DPAPI）留在各平台源集：
+ * - androidMain `AndroidCredentialStore` = 迁移前逐字逻辑（别名/密文格式/commit 语义/降级策略一律不变）；
+ * - 调用点 `CredentialStore(app)` 由 androidMain 同名工厂函数 [com.gimw.arco.data.auth.CredentialStore] 承接
+ *   （照 W3a `LocalRepository` 先例：`import` 同带类型与顶层函数）。
+ *
+ * 桌面端 DPAPI actual 由 W7 提供；本单共享层只按接口注入（AuthManager 不 new 实现），故 desktop 无实现也能编译。
+ *
+ * 语义红线（全部由实现保证）：磁盘上绝不明文、读取失败安全降级为「未登录」、全类不打凭据明文进日志。
+ */
+interface CredentialStore {
+
+    /** 由登录身份派生隔离键（单向、稳定、不含明文）；无任何身份字段时抛 [IllegalArgumentException]。 */
+    fun accountKeyFor(
+        gameUid: String?,
+        accountId: String? = null,
+        cookieString: String? = null,
+        loginToken: String? = null,
+    ): String
+
+    /** 当前活跃账户键；没有则 null（未登录）。 */
+    suspend fun activeAccountKey(): String?
+
+    suspend fun setActiveAccount(accountKey: String)
+
+    /** 已保存的账户键列表（哈希值，非明文 UID），供多账户切换。 */
+    suspend fun savedAccountKeys(): List<String>
+
+    /** 加密写入整条凭据；不改活跃账户。返回是否落盘成功。 */
+    suspend fun save(credential: StoredCredential): Boolean
+
+    /** 只清 `ugc_token` 的非破坏性原子操作；返回是否真的改变了盘上状态。 */
+    suspend fun clearUgcToken(accountKey: String? = null): Boolean
+
+    /** 解密读取；[accountKey] 为空时读活跃账户；任何异常降级为 null（未登录）。 */
+    suspend fun load(accountKey: String? = null): StoredCredential?
+
+    /** 清除指定账户（默认活跃账户）的密文与密钥；若为活跃账户一并清活跃键。 */
+    suspend fun clear(accountKey: String? = null)
+}

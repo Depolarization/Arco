@@ -1,6 +1,6 @@
 package com.gimw.arco.data.auth
 
-import android.util.Log
+import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -55,7 +55,7 @@ import kotlinx.serialization.json.put
  */
 class QrLoginSession(
     private val http: AuthHttp = AuthHttp(),
-    private val deviceIdProvider: DeviceIdProvider? = null,
+    private val deviceIdProvider: DeviceIdStore? = null,
     pollIntervalMillis: Long = DEFAULT_POLL_INTERVAL_MS,
     private val maxPollingMillis: Long = DEFAULT_MAX_POLLING_MS,
 ) {
@@ -224,7 +224,7 @@ class QrLoginSession(
         //   2) 首次查询一旦抛异常、或 status 取值落到 Unknown，立刻走 Failed
         //      ⇒ firstQr 以 null 完成 ⇒ **二维码永远不出现**，只显示「二维码内容缺失」。
         //   码已经到手就该先画出来；轮询只负责发现「是否被扫」，其失败只影响状态提示。
-        Log.i(QR_LOG_TAG, "createQRLogin 成功：ticket 已下发，开始轮询")
+        ArcoLog.i(QR_LOG_TAG, "createQRLogin 成功：ticket 已下发，开始轮询")
         if (!cancelled) {
             emit(QrState.WaitingForScan(qr.qrContent, deadline, null), onState)
         }
@@ -343,11 +343,11 @@ class QrLoginSession(
                 else -> null
             }
             if (terminalPhase != null) {
-                Log.i(QR_LOG_TAG, "轮询终态：retcode=$retcode（过期或取消），非登录失败")
+                ArcoLog.i(QR_LOG_TAG, "轮询终态：retcode=$retcode（过期或取消），非登录失败")
                 return QrStatus(terminalPhase, rawStatus, null)
             }
             // 其余非 0 码才是真错误：按既有分类抛异常，由 runSession 分流。
-            Log.w(QR_LOG_TAG, "轮询错误：retcode=$retcode")
+            ArcoLog.w(QR_LOG_TAG, "轮询错误：retcode=$retcode")
             throw AuthHttp.AuthException(
                 http.classifyRetcode(retcode),
                 "服务返回错误码 $retcode",
@@ -376,7 +376,7 @@ class QrLoginSession(
                 ?: setCookieString?.let { extractCookieValue(it, "account_id_v2") }
                 ?: setCookieString?.let { extractCookieValue(it, "ltuid") }
 
-            Log.i(
+            ArcoLog.i(
                 QR_LOG_TAG,
                 "扫码确认：tokens 含 stoken=${stoken != null}，user_info 含 mid=${mid != null}，" +
                     "含 aid=${aid != null}，Set-Cookie 数=${setCookies.size}",

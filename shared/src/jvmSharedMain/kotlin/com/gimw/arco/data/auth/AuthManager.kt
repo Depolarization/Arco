@@ -1,8 +1,7 @@
 package com.gimw.arco.data.auth
 
-import android.content.Context
-import android.os.SystemClock
-import android.util.Log
+import com.gimw.arco.platform.ArcoLog
+import com.gimw.arco.platform.elapsedRealtimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,8 +53,8 @@ import java.net.URLEncoder
  * stoken / authkey / ugc_token 只进内存与 [CredentialStore] 密文，不进日志、不进异常消息。
  */
 class AuthManager(
-    context: Context,
-    private val deviceIdProvider: DeviceIdProvider,
+    context: Any? = null,
+    private val deviceIdProvider: DeviceIdStore,
     private val credentialStore: CredentialStore,
     private val http: AuthHttp = AuthHttp(),
 ) {
@@ -188,7 +187,7 @@ class AuthManager(
     /**
      * 本进程见过的最大单调时钟值，用于检测墙钟回拨。
      *
-     * [SystemClock.elapsedRealtime] 只会单调递增（设备重启/关机后才归零），
+     * [elapsedRealtimeMillis] 只会单调递增（设备重启/关机后才归零），
      * 而 [System.currentTimeMillis] 可被用户或系统往回拨。
      * 因此：若本次读到的 `elapsedRealtime` **小于**上次记录的值，说明墙钟被往回拨了，
      * 此刻所有依赖 `currentTimeMillis()` 的到期判断都不可信，必须强制重取 token。
@@ -209,7 +208,7 @@ class AuthManager(
      * 远小于「用一个已被作废的 token 反复失败」的后果。这个取舍是刻意的。
      */
     private fun clockWentBackwards(record: StoredCredential): Boolean {
-        val elapsed = SystemClock.elapsedRealtime()
+        val elapsed = elapsedRealtimeMillis()
         val wentBack = elapsed < lastElapsedRealtime
         lastElapsedRealtime = maxOf(lastElapsedRealtime, elapsed)
         if (wentBack) return true
@@ -278,7 +277,7 @@ class AuthManager(
                 stokenExpireAt = 0L, // 生命周期未实测（已观测 ≥5 天），不假装知道
                 updatedAt = System.currentTimeMillis(),
                 // 同时记录单调时钟锚点，供以后检测墙钟回拨（见 clockWentBackwards）。
-                updatedAtElapsedRealtime = SystemClock.elapsedRealtime(),
+                updatedAtElapsedRealtime = elapsedRealtimeMillis(),
                 stokenCookie = stokenCookie,
                 // 区服以官方下发为准（ugc_token 响应带回），其次取角色发现结果。
                 region = exchanged.region ?: resolvedRegion,
@@ -294,7 +293,7 @@ class AuthManager(
             lastError = null
             // 成功路径也要留痕：原先 login 全程零日志，「换票成功」与「根本没调用」在 logcat 里长得一样。
             // 只记掩码 UID 与到期时间，不含任何凭据值。
-            Log.i(TAG, "login 成功：uid=${record.uidMasked()} token 到期=${record.ugcTokenExpireAt}")
+            ArcoLog.i(TAG, "login 成功：uid=${record.uidMasked()} token 到期=${record.ugcTokenExpireAt}")
             LoginResult.Success(accountKey, record.uidMasked(), record.ugcTokenExpireAt)
         } catch (e: AuthHttp.AuthException) {
             lastError = stateForFailure(e.code, e.message)
@@ -406,9 +405,9 @@ class AuthManager(
         recordCache.invalidate()
         if (changed) {
             // 与全类口径一致：只记布尔，零明文凭据。
-            Log.i(TAG, "ugc_token 已作废（读盘最新→只清token→非破坏性落盘）：账号/stoken/Keystore 未动=true")
+            ArcoLog.i(TAG, "ugc_token 已作废（读盘最新→只清token→非破坏性落盘）：账号/stoken/Keystore 未动=true")
         } else {
-            Log.d(TAG, "ugc_token 作废：盘上记录本就无有效 token 或读不到，状态未改变")
+            ArcoLog.d(TAG, "ugc_token 作废：盘上记录本就无有效 token 或读不到，状态未改变")
         }
         changed
     }
@@ -464,7 +463,7 @@ class AuthManager(
         // 重取是「用户看不见的动作」，而「本地 TTL 说有效」与「官方已不认这条 token」可以同时成立；
         // 不留痕就永远分不清「没重取」/「重取失败」/「重取成功但官方仍拒」。只打布尔/长度/毫秒，零明文。
         val oldToken = record.ugcToken
-        Log.i(
+        ArcoLog.i(
             TAG,
             "重取触发：剩余毫秒=${record.ugcTokenExpireAt - System.currentTimeMillis()} " +
                 "旧tokenLen=${oldToken?.length ?: 0} 有stokenCookie=${!record.stokenCookie.isNullOrBlank()} " +
@@ -489,7 +488,7 @@ class AuthManager(
                 region = record.region ?: DEFAULT_REGION,
             )
         } catch (e: AuthHttp.AuthException) {
-            Log.w(TAG, "重取失败：code=${e.code} rc=${e.retcode}")
+            ArcoLog.w(TAG, "重取失败：code=${e.code} rc=${e.retcode}")
             lastError = stateForFailure(e.code, e.message)
             // 已登录，只是这次向官方换取被拒 / 网络失败 ⇒ 不是「没登录」，不得引导扫码。
             // NETWORK_FAILED 之外的分类码都是官方**明确**给出的结论（含 -100 这类凭据拒绝），
@@ -501,7 +500,7 @@ class AuthManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "重取失败：异常=${e.javaClass.simpleName}")
+            ArcoLog.w(TAG, "重取失败：异常=${e.javaClass.simpleName}")
             lastError = AuthState.TransientFailure("token 续期失败")
             return FreshToken.Failed(UgcCredentialFailure.RefreshFailed)
         }
@@ -509,11 +508,11 @@ class AuthManager(
             ugcToken = fresh.token,
             ugcTokenExpireAt = fresh.expireAtMillis,
             updatedAt = System.currentTimeMillis(),
-            updatedAtElapsedRealtime = SystemClock.elapsedRealtime(),
+            updatedAtElapsedRealtime = elapsedRealtimeMillis(),
             region = fresh.region ?: record.region,
         )
         if (!credentialStore.save(updated)) {
-            Log.w(TAG, "重取拿到新 token 但落盘失败")
+            ArcoLog.w(TAG, "重取拿到新 token 但落盘失败")
             // 换取成功、落盘失败。诚实标注：save 的失败分支按既有语义会 deleteEntries（清该账户密文 +
             // Keystore 密钥），所以这**不**是「登录态一定还在」——交给第三档独立文案，既不谎报存活、
             // 也不无条件赶用户扫码。本类不改 save() 的失败清理语义（那是 M5 明示保留项）。
@@ -522,7 +521,7 @@ class AuthManager(
         recordCache.put(updated)
         lastError = null
         // 静默续期是「用户看不见的成功」，不留痕就无法与「压根没续期」区分。
-        Log.i(
+        ArcoLog.i(
             TAG,
             "ugc_token 续期成功：uid=${updated.uidMasked()} 新tokenLen=${updated.ugcToken?.length ?: 0} " +
                 "与旧值不同=${updated.ugcToken != oldToken}",
@@ -760,12 +759,12 @@ class AuthManager(
         when {
             // 官方**明确**回了非 0：这一层就是换不出来。只记 retcode，不含任何凭据。
             retcode != null && retcode != 0 -> {
-                Log.w(TAG, "ltoken 派生失败 retcode=$retcode")
+                ArcoLog.w(TAG, "ltoken 派生失败 retcode=$retcode")
                 DerivedLayerValue(null, DerivationVerdict.Rejected)
             }
             // 响应里没有 retcode：与协议假设不符，不足以断言官方拒绝 ⇒ 保守按不阻断处理。
             retcode == null -> {
-                Log.w(TAG, "ltoken 派生：响应缺少 retcode 字段")
+                ArcoLog.w(TAG, "ltoken 派生：响应缺少 retcode 字段")
                 DerivedLayerValue(null, DerivationVerdict.Transient)
             }
             else -> {
@@ -773,7 +772,7 @@ class AuthManager(
                 // rc=0 却取不到值：只说明**本工程的取值键**没命中（键名未经全量实测），
                 // 不是官方的拒绝结论 ⇒ 同样不阻断。
                 if (value.isNullOrBlank()) {
-                    Log.w(TAG, "ltoken 派生：rc=0 但未取到 token 字段")
+                    ArcoLog.w(TAG, "ltoken 派生：rc=0 但未取到 token 字段")
                     DerivedLayerValue(null, DerivationVerdict.Transient)
                 } else DerivedLayerValue(value, DerivationVerdict.Derived)
             }
@@ -781,7 +780,7 @@ class AuthManager(
     } catch (e: CancellationException) {
         throw e
     } catch (e: AuthHttp.AuthException) {
-        Log.w(TAG, "ltoken 派生失败：code=${e.code} rc=${e.retcode}")
+        ArcoLog.w(TAG, "ltoken 派生失败：code=${e.code} rc=${e.retcode}")
         DerivedLayerValue(
             null,
             if (e.code == AuthErrorCode.NETWORK_FAILED) DerivationVerdict.Transient
@@ -825,12 +824,12 @@ class AuthManager(
             )
             val rc = root.intOf("retcode")
             if (rc != 0) {
-                Log.w(TAG, "ltoken_v2 exchange 失败 retcode=$rc")
+                ArcoLog.w(TAG, "ltoken_v2 exchange 失败 retcode=$rc")
                 return null
             }
             val data = root.objOf("data")
             if (data == null) {
-                Log.w(TAG, "ltoken_v2 exchange rc=0 但无 data")
+                ArcoLog.w(TAG, "ltoken_v2 exchange rc=0 但无 data")
                 return null
             }
             // 诊断：只记「有哪些键、值是什么类型」，**绝不记值本身**。
@@ -839,7 +838,7 @@ class AuthManager(
             }
             val flat = data.firstNonEmpty(*LTOKEN_KEYS)
             if (flat != null) {
-                Log.i(TAG, "ltoken_v2 exchange 成功（扁平键）shape=$shape")
+                ArcoLog.i(TAG, "ltoken_v2 exchange 成功（扁平键）shape=$shape")
                 return flat
             }
             // 嵌套形态：data.token / data.token_v2 是对象，token 值在其内部。
@@ -847,16 +846,16 @@ class AuthManager(
                 val inner = data.objOf(key) ?: continue
                 val v = inner.firstNonEmpty("token", "token_value", "value", *LTOKEN_KEYS)
                 if (!v.isNullOrBlank()) {
-                    Log.i(TAG, "ltoken_v2 exchange 成功（嵌套 data.$key）shape=$shape")
+                    ArcoLog.i(TAG, "ltoken_v2 exchange 成功（嵌套 data.$key）shape=$shape")
                     return v
                 }
             }
-            Log.w(TAG, "ltoken_v2 exchange rc=0 但未找到 token 字段 shape=$shape")
+            ArcoLog.w(TAG, "ltoken_v2 exchange rc=0 但未找到 token 字段 shape=$shape")
             null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "ltoken_v2 exchange 异常 ${e.javaClass.simpleName}")
+            ArcoLog.w(TAG, "ltoken_v2 exchange 异常 ${e.javaClass.simpleName}")
             null
         }
     }
@@ -943,7 +942,7 @@ class AuthManager(
             if (result != null) {
                 creatorCookieCache = stokenCookie to result
                 // 只记「派成没派成」这一布尔事实，不含 cookie_token / account_id 值。
-                Log.i(TAG, "cookie_token 派生成功，创作者中心 Cookie 就绪")
+                ArcoLog.i(TAG, "cookie_token 派生成功，创作者中心 Cookie 就绪")
             }
         } finally {
             // 无论成功、失败还是被取消，都必须交出在飞标记并唤醒等待方，
@@ -979,18 +978,18 @@ class AuthManager(
         val retcode = root.intOf("retcode")
         when {
             retcode != null && retcode != 0 -> {
-                Log.w(TAG, "cookie_token 派生失败 retcode=$retcode")
+                ArcoLog.w(TAG, "cookie_token 派生失败 retcode=$retcode")
                 DerivedLayerValue(null, DerivationVerdict.Rejected)
             }
             // 与 [deriveLToken] 同一保守口径：响应形态与假设不符 ≠ 官方拒绝，不阻断。
             retcode == null -> {
-                Log.w(TAG, "cookie_token 派生：响应缺少 retcode 字段")
+                ArcoLog.w(TAG, "cookie_token 派生：响应缺少 retcode 字段")
                 DerivedLayerValue(null, DerivationVerdict.Transient)
             }
             else -> {
                 val value = root.objOf("data")?.firstNonEmpty("cookie_token", "cookie_token_v2")
                 if (value.isNullOrBlank()) {
-                    Log.w(TAG, "cookie_token 派生：rc=0 但未取到 cookie_token 字段")
+                    ArcoLog.w(TAG, "cookie_token 派生：rc=0 但未取到 cookie_token 字段")
                     DerivedLayerValue(null, DerivationVerdict.Transient)
                 } else DerivedLayerValue(value, DerivationVerdict.Derived)
             }
@@ -998,14 +997,14 @@ class AuthManager(
     } catch (e: CancellationException) {
         throw e
     } catch (e: AuthHttp.AuthException) {
-        Log.w(TAG, "cookie_token 派生失败：code=${e.code} rc=${e.retcode}")
+        ArcoLog.w(TAG, "cookie_token 派生失败：code=${e.code} rc=${e.retcode}")
         DerivedLayerValue(
             null,
             if (e.code == AuthErrorCode.NETWORK_FAILED) DerivationVerdict.Transient
             else DerivationVerdict.Rejected,
         )
     } catch (e: Exception) {
-        Log.w(TAG, "cookie_token 派生异常 ${e.javaClass.simpleName}")
+        ArcoLog.w(TAG, "cookie_token 派生异常 ${e.javaClass.simpleName}")
         DerivedLayerValue(null, DerivationVerdict.Transient)
     }
 
@@ -1078,7 +1077,7 @@ class AuthManager(
             }
         }
 
-        Log.i(
+        ArcoLog.i(
             TAG,
             "creatorCookieCandidates: 候选=${out.size} " +
                 "stokenCookie=${!stokenCookie.isNullOrBlank()} stoken=${!stoken.isNullOrBlank()} " +
@@ -1169,7 +1168,7 @@ class AuthManager(
         headers["DS"] = DsSigner.ds2(DsSigner.SALT_CT5, body = "", query = rawQuery)
         val deviceIdValue = deviceIdProvider.deviceId()
         // token 与 device_id 强绑定：只打长度、绝不打值，否则「绑定不符」与「token 过期」在日志里无法区分。
-        Log.i(TAG, "ugc_token 换取带的 device_id 长度=${deviceIdValue.length}")
+        ArcoLog.i(TAG, "ugc_token 换取带的 device_id 长度=${deviceIdValue.length}")
         headers["x-rpc-device_id"] = deviceIdValue
 
         val root = http.getJsonRawQuery(AuthHttp.HOST_UGC_API, PATH_UGC_TOKEN, rawQuery, headers)

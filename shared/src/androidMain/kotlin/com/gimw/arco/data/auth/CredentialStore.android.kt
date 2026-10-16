@@ -28,8 +28,11 @@ import javax.crypto.spec.GCMParameterSpec
  * - 读取失败（密钥被清除、密文被篡改、Keystore 不可用）一律安全降级为「未登录」：
  *   清掉该账户残留条目并返回 null，不崩溃、不返回明文。
  * - 全类不写任何日志，异常只保留控制流，避免凭据明文进 logcat。
+ *
+ * 🔴 W3b：本类是 [CredentialStore] 契约的 Android actual，逻辑与迁移前逐字一致；仅改类名并实现接口。
+ *   调用点 `CredentialStore(app)` 由文件末尾同名工厂函数承接（[CredentialStore] 类型 + 顶层函数同名）。
  */
-class CredentialStore(context: Context) {
+class AndroidCredentialStore(context: Context) : CredentialStore {
 
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -55,11 +58,11 @@ class CredentialStore(context: Context) {
      * 由登录身份派生隔离键（单向、稳定、不含明文）。
      * UID 为空时退化为 stoken / loginToken 的哈希，保证同一账户多次调用得到同一个值。
      */
-    fun accountKeyFor(
+    override fun accountKeyFor(
         gameUid: String?,
-        accountId: String? = null,
-        cookieString: String? = null,
-        loginToken: String? = null,
+        accountId: String?,
+        cookieString: String?,
+        loginToken: String?,
     ): String {
         // 优先级刻意保持 gameUid 在最前：这样已登录用户的派生键**不会**因新增候选而改变
         // （旧密文的 accountKey 一旦变化，load(activeAccountKey) 就再也读不到原记录）。
@@ -69,11 +72,11 @@ class CredentialStore(context: Context) {
     }
 
     /** 当前活跃账户键；没有则 null（未登录）。 */
-    suspend fun activeAccountKey(): String? = withContext(Dispatchers.IO) {
+    override suspend fun activeAccountKey(): String? = withContext(Dispatchers.IO) {
         mutex.withLock { prefs.getString(KEY_ACTIVE_ACCOUNT, null) }
     }
 
-    suspend fun setActiveAccount(accountKey: String) = withContext(Dispatchers.IO) {
+    override suspend fun setActiveAccount(accountKey: String) = withContext(Dispatchers.IO) {
         // 用 commit 而不是 apply：本方法和 save() 是两次独立提交，apply 的异步写失败不可知，
         // 会出现「密文落盘成功、active_account 丢失」的半写状态——savedAccountKeys() 还能列出
         // 这条孤立密文，但 load(null) 永远读不到，用户既无法恢复也无法清除。
@@ -86,7 +89,7 @@ class CredentialStore(context: Context) {
     }
 
     /** 已保存的账户键列表（哈希值，非明文 UID），供多账户切换。 */
-    suspend fun savedAccountKeys(): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun savedAccountKeys(): List<String> = withContext(Dispatchers.IO) {
         mutex.withLock { accountKeysLocked() }
     }
 
@@ -104,7 +107,7 @@ class CredentialStore(context: Context) {
      * 避免「密文存在但不可用」。这与 [clearUgcToken] 的**非破坏性**落盘刻意不同 —— 后者绝不能因
      * 一次写盘失败就删掉仍完好的登录凭据。
      */
-    suspend fun save(credential: StoredCredential): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun save(credential: StoredCredential): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock { saveLocked(credential) }
     }
 
@@ -122,7 +125,7 @@ class CredentialStore(context: Context) {
      *
      * @return 是否真的改变了**盘上**状态；已是失效态 / 读不到记录 → false（调用方据此避免无谓重签）。
      */
-    suspend fun clearUgcToken(accountKey: String? = null): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun clearUgcToken(accountKey: String?): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
             val record = loadLocked(accountKey) ?: return@withLock false
             if (record.ugcToken.isNullOrEmpty() && record.ugcTokenExpireAt <= 0L) return@withLock false
@@ -135,7 +138,7 @@ class CredentialStore(context: Context) {
      * 解密读取。[accountKey] 为空时读活跃账户。
      * 任何解密 / 解析异常都清理该账户条目并返回 null（= 未登录）。
      */
-    suspend fun load(accountKey: String? = null): StoredCredential? = withContext(Dispatchers.IO) {
+    override suspend fun load(accountKey: String?): StoredCredential? = withContext(Dispatchers.IO) {
         mutex.withLock { loadLocked(accountKey) }
     }
 
@@ -217,7 +220,7 @@ class CredentialStore(context: Context) {
     }
 
     /** 清除指定账户（默认活跃账户）的密文与 Keystore 密钥。 */
-    suspend fun clear(accountKey: String? = null) = withContext(Dispatchers.IO) {
+    override suspend fun clear(accountKey: String?) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val active = prefs.getString(KEY_ACTIVE_ACCOUNT, null)
             val key = accountKey ?: active
@@ -441,3 +444,11 @@ class CredentialStore(context: Context) {
 
     private fun String?.nullIfBlank(): String? = if (isNullOrBlank()) null else this
 }
+
+/**
+ * `CredentialStore(app)` 调用点入口（AppGate / RecordsViewModel / SyncOrchestrator / PeerRepository 均禁改或留 :app）。
+ * 类名 + 同名工厂函数并存 ⇒ 跨源集 `import com.gimw.arco.data.auth.CredentialStore` 同时带入接口与本函数，
+ * `CredentialStore(context)` 解析到此工厂（接口无构造器），返回 [CredentialStore]（实际 [AndroidCredentialStore]）。
+ * 先例：W3a `LocalRepository(context)`。
+ */
+fun CredentialStore(context: Context): CredentialStore = AndroidCredentialStore(context)
