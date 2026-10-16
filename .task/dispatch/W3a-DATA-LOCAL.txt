@@ -1,0 +1,51 @@
+[角色] 你是 W3a-DATA-LOCAL 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W3a-DATA-LOCAL.md（开工 doing，每小步更新，收工 done）。
+[权威依据] .trae/specs/windows-port/spec.md + tasks.md **Task 3**（本单只做其中「Room/local」部分；cloud/auth/gateway 等留给 W3b/W3c）。
+
+[前置·主代理已实测]
+- W1 已建 `:shared`（KMP：androidTarget + jvm("desktop")；源集 commonMain/androidMain/desktopMain/**jvmSharedMain**/jvmSharedTest）+ `:desktop`；`:app` 已 `implementation(project(":shared"))`。
+- W2 已把 domain 层迁入 jvmSharedMain（`com.gimw.arco.domain.*` 在 shared 可见）。
+- **`data/local/**` 只依赖 `com.gimw.arco.domain.ArcoConstants`（已入 shared）⇒ 本包自洽**，可独立迁。
+- 现状：Room **2.7.1 + kapt**（`app/build.gradle.kts` 122-124 行；kapt 于 139-141 配 `room.schemaLocation=app/schemas`）；`ArcoDatabase` = 10 实体 / 10 DAO / version **6** / `exportSchema=true`；migrations 用 `SupportSQLiteDatabase`（androidx.sqlite，**android 专属**）；`getInstance(context)` 用 `android.content.Context`。
+- 迁移历史：1.json…6.json 在 `app/schemas/com.gimw.arco.data.local.ArcoDatabase/`。
+
+[目标] 把 `data/local/**` 整体迁入 `:shared` 的 **jvmSharedMain**，包名 `com.gimw.arco.data.local.*` 不变；Room 改 **KMP 形态**（kapt→KSP）；DB builder 改 `expect/actual`；`:app` 删已迁源码（保留 data/heat 等不移植包）。
+[范围] `app/src/main/java/com/gimw/arco/data/local/**` 全部：10 entity + 10 dao + `ArcoDatabase.kt` + `LocalRepository.kt`。
+  🔴 **`LevelHeatEntity`/`LevelHeatDao` 也要迁**（它们是 ArcoDatabase 的组成部分；虽 heat 功能不移植，但 Room 表结构必须完整）。
+
+[怎么做]
+  1. 先 `ls -R app/src/main/java/com/gimw/arco/data/local/`，把清单写进探针。
+  2. `git mv` 整个 `data/local` 目录到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/`（保持包名与相对路径）。
+  3. **Room 改 KMP**（参考官方 Room KMP 指南）。🔴 **主代理已实测镜像可解析的确定版本，照用勿再试错**：
+     - KSP 插件：`com.google.devtools.ksp` **`2.1.20-1.0.32`**（已确认在 aliyun/public 镜像存在；与 Kotlin 2.1.20 严格匹配）。
+     - Room：**`2.8.5`**（spec 要求；已确认 room-runtime/room-compiler 2.8.5 在 aliyun/google 镜像存在；其 POM 的 androidx.sqlite 依赖为 **2.6.2**，落在稳定线内）。
+     - KMP 驱动：`androidx.sqlite:sqlite-bundled:` **`2.7.1`**（已确认；**稳定版封顶就是 2.7.1**，2.8.x 仅 alpha ⇒ 用 2.7.1 是正解，不是降级）。
+     - Room 依赖（`room-runtime` + `room-ktx` 若需要）放 `:shared` 的 commonMain/jvmSharedMain；`room-compiler` 走 KSP。
+     - KSP 需对**两个目标**都配置：`add("kspAndroid", ...)` 与 `add("kspDesktop", ...)`（以实际 task 名为准，先 `./gradlew :shared:tasks --all | grep -i ksp` 确认）。
+     - `:app` 若仍编译 data/heat 等包（引用 `LevelHeatDao`），保留其 room-runtime 依赖并**同步升到 2.8.5**（版本一致，勿留 2.7.1）。
+  4. **DB builder 改 expect/actual**：
+     - commonMain 或 jvmSharedMain 定义 `expect fun arcoDatabaseBuilder(): RoomDatabase.Builder<ArcoDatabase>`（或等价物，以 Room KMP 推荐形态为准）。
+     - `androidMain` actual：保留现有 `getInstance(context)` 语义（可用一个 `androidMain` 的 Context 持有者/参数化工厂；🔴 **不得**把 Context 泄漏进 jvmSharedMain）。
+     - `desktopMain` actual：给一个**能编译且能真正建库**的实现（文件路径 + sqlite-bundled）；W7 会细化，本单至少要能编译并能在 `:shared:desktopTest` 里建库。
+  5. **Migrations 移植**：Room KMP 的 `Migration` 用 `androidx.sqlite.SQLiteConnection`（**不是** `SupportSQLiteDatabase`）。逐条把 5 个 migration 改成 KMP 形态（`connection.execSQL(...)`），🔴 **DDL 字符串一字不改**（与 schema json 逐字一致是硬要求，改一字会导致 migrate 后 schema 校验抛异常）。
+  6. **schema 导出**：`:shared` 配 `ksp { arg("room.schemaLocation", "...") }`，把 `app/schemas/...` 迁移/保留到 shared 对应目录（1-6.json 一个不能少；若 KSP 生成路径不同，确保 6.json 仍是 version 6 的权威 DDL）。
+  7. `:app` 侧：移除已迁的 `data/local/**` 源码；`:app` 的 room 依赖/kapt 配置**可保留**（若 app 仍需要）或按最小改动处理；🔴 **app 的 data/heat、data/detail、data/gateway 三个 client 不得动**（它们依赖 shared 的 local 类即可，因 app 依赖 shared）。
+  8. 测试：当前**无 data/local 专属单测**；确保既有测试不回归。
+
+[验收门槛]
+  ① `./gradlew :shared:compileKotlinDesktop` ⇒ BUILD SUCCESSFUL（KSP 在 desktop 目标成功生成 Room 代码）
+  ② `./gradlew :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL（KSP 在 android 目标成功生成）
+  ③ 证据：`find shared/build/generated/ksp -name "ArcoDatabase_Impl*"` ⇒ **两个目标各有一份**
+  ④ `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+  ⑤ `./gradlew :app:testDebugUnitTest` ⇒ 与 W2 后基线**一致**（0 failures / 0 errors；具体数见 W2 探针）
+  ⑥ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 与 W2 后基线一致，全绿
+  ⑦ `grep -rn "import android" shared/src/jvmSharedMain` ⇒ **0**（Context 只能出现在 androidMain）
+
+[硬性禁止]
+  - 不许改 entity/dao 的**表结构、列名、主键、索引**（DDL 必须与 1-6.json 逐字一致）。
+  - 不许动 data/heat、data/detail、data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}、ui/**、strings.xml。
+  - 不许降级 Room 低于 2.7.1；不许改 Kotlin/AGP/Gradle 版本。
+  - 除 `git add <本次搬迁路径 + 构建脚本>` + commit 外禁止 git 写操作；不许 `git add -A`。
+[改前闸门] git status --porcelain 对 shared/ 与 app/src/main/**/data/local 若除 ?? 外有 M/D ⇒ 停手上报。
+[提交] 分步 commit（前缀 `feat(移植W3a):`）：① 构建脚本/KSP ② entity+dao ③ ArcoDatabase+builder ④ LocalRepository+schema
+[收工] 探针 done + ≤300 字（结论 + commit hashes + Room/KSP 实际版本 + ①②③④⑤⑥⑦ 实际结果 + 遇到的坑）

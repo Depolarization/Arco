@@ -38,6 +38,23 @@ W4-RES（Compose 资源迁移）可并行于 W2/W3（依赖仅 W1）
 2. 派 **WT-SMOKE**（Windows 冒烟单：用户将人工复测 ⇒ 需产出「人工复测清单 + 一键启动方式 + 预期结果」）
 3. 出 **最终报告**（含全部取舍、遗留项、待用户人工复测项）
 
+## W3 切分决策（主代理实测后定，2026-10-16）
+
+W3 体量过大（81 文件 / 43 个含 android import），**切为 3 单顺序执行**（避免单次派单失败爆炸）：
+
+| 单 | 范围 | 依据 |
+|---|---|---|
+| **W3a-DATA-LOCAL** | `data/local/**`（10 entity + 10 dao + ArcoDatabase + LocalRepository）+ Room KMP/KSP + expect/actual builder | 🔴 实测 `data/local` **只依赖 domain.ArcoConstants**（已入 shared）⇒ 自洽，是理想第一刀 |
+| **W3b-DATA-PLATFORM** | auth + keepalive + settings + window + transfer + update + **平台契约**（PlatformEnv/CredentialStore/DeviceIdStore/BackupFileIo） | `AuthManager` 被 cloud/sync/ui 引用 ⇒ 须先于 W3c |
+| **W3c-DATA-NET** | cloud + gateway(纯) + season + sync + peers + CloudResultStore | `SyncOrchestrator` 同时依赖 local(W3a)+auth(W3b)+cloud(W3c) ⇒ 必须最后 |
+
+**已实测的依赖图事实**：
+- `data/local/**` → 仅 `domain.ArcoConstants`（自洽）
+- 多数「纯 JVM」data 文件**依赖 `data/local/entity/*`** ⇒ 不能先于 W3a 迁
+- `AuthManager` ← `cloud/ArcoAuthClient`、`sync/SyncOrchestrator`、`ui/login/*`
+
+**已实测可用的构建版本**（写死进派单，免试错）：KSP `2.1.20-1.0.32` · Room `2.8.5`（POM 的 androidx.sqlite=2.6.2）· `androidx.sqlite:sqlite-bundled:2.7.1`（稳定版封顶）
+
 ## 当前状态
 
 - W1-SCAFFOLD：✅ 已验收（commit `11d45a2`；①–⑦ 全过，含 :desktop:run 真启动窗口；主代理修了子代理 3 处编译缺陷）
