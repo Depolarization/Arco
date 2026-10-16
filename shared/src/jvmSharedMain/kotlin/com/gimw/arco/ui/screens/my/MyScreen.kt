@@ -37,7 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -67,24 +66,20 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import android.content.ContentResolver
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.core.content.FileProvider
-import com.gimw.arco.BuildConfig
-import com.gimw.arco.data.local.ArcoDatabase
+import com.gimw.arco.data.transfer.BACKUP_MIME
 import com.gimw.arco.data.transfer.BackupPayload
 import com.gimw.arco.data.transfer.BackupRepository
 import com.gimw.arco.data.transfer.BackupSummary
-import java.io.File
+import com.gimw.arco.data.transfer.copyBackupForShare
+import com.gimw.arco.data.transfer.rememberBackupExportPicker
+import com.gimw.arco.data.transfer.rememberBackupImportPicker
+import com.gimw.arco.data.transfer.rememberBackupShare
+import com.gimw.arco.platform.ArcoRuntime
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -132,9 +127,9 @@ fun MyScreen(
                 }
             }
             item(key = "general") {
-                val context = LocalContext.current
                 val scope = rememberCoroutineScope()
-                val prefs = remember(context) { SettingsPreferences(context) }
+                // 🔴 W5e：LocalContext 撤出共享 UI（门槛⑤），设置页工厂走 W5b 的 Any? 容错无参形态（AppGate 先例）。
+                val prefs = remember { SettingsPreferences() }
                 val boundaryHour by prefs.dayBoundaryHour.collectAsStateWithLifecycle(initialValue = 4)
                 SectionCard(title = stringResource(Res.string.my_section_general)) {
                     Column(
@@ -247,9 +242,8 @@ fun MyScreen(
  */
 @Composable
 private fun CloudSyncCard(currentUid: String?) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember(context) { SettingsPreferences(context) }
+    val prefs = remember { SettingsPreferences() }
     val syncActions = LocalSyncActions.current
     val syncState = LocalSyncState.current
 
@@ -384,9 +378,6 @@ private fun SyncTimeRow(labelRes: StringResource, atMs: Long?) {
     }
 }
 
-private const val BACKUP_MIME = "application/octet-stream"
-private const val BACKUP_CACHE_DIR = "backups"
-
 /** BackupRepository.export 在本机空库时抛 IOException(此文案)，UI 据此走「无数据」友好文案。 */
 private const val BACKUP_NO_DATA_MESSAGE = "本地无数据可导出"
 
@@ -398,49 +389,28 @@ private fun formatBackupDay(epochSecond: Long?): String =
     epochSecond?.let { backupDayFormat.format(Date(it * 1000)) } ?: "—"
 
 /**
- * 导出产物复制进 cacheDir/backups/ 再经 FileProvider 分享（用户所选 SAF Uri 二次授权不可靠）。
- * 复制/授权失败 ⇒ 返回 null，调用方回退直接分享所选 Uri。
- */
-private fun copyToCacheForShare(context: Context, resolver: ContentResolver, uri: Uri, fileName: String): Uri? =
-    runCatching {
-        val target = File(File(context.cacheDir, BACKUP_CACHE_DIR).also { it.mkdirs() }, fileName)
-        resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
-            ?: error("导出文件读回失败")
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
-    }.getOrNull()
-
-private fun shareBackup(context: Context, uri: Uri, chooserTitle: String) {
-    val intent = Intent(Intent.ACTION_SEND)
-        .setType(BACKUP_MIME)
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, chooserTitle))
-}
-
-/**
  * 「数据管理」分区（R4 §6.4）：导出/导入直连仓库层 BackupRepository（签名冻结）。
  * 合并后无需手工刷新——三表都经 Room Flow 发射，首页 / 段位 / 逐局记录自动更新。
+ *
+ * 🔴 W5e：SAF 选择器、导出写入/导入读取、cacheDir+FileProvider 复制与 ACTION_SEND 分享全部走
+ * [com.gimw.arco.data.transfer.BackupFileIo] 契约；三条既有行为（空库友好文案、复制后分享、
+ * 复制失败回退直接分享所选句柄）逐字保留，仅平台实现搬到 androidMain。
  */
 @Composable
 private fun DataCard(snackbarHostState: SnackbarHostState) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repo = remember { BackupRepository(ArcoDatabase.getInstance(context)) }
+    val repo = remember { BackupRepository() }
     // 文件名在点击时定，回调里复用同一名：写出、缓存复制、分享三者对齐
     var backupFileName by remember { mutableStateOf("") }
     var pendingImport by remember { mutableStateOf<Pair<BackupPayload, BackupSummary>?>(null) }
+    val share = rememberBackupShare()
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(BACKUP_MIME),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val exportLauncher = rememberBackupExportPicker { handle ->
         scope.launch {
             runCatching {
-                val summary = repo.export(context.contentResolver, uri, BuildConfig.VERSION_NAME)
-                summary to copyToCacheForShare(
-                    context, context.contentResolver, uri, backupFileName,
-                )
-            }.onSuccess { (summary, cacheUri) ->
+                val summary = repo.export(handle, ArcoRuntime.platform.versionName)
+                summary to copyBackupForShare(handle, backupFileName)
+            }.onSuccess { (summary, cacheHandle) ->
                 // 🔴 W4：文案入 CMP ⇒ 非组合的协程上下文用 suspend 的 compose.resources.getString。
                 val actionLabel = getString(Res.string.my_share)
                 // 🔴 带 actionLabel 时 M3 的 duration 默认值 = Indefinite（永不自动消失），必须显式传 Long。
@@ -454,7 +424,7 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                     withDismissAction = false,
                     duration = SnackbarDuration.Long,
                 )
-                if (result == SnackbarResult.ActionPerformed) shareBackup(context, cacheUri ?: uri, actionLabel)
+                if (result == SnackbarResult.ActionPerformed) share(cacheHandle ?: handle, actionLabel)
             }.onFailure { e ->
                 snackbarHostState.showSnackbar(
                     if (e is IOException && e.message == BACKUP_NO_DATA_MESSAGE) {
@@ -468,12 +438,9 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
         }
     }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val importLauncher = rememberBackupImportPicker { handle ->
         scope.launch {
-            runCatching { repo.inspect(context.contentResolver, uri) }
+            runCatching { repo.inspect(handle) }
                 .onSuccess { pendingImport = it }
                 .onFailure { e ->
                     snackbarHostState.showSnackbar(
@@ -494,12 +461,12 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                 onClick = {
                     val fileName = "arco-backup-${backupStampFormat.format(Date())}.arco"
                     backupFileName = fileName
-                    exportLauncher.launch(fileName)
+                    exportLauncher(fileName)
                 },
                 modifier = Modifier.weight(1f),
             ) { Text(stringResource(Res.string.my_export_action)) }
             OutlinedButton(
-                onClick = { importLauncher.launch(arrayOf(BACKUP_MIME, "*/*")) },
+                onClick = { importLauncher(arrayOf(BACKUP_MIME, "*/*")) },
                 modifier = Modifier.weight(1f),
             ) { Text(stringResource(Res.string.my_import_action)) }
         }
@@ -553,8 +520,10 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
     }
 }
 
+// 🔴 W5e：原 internal 放开为 public —— MyHeatCard（按裁决留在 :app）跨模块同包调用它，
+// internal 跨模块不可见（W5a 坑 1 五度再现）。
 @Composable
-internal fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(ArcoShapes.card),

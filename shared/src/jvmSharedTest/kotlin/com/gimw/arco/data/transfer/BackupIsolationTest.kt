@@ -11,11 +11,12 @@ import org.junit.Test
  */
 class BackupIsolationTest {
 
+    // 🔴 W5e：transfer 包随 UI 迁移落入 :shared 的 jvmSharedMain（原 :app src/main/java 路径已消失）。
     private fun transferDir(): File {
         val userDir = System.getProperty("user.dir")
         val candidates = listOf(
-            File(userDir, "src/main/java/com/gimw/arco/data/transfer"),
-            File(userDir, "app/src/main/java/com/gimw/arco/data/transfer"),
+            File(userDir, "src/jvmSharedMain/kotlin/com/gimw/arco/data/transfer"),
+            File(userDir, "shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/transfer"),
         )
         return candidates.firstOrNull { it.isDirectory }
             ?: throw AssertionError("未找到 transfer 源码目录，user.dir=$userDir")
