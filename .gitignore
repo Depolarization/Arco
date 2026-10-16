@@ -32,8 +32,10 @@
 __pycache__/
 *.pyc
 
-# 其他工具目录
-.trae/
+# 其他工具目录（.trae/specs 是 Windows 移植需求文档，必须入库 ⇒ 内容级排除 + 精确放行）
+.trae/*
+!.trae/specs/
+!.trae/specs/**
 .qoder/
 
 # 真机截图等可再生产物（验收证据按需另存 .document/evidence/）
