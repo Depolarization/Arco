@@ -11,7 +11,8 @@ internal actual suspend fun <R> ArcoDatabase.inBackupTransaction(block: suspend 
     withTransaction { block() }
 
 // 走 openHelper 只读游标兜底（列名与 ArcoDatabase v5 DDL 逐字一致），迁移前原样。
-internal actual fun ArcoDatabase.readAllLevelStatsRows(): List<LevelStatEntity> =
+// 🔴 W7b：只加 `suspend` 修饰符以对齐 expect（桌面连接 API 是挂起函数），游标代码逐字未动。
+internal actual suspend fun ArcoDatabase.readAllLevelStatsRows(): List<LevelStatEntity> =
     openHelper.readableDatabase.query("SELECT * FROM level_stats").use { c ->
         val iUid = c.getColumnIndexOrThrow("gameUid")
         val iCap = c.getColumnIndexOrThrow("capturedAt")

@@ -124,7 +124,10 @@ class BackupRepository(private val db: ArcoDatabase) {
     // 故走只读游标兜底（列名与 ArcoDatabase v5 DDL 逐字一致），下棒若补 DAO 方法可无缝替换。
     // 🔴 W5e：游标 API（openHelper/readableDatabase）只存在于 Room 的 android 变体（实测 room-runtime-jvm
     // 无 openHelper），抽为 expect；Android actual 为迁移前逐字代码，见 BackupRepository.android.kt。
-    private fun readAllLevelStats(): List<LevelStatEntity> = db.readAllLevelStatsRows()
+    // 🔴 W7b：本函数与 [readAllLevelStatsRows] 加 `suspend` —— 桌面侧 Room KMP 没有 Android 的 openHelper
+    // 同步游标，连接 API（useReaderConnection/usePrepared）全是挂起函数。Android actual 函数体逐字未变，
+    // 仅多一个修饰符 ⇒ 行为零变化。
+    private suspend fun readAllLevelStats(): List<LevelStatEntity> = db.readAllLevelStatsRows()
 }
 
 /**
@@ -136,7 +139,7 @@ class BackupRepository(private val db: ArcoDatabase) {
 internal expect suspend fun <R> ArcoDatabase.inBackupTransaction(block: suspend () -> R): R
 
 /** [readAllLevelStats] 的游标实现，见上；列名与 ArcoDatabase v5 DDL 逐字一致。 */
-internal expect fun ArcoDatabase.readAllLevelStatsRows(): List<LevelStatEntity>
+internal expect suspend fun ArcoDatabase.readAllLevelStatsRows(): List<LevelStatEntity>
 
 /**
  * 🔴 W5b 先例的 Any? 容错工厂（同 [com.gimw.arco.data.local.ArcoDatabase.getInstance] / CredentialStore）：
