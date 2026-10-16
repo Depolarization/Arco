@@ -2,12 +2,11 @@ package com.gimw.arco.data.update
 
 import com.gimw.arco.data.local.ArcoDatabase
 import com.gimw.arco.data.local.entity.AppVersionEntity
-import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class AppVersionRepository(context: Context) {
+class AppVersionRepository(context: Any? = null) {
     private val dao = ArcoDatabase.getInstance(context).appVersionDao()
     private val json = Json { ignoreUnknownKeys = true }
 
