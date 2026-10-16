@@ -17,7 +17,10 @@ class DesktopPlatformEnv : PlatformEnv {
     override val versionCode: Int = 0
     override fun filesDirPath(): String = root.parentFile?.absolutePath ?: root.absolutePath
     override fun dataStorePath(name: String): String = File(root, name).absolutePath
-    override fun openUrl(url: String) { /* W7: java.awt.Desktop.browse */ }
+    override fun openUrl(url: String): Boolean {
+        // W7: java.awt.Desktop.browse；现阶段如实报「打不开」，让 UI 的可读提示通路走通。
+        return false
+    }
     override fun toast(message: String) { println("[toast] $message") }
 }
 

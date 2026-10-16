@@ -31,8 +31,13 @@ interface PlatformEnv {
      */
     fun dataStorePath(name: String): String
 
-    /** 在系统浏览器/默认处理器打开链接（Android 侧 Intent ACTION_VIEW；UI 迁入后消费）。 */
-    fun openUrl(url: String)
+    /**
+     * 在系统浏览器/默认处理器打开链接（Android 侧 Intent ACTION_VIEW；UI 迁入后消费）。
+     *
+     * 🔴 返回是否成功拉起（W5c）：About/Update 弹窗的「没有浏览器」Snackbar 依赖这个信号，
+     * 吞异常返回 Unit 会让该既有行为静默消失。桌面端 W7 前恒 false。
+     */
+    fun openUrl(url: String): Boolean
 
     /** 一次性提示（Android 侧 Toast；UI 迁入后消费）。 */
     fun toast(message: String)

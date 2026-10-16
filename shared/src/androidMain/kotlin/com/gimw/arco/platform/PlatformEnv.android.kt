@@ -53,9 +53,9 @@ class AndroidPlatformEnv(context: Context) : PlatformEnv {
     override fun dataStorePath(name: String): String =
         app.preferencesDataStoreFile(name).absolutePath
 
-    override fun openUrl(url: String) {
+    override fun openUrl(url: String): Boolean {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { app.startActivity(intent) }
+        return runCatching { app.startActivity(intent) }.isSuccess
     }
 
     override fun toast(message: String) {
