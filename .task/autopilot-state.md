@@ -8,14 +8,17 @@
 > 🔴 **用户 2026-10-16 20:41 明确裁决：按 A 继续推进到 W9**（口径：主要重写平台适配部分代码）。
 > 且要求：**W7 新开发部分开工前先出设计草案给用户过目**。汇报一律用「搬迁/重构/新开发」三分账。
 
-- 当前：**W9-PACKAGE 进行中**（后台 task `nxIBAG`；绿色 ZIP 打包（jpackage app-image，≤80MB，含运行时）+ 干净环境启动验证 + 版本一致性收尾）—— **最后一个码务单**
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7（a/b/c/d）✅** → **W8 ✅** → **W9 🔄** → **WD-REVIEW**（静态审查全部 diff）→ **WT-SMOKE**（人工复测清单+一键启动+预期结果）→ **最终报告**
+- 当前：**WD-REVIEW 进行中**（后台 task `9IPYJq`；静态审查 W1–W9 全部 diff，产出 P0/P1/P2 + AC 三态表）
+- 派单顺序：**W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → W6 ✅ → W7（a/b/c/d）✅ → W8 ✅ → W9 ✅（码务全部完成）** → **WD-REVIEW 🔄** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W9-PACKAGE`（丢失则重登记）
-- 🎯 **W8（Task 8 桌面全量功能走查）收官**：FR-3~FR-10 **全部结构可达**（导航壳接线 + 共享 Screen 双证，19 张离屏截图）；AC-9 四项全过；云端五常量整组照搬、无盐无口令派生、客户端无闸无绕过。
-- 🔴 **W8 裁断三处 spec 字面冲突**：① `DetailEntryRow` 随 `HomeScreen.kt` 整迁（`private` composable + 死代码纪律禁止移除）⇒ **letter 不可能、intent 成立**（桌面 `onOpenDetail={}` no-op、安卓入口已注释）② `deriveKey/PBKDF2` 误中 `BackupCodec`（FR-10 本地备份 KDF，非云盐）③ spec「12 文件」实测 **15**（计数过期）。
-- 🔴 **待人工项（W8 表三，10 项）**：真扫码登录 / 有数据态 / 云端 E2E / 真文件对话框+TR-7.3 互导 / force 真弹 / ≥21 天提醒 / DPAPI 跨用户 / AC-7 rubric≥4 / 关窗 SyncTicker 日志 / 「永不」档清残留。
-- 🔴 **人工复测清单（累计，供 WT-SMOKE）**：上述 10 项 + 真登录后切 Tab 保状态 + rail↔bar 断点 + 二级页返回 + 换账号停原 tab + TR-7.4 自然度 + 干净机器解压即用。
+- 守候登记：已 `--wait-done WD-REVIEW`（丢失则重登记）
+- 🎉 **W1–W9 码务全部完成**；**绿色 ZIP 已产出**：`desktop/build/greenZip/Arco-1.0.0-windows-x64.zip` = **71.93 MB**（≤80MB），230 条目（`Arco.exe` + **156 条 jlink 精简运行时** + 65 jar + README）；**无 MSI/EXE 安装包**；解压即用已取证（隔离 APPDATA、剥 JAVA_HOME/PATH、`MainWindowTitle=Arco`、登录墙渲染、harness 16/16）。
+- 🔴 **交付物不入库**：ZIP / app-image / mapping 均 gitignore（`git ls-files | grep -i zip` = 0）。
+- 🔴 **版本同步三处**（改版本必改）：① `app/build.gradle.kts` defaultConfig（权威）② `PlatformEnv.desktop` 的 `DESKTOP_VERSION_*` ③ `desktop/build.gradle.kts` 的 `arcoVersionName`（派生，影响 ZIP 目录名）。
+- 🔴 **W9 新增人工项**：① 无 JDK 干净客户机双击 ② **SmartScreen 提示**（本包未代码签名）③ TR-9.3 / TR-7.4 两个 rubric≥4 真窗目视。
+- 🔴 **待用户确认的 P0 疑点**：用户报「已扫码登录」，但 `%APPDATA%\Arco` **无 `credential.bin`**、DB 全业务表 **0 行** ⇒ 登录很可能未真正落库。已请用户确认屏幕状态（登录页/错误文案/主界面）。**在澄清前不得把「真扫码登录」记为通过。**
+  - ✅ 已侧证：桌面**头像加载链路真跑通**（`avatar_http_cache` 47 文件，22:47–01:11）。
+- 🔴 **人工复测清单（累计，供 WT-SMOKE）**：真扫码登录 / 重启自动登录 / DPAPI 跨用户 / 有数据态全页 / ≥21 天提醒 / 切 Tab 保状态 / rail↔bar 断点 / 二级页返回 / 换账号停原 tab / 导出导入+TR-7.3 互导 / 打开所在文件夹 / 二维码尺寸（已修）/ 云四档+「永不」清残留 / 忽略完成对局+天分界 / 检查更新 force / 暗色+多尺寸 / 关窗 SyncTicker 日志 / 云端 E2E / 干净客户机双击 / SmartScreen / TR-7.4+TR-9.3 rubric。
 - 🔴 **W6 验证实测**：`:app:lintDebug` **0 error** · `:app:assembleRelease` **4.31 MB**（spec 要求 4–6 MB）· 竖屏锁保留 · 云盐 0 · `:app` 收敛为 **17 文件**（壳 2 + 不移植清单 15）
 - 🔴 **W6 spec 描述已更正**：原写「`:app` 保留 android actual 实现」与三模块架构矛盾（actual 属 `:shared/androidMain`，实测 20 文件）
 - 🔴 **「干完不收工」已出现 2 次**（W4、W5b）⇒ 判据 = 探针已写「判定」+ 工作区干净 + 无新 commit ⇒ 主代理 `Stop-Process`。
