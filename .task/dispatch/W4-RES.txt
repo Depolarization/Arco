@@ -1,0 +1,45 @@
+[角色] 你是 W4-RES 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W4-RES.md（开工 doing，每小步更新，收工 done）。
+[权威依据] .trae/specs/windows-port/spec.md + tasks.md **Task 4**。
+
+[前置·主代理已实测]
+- `:shared` 已应用 `org.jetbrains.compose`（CMP 1.8.2）+ `org.jetbrains.kotlin.plugin.compose`，已可用 CMP Resources。
+- 资源现状：`app/src/main/res/` 下 —— `values/strings.xml`（**209 个 `<string>`，被引用 204 个唯一键、259 处调用、14 个文件**）、`drawable/`(6) + `drawable-nodpi/`(14) = **20 张图**（被引用 17 个唯一名、20 处）、`values/ic_launcher_colors.xml`、`values/themes.xml` + `values-night|values-night-v31|values-v31/themes.xml`、`mipmap-*/`(12，启动图标)、`xml/`(3，备份规则)。
+- 🔴 **本单只迁「文案 + drawable」**；`themes.xml` / `ic_launcher_colors.xml` / `mipmap-*` / `xml/*` **是 Android 专属，留在 `:app` 不动**。
+
+[核心设计（主代理已定，照做）]
+🔴 **CMP 的 `Res` 类是 shared 生成的，`:app` 依赖 `:shared` ⇒ `:app` 也能直接用 `Res.string.*` / `Res.drawable.*`。**
+⇒ 因此本单**可以「迁资源 + 改调用点」而完全不移动 UI 文件**（UI 文件搬迁是 W5 的事）。
+⇒ 这样 W4 完成后 `:app` 与（未来的）`:shared` 共用同一份资源，**不会出现两份文案**。
+
+[怎么做]
+  1. 先 `ls -R app/src/main/res`，逐文件抄录清单进探针；统计 strings 键数、drawable 名。
+  2. 把 `values/strings.xml` 与 20 张 drawable 迁到 **`shared/src/commonMain/composeResources/`**：
+     - `composeResources/values/strings.xml`（**209 键一个不少，文案逐字不变**）
+     - `composeResources/drawable/`（20 张；`drawable-nodpi` 的图也放这里——CMP 无 nodpi 概念，nodpi=密度无关）
+  3. 在 `:shared` 确认 CMP Resources 生成（`Res` 类）；必要时加 `compose.components.resources` 依赖与 `compose.resources { }` 配置。
+  4. 🔴 **改调用点（在 `:app` 的 UI 文件里原地改，不移动文件）**：
+     - `stringResource(R.string.xxx)` → `stringResource(Res.string.xxx)`（import `org.jetbrains.compose.resources.stringResource` 与生成的 `Res`）
+     - `painterResource(R.drawable.xxx)` → `painterResource(Res.drawable.xxx)`
+     - 纯 `R.string.xxx`（作为值传递，如 `when` 返回资源 id）→ 需改为 `Res.string.xxx`（`StringResource` 类型）；**注意签名变化**：`SectionCard(R.string.x)` 这类「传资源 id 的参数」若形参是 `@StringRes Int`，要改成 `StringResource` 并同步调用点与 `stringResource(...)` 处。🔴 **逐个文件小步改、每步编译**。
+  5. 删除 `app/src/main/res/values/strings.xml` 与已迁的 drawable（`themes.xml`/`ic_launcher_colors.xml`/`mipmap`/`xml` 保留）。🔴 若删后 `:app` 仍被 Android 清单/主题引用到某个 drawable（如 `@drawable/xxx`），该资源**必须留 `:app`**（先 `grep` 清单与 themes 确认）。
+  6. 🔴 **`:app` 的 `BuildConfig`/`R` 类不受影响**（app 仍有自己的 res）。
+
+[验收门槛]
+  ① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+  ② **键数一致**：`grep -c "<string " shared/src/commonMain/composeResources/values/strings.xml` = **209**（与迁移前逐字比对，可用 `git show HEAD~:app/src/main/res/values/strings.xml`）
+  ③ **drawable 全迁**：`composeResources/drawable/` 下 = **20** 个文件
+  ④ `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL（证明 `:app` 用 `Res.*` 可行）
+  ⑤ `./gradlew :app:testDebugUnitTest` ⇒ **227 / 0 / 0**（与 W3c 后基线一致，不回归）
+  ⑥ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 与 W3c 后基线一致，全绿
+  ⑦ 🔴 **R 类残留**：`grep -rn "R\.string\.\|R\.drawable\." app/src/main/java/` ⇒ **0**（UI 文件里已全部改 `Res.*`）
+  ⑧ **键名零丢失**：迁移前后 `R.string.*` 引用过的 **204 个唯一键** 在 shared 的 strings.xml 中**全部存在**（逐个核，写进探针）
+
+[硬性禁止]
+  - 不许改任何**文案内容**（逐字不变）；不许删/增键。
+  - 🔴 **不许移动 UI 文件**（那是 W5）；本单只改 `:app` 内 UI 文件里的**资源引用**。
+  - 不许动 data/**、strings.xml 以外的 res、依赖版本。
+  - 除 `git add <本次迁移的资源 + 改过的 UI 文件 + 构建脚本>` + commit 外禁止 git 写操作；不许 `git add -A`。
+[改前闸门] git status --porcelain 对 shared/ 与 app/src 若除 ?? 外有 M/D（非本单范围）⇒ 停手上报。
+[提交] 分步 commit（前缀 `feat(移植W4):`）：① 资源迁入 + CMP 配置 ② 逐包改调用点（按 ui 子目录分批）
+[收工] 探针 done + ≤300 字（结论 + commit hashes + ①②③④⑤⑥⑦⑧ 实际结果 + 遇到的坑）
