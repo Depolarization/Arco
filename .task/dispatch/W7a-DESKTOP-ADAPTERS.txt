@@ -1,0 +1,53 @@
+[角色] 你是 W7a-DESKTOP-ADAPTERS 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W7a-DESKTOP-ADAPTERS.md（开工 doing，收工 done）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**（前序子代理出现过输出退化/干完不收工）。
+[权威依据] `ARCO-W7-桌面壳设计草案-2026-10-16.md` §三.1–5 + §三.8。**用户已裁决 4 点（默认生效口径）**：
+  ① 数据目录 = **`%APPDATA%\Arco`**（Windows 惯例）② 头像加载 = **不引 Coil 3**（W7b 做）③ 版本号 = **复用 Android 的 versionName** ④ QR 登录 = 同 Android（无手工登录）。
+
+[本单 = W7 的第一块：把 `desktopMain` 的 7 处占位换成真实实现（纯后端能力，可单测）]
+
+[要实装的项]
+1. **`PlatformEnv.desktop.kt`**（现为最小占位）：
+   - `platformName = "windows"`
+   - `filesDirPath()` = `%APPDATA%\Arco`（用 `System.getenv("APPDATA")`，缺失时回退 `user.home`；🔴 目录不存在则创建）
+   - `dataStorePath(name)` = `<filesDirPath>/datastore/<name>`（🔴 与 Android 同构：Android 是 `<filesDir>/datastore/`）
+   - `versionName`/`versionCode`：🔴 **复用 Android 的版本号**（裁决 ③）——`:desktop` 的 build 里定义与 `:app` 一致的常量（值取自 `:app/build.gradle.kts` 的 `versionName`/`versionCode`），并在探针写明取值来源与「改版本时要同步改哪两处」
+   - `openUrl(url): Boolean` = `java.awt.Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(BROWSE)` 时 `browse(URI(url))` 返回 true；否则返回 **false**（调用方据此给可读提示）；🔴 任何异常都 catch 后返回 false，**不抛**
+   - `toast(message)`：桌面端**窗口内提示**（见下 §注意）；本单可先落一个最小实现（如记录到 `ArcoLog`），W7c 接共享层 Snackbar
+   - `appContextOf(...)`：桌面返回 `null`
+2. **`CredentialStore.desktop.kt`**（现为 `NotImplementedError`）⇒ **DPAPI 实装**：
+   - 依赖 `net.java.dev.jna:jna-platform` **`5.19.1`**（🔴 **主代理已实测该版本在 aliyun/public 镜像可解析**，照用勿再试错）
+   - 密文文件 = `<filesDirPath>/credential.bin`；用 `Crypt32Util.cryptProtectData` / `cryptUnprotectData`
+   - 🔴 **语义对齐 Android**：Android 是「Keystore AES-256-GCM + SharedPreferences」，桌面是「DPAPI 密文文件」——**存储介质不同、语义一致**（密文落盘 / 绑定当前 Windows 用户 / 跨用户解不开）
+   - 🔴 **绝不静默返回「未登录」假象**：解密失败/文件损坏要抛或明确上报
+3. **`DeviceIdProvider.desktop.kt`**：`<filesDirPath>/device_id` 文本文件；🔴 **生成规则与 Android 逐字一致**（先读 androidMain 的实现照抄规则，否则 `ugc_token` 与 `device_id` 强绑定会失效）
+4. **`SyncOrchestrator.desktop.kt`**（现为 `NotImplementedError`）⇒ 真装配：
+   `DesktopPlatformEnv` + `CredentialStore`(DPAPI) + `DeviceIdProvider`(文件) + `LocalRepository`(桌面) + `CloudGateway` + `CloudResultStore`(桌面) + `SettingsPreferences`(桌面)。🔴 逐项对齐 `SyncOrchestrator.android.kt` 的装配顺序与语义（**业务逻辑零改动**）
+5. **`PeerRepository.desktop.kt`**（现为 `NotImplementedError`）⇒ 同 4 的装配思路
+6. **`ArcoDatabase.desktop.kt`**：`~/.arco` 临时路径改为 **`PlatformEnv.filesDirPath()`**（🔴 桌面端此前无真实用户数据 ⇒ **不做迁移**）
+7. **`ArcoLog.desktop.kt`**：stdout 打印（保持；可加时间戳与级别）
+8. **二维码生成 android/desktop actual**（W5d 已定 `expect` 契约，如 `encodeQrImage(String, Int): ImageBitmap`）：
+   - desktopMain 加 `com.google.zxing:core` **`3.5.3`**（🔴 **主代理已实测可用**；与 `:app` 同版本，不新增版本轴）；用 ZXing 生成 → 转 `ImageBitmap`
+   - 🔴 android actual 若尚未实装，一并补上（用 zxing，与 :app 原逻辑一致）
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop` ⇒ BUILD SUCCESSFUL
+② `./gradlew :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+③ `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL（`:app` 零回归）
+④ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**
+⑤ 🔴 **`:desktop` 可跑**：`./gradlew :desktop:compileKotlin` 通过；**新增单测**至少覆盖：
+   - `PlatformEnv.desktop` 的 `filesDirPath`/`dataStorePath` 拼接正确（用临时目录）
+   - `DeviceIdProvider.desktop` 的**生成规则与 android 实现一致**（同输入同输出；用共享的纯函数或对照断言）
+   - `CredentialStore.desktop` 的**密文往返**（encrypt→decrypt 得回原值）；🔴 **跨用户解密失败一条本机无法自动化**，写进探针作为**人工复测项**
+   - 桌面单测请用 `:shared:desktopTest` 的既有机制（`sqlite-bundled` / 临时目录已就位）
+⑥ `grep -rn "NotImplementedError" shared/src/desktopMain` ⇒ **仅剩 W7b/W7c 明确保留的项**（逐条在探针列出「还剩哪些、归哪单」）
+⑦ 🔴 `jvmSharedMain` 与 `commonMain` 保持 **零 `import android.`**（回归门禁）
+
+[硬性禁止]
+- 不许改 `jvmSharedMain`/`commonMain` 的业务语义；不许改 `:app` 行为。
+- 不许改依赖版本（除本单明确新增的 `jna-platform`、`zxing:core` 3.5.3）。
+- 不许动不移植清单（`data/heat`/`data/detail`/gateway 三 client/`MyHeatCard`）。
+- 不许 `git add -A`。
+[提交] 3~6 个 commit（前缀 `feat(移植W7a):`）。
+[收工] 探针 done + ≤300 字（结论 + commit hashes + ①–⑦ 实际结果 + jna/zxing 实际版本 + **剩余 NotImplementedError 清单**）
