@@ -1,6 +1,5 @@
 package com.gimw.arco.data.local
 
-import android.content.Context
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.PlayProbeEntity
@@ -14,9 +13,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-class LocalRepository(context: Context) {
-
-    private val database = ArcoDatabase.getInstance(context)
+/** 库由平台侧注入（Android 走 androidMain 的 `LocalRepository(context)` 工厂；桌面端 W7 接线）。 */
+class LocalRepository(private val database: ArcoDatabase) {
 
     suspend fun appendMatches(matches: List<MatchEntity>): List<Long> = withContext(Dispatchers.IO) {
         database.matchDao().insertAll(matches)
