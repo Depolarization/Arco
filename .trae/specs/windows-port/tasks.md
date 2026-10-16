@@ -113,11 +113,16 @@
   - `rubric` TR-5.3: 接线自然度（ServiceLocator/平台契约清晰度）；scale 1-5；anchors 1=手工 new 散落各处/3=可用但边界模糊/5=装配集中、契约最小；threshold >= 4；证据：代码评审
 
 ## Task 6: Android 壳重组
-- **Status**: `pending`
+- **Status**: `done`（2026-10-16 主代理验证；TR-6.2 真机冒烟并入 Task 8）
 - **Priority**: high
 - **Depends On**: Task 5
 - **Description**:
-  - `:app` 仅保留 ArcoApp、MainActivity、Manifest、res（主题 XML/启动器图标）、android 平台 actual 实现（PlatformEnv android、CredentialStore Keystore、Toast、openUrl Intent、Room builder、DataStore 路径、WorkManager 保活、自启、SAF 导出、MediaStore 存图）。
+  - 🔴 **2026-10-16 更正**：本节原写「`:app` 保留 android 平台 actual 实现（PlatformEnv android、CredentialStore Keystore、Toast、openUrl Intent、Room builder、DataStore 路径、WorkManager 保活、自启、SAF 导出、MediaStore 存图）」——
+    **该描述与 spec 自身的三模块架构相矛盾**：这些 android actual 属于 **`:shared` 的 `androidMain`**（实测 **20 文件**已就位），`:app` 不该有它们。
+  - **实际结果**：`:app` 收敛为 **17 文件** = 壳 2（`ArcoApp` / `MainActivity`）+ 不移植清单 15（`data/detail` 5 / `data/heat` 3 / gateway 三 client / `ui/screens/detail` 3 / `MyHeatCard` 1）。
+    `ArcoApp` 只做 `ArcoRuntime.install(AndroidPlatformEnv(this))`；`MainActivity` 只做 `setContent { ArcoTheme { AppGate() } }`。
+  - BuildConfig 字段（版本名/码）由 :app 生成；🔴 **无云盐字段**（实测 grep = 0）。
+  - Manifest 保持既有纪律：`MainActivity` 带 `android:screenOrientation="portrait"`（R11 锁竖屏，移植不得改回）——**实测保留**。
   - BuildConfig 字段（版本名/码）由 :app 生成；🔴 **无云盐字段**。
   - Manifest 保持既有纪律：`MainActivity` 带 `android:screenOrientation="portrait"`（R11 锁竖屏，移植不得改回）。
   - 真机冒烟：启动/登录态保持/同步/四 Tab。
