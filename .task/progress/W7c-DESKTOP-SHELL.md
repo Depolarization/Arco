@@ -72,3 +72,29 @@
 ## 两处 no-op 归属（已实现）
 1. **备份分享**：`copyBackupForShare`=null 保留（无 FileProvider 对等物、契约可编译）；`rememberBackupShare` 桌面 actual = `Desktop.open(父目录)`，失败 toast「无法打开所在文件夹：<原因>」；MyScreen 动作标签 windows→「打开所在文件夹」/其余→「分享」。**Android 逐字不变。**
 2. **二维码存相册**：`QrAlbum.desktop` 的 save/delete no-op **保留**（契约）；LoginScreen 桌面**隐藏**「保存到相册」按钮（手机相册语义无对等物）。**Android isDesktop=false，行为不变。**
+
+---
+
+## ✅ 主代理独立终验（2026-10-17 00:1x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| 编译（含 `:desktop:compileKotlin`） | ✅ 全 BUILD SUCCESSFUL |
+| 三套测试 | ✅ app **51/0/0**、shared desktop **329/0/0**、shared android **306/0/0**；**守恒 51+306 = 357** |
+| ⑥ 门禁 | ✅ 代码级通过 |
+| ⑦ 平台泄漏 | ✅ `jvmSharedMain`+`commonMain` `import android.` = **0** |
+| ⑧ 壳零复制 | ✅ `desktop/src/main/kotlin/.../` 只有 `Main.kt` + `ScreenshotHarness.kt` |
+
+**🔴 用户报的「二维码太大需滚动」已修好并目视确认**：`.task/progress/W7c-screens/login-large-1200x900.png`（1200×900 宽窗）显示二维码卡是**居中的有界方块**（~320dp）、不再被 `fillMaxWidth()` 拉宽撑爆；下方仅剩「刷新」按钮（「保存到相册」已按归属②在桌面隐藏）。⇒ **用户反馈已闭环。**
+
+**主代理对导航阻塞的独立核实（不采信自述）**：
+- `:shared:dependencies --configuration desktopCompileClasspath` ⇒ `androidx.navigation:navigation-compose:2.9.8` **只解析到 `navigation-compose-jvmstubs:2.9.8`**（桩）；本地缓存里该 artifact 确为 `navigation-compose-jvmstubs`。
+- Maven Central 检索 `g:org.jetbrains.compose AND a:navigation` ⇒ **`numFound: 0`，不存在**。
+⇒ 🔴 **spec 的 Task 5 假设本身是错的**（原文写「navigation 改 `org.jetbrains.androidx.navigation:navigation-compose`」——该坐标不存在，官方桌面导航要到 CMP 1.10 / Navigation 3）。**这是第 4 处 spec/派单被实测证伪。**
+
+**主代理裁决：方案 C**（理由：A 要升 CMP ⇒ 违反「不改依赖版本」+ Nav3 重写；B 要引第三方导航 ⇒ 新增依赖 + 共享导航大改；C 只把**路由层**按平台分开、**页面内容全部复用共享 Screen**，零新依赖、Android 逐字不变、可逆）。
+⇒ 已派 **W7d-DESKTOP-NAV**。
+
+**W7c 状态：done（已交付：桌面壳 + SyncTicker + 两处 no-op + 码面上限修复 + 登录墙三尺寸离屏取证；导航阻塞转 W7d）**

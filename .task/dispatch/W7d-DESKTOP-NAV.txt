@@ -1,0 +1,53 @@
+[角色] 你是 W7d-DESKTOP-NAV 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W7d-DESKTOP-NAV.md（开工 doing，收工 done）。**先读 W7c 探针**（壳已成型、导航阻塞的完整举证）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**。
+
+[阻塞事实（主代理已独立核实，勿再怀疑）]
+- `androidx.navigation:navigation-compose:2.9.8` 在 **desktop/JVM 类路径**上只解析到 **`navigation-compose-jvmstubs`（抛异常的桩）**；`rememberNavController`/`composable`/`NavController` 全是桩 ⇒ 桌面 runtime 不可用。
+- `org.jetbrains.compose.navigation` 在 Maven Central **numFound=0，不存在**；官方桌面导航要 CMP 1.10（Navigation 3）。
+- ⇒ 桌面**登录一进 `ArcoNavHost` 就崩**。本单收口。
+
+[主代理裁决：**方案 C**（零新依赖 / Android 逐字不变 / 可逆）]
+理由：A 要升 CMP（违反「不改依赖版本」+ Nav3 重写）；B 要引第三方 KMP 导航（新增依赖 + 共享导航大改）。
+C 只把**路由**这一层按平台分开，**页面内容全部复用共享 Screen** ⇒ 无业务逻辑分叉，且 Android 侧零风险。
+
+[1. 把 `ArcoNavHost` 从 jvmSharedMain 迁到 androidMain（**逐字不变**）]
+- `git mv shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHost.kt` → `shared/src/androidMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHost.kt`
+- 🔴 **文件内容一字不改**（含 `ROUTE_DETAIL` 的注释状态、`LocalMyScreen` 相关已删痕迹）。
+- 包名 `com.gimw.arco.ui.navigation` 不变。
+
+[2. commonMain 定 `expect` 契约]
+- 在 `commonMain`（或 jvmSharedMain 的 expect——**由你按当前 expect/actual 组织方式定，需与 `QrAlbum`/`BackupFileIo` 等的既有层次一致**）声明与现 `ArcoNavHost` **完全同签名**的 `expect @Composable fun ArcoNavHost(...)`。
+- 🔴 **签名必须逐字对齐** androidMain 那个 actual（参数名/类型/默认值）。
+
+[3. desktopMain 写 state 驱动的导航壳（本单的新开发，约 90 行）]
+- 用 `remember { mutableStateOf(初始 tab) }` + material3 `Scaffold` + `NavigationRail`（窗宽 ≥840dp）/ `NavigationBar`（<840dp）+ **复用的四个共享 Screen**（游玩/逐局记录/段位/我的）。
+- 🔴 **行为对齐 Android 版 ArcoNavHost**：四 Tab、宽度断点、`onAbout` 等回调透传一致。
+- 🔴 **切 Tab 保状态**：Android 版是 NavGraph（各 Tab 的状态/滚动位置会保留）⇒ 桌面实现**必须保留**（例：四个 Screen 都用 `rememberSaveable` 持状态，或始终组合、按 tab 切换显隐）。**这是硬要求，不许做成"切 tab 就重置"**。
+- 🔴 桌面**只写路由**，**不得**复制任何 Screen/ViewModel/业务逻辑（`grep` 举证：desktopMain 的 nav 文件里不出现 `ui/screens` 的实现细节，只 import）。
+
+[4. 验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**
+④ 🔴 **Android 侧导航零改动**：`git show <W7c HEAD>:shared/src/androidMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHost.kt` 与本单后的同路径文件 **逐字节相同**（用 `cmp`/`diff -q` 举证）
+⑤ 🔴 **离屏截图覆盖登录后主界面**：复用 W7c 的 `ScreenshotHarness`，产出
+   - **≥840dp 显示 NavigationRail** 一张（登录后态或任一等价组合树）
+   - **<840dp 显示底部 NavigationBar** 一张
+   - 四个 Tab 各一张（证明都可达）
+   截图放 `.task/progress/W7d-screens/`，文件名写进探针。
+⑥ `grep -rn "import android\." shared/src/{jvmSharedMain,commonMain}` ⇒ **0**
+⑦ 🔴 **桌面 nav 文件零业务复制**：grep 举证 `desktopMain` 的 nav 文件只 import 共享 Screen / 平台件，不含 screens 的实现代码。
+
+[5. 🔴 人工复测项（本机不可自动化，写进探针供 WT-SMOKE）
+- **真登录后切 Tab 保状态**：登录 → 滚动某页 → 切走再切回 → 滚动位置/输入应保留。
+- **拉宽窗口验 rail / 缩窄验底部 bar**（离屏已有截图，真窗口目视留用户）。
+- 登录墙不受影响（不碰导航）—— 已由 W7c 真渲染取证。
+
+[硬性禁止]
+- 不许改 androidMain 的 `ArcoNavHost` 内容；不许引新导航库。
+- 不许动不移植清单（`ui/screens/detail/**`、`ui/screens/my/MyHeatCard.kt`、`data/heat|detail`、gateway 三 client）。
+- 不许改依赖版本；不许 `git add -A`。
+[提交] 3~4 个 commit（前缀 `feat(移植W7d):`）。
+[收工] 探针 done + ≤250 字（结论 + commit hashes + ①–⑦ 实际结果 + 截图文件名清单 + 人工复测项）
