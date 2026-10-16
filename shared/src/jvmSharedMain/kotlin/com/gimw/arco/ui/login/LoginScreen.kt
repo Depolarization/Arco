@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +55,7 @@ import com.gimw.arco.ui.components.ArcoSnackbarHost
 import kotlinx.coroutines.launch
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
+import com.gimw.arco.platform.ArcoRuntime
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -73,6 +75,8 @@ fun LoginScreen(
     // 🔴 W4：协程里改用 suspend 的 compose.resources.getString（原经 Android 侧资源入口取串的通路已随迁入 CMP 消失）。
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // W7c：桌面「存手机相册」无对等语义 ⇒ 隐藏该动作（见下方操作组）。Android platformName="android"。
+    val isDesktop = ArcoRuntime.platform.platformName == "windows"
 
     // 首登墙没有上一级，不接管返回键（保持系统默认=退出应用）；叠加层返回=取消添加
     OnSystemBack(enabled = addAccount) { onCancel?.invoke() }
@@ -135,6 +139,10 @@ fun LoginScreen(
 
             Card(
                 modifier = Modifier
+                    // 🔴 码面上限（仅桌面）：桌面窗口拉宽时这卡会随 fillMaxWidth 变成巨大方块，
+                    //    把二维码撑到超出视口（必须上下滚动才能完整显示，手机也没法一次扫全）⇒ 锁定最大边长。
+                    //    🔴 只在桌面加此约束：Android 竖屏本就窄，走原 `fillMaxWidth().aspectRatio()` 逐字不变、零回归。
+                    .then(if (isDesktop) Modifier.widthIn(max = QR_FACE_MAX_DP) else Modifier)
                     .fillMaxWidth()
                     .aspectRatio(1f),
                 shape = RoundedCornerShape(16.dp),
@@ -165,8 +173,11 @@ fun LoginScreen(
                 horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                // 左：保存到相册；保存中转 18dp 进度环
-                OutlinedButton(
+                // 左：保存到相册；保存中转 18dp 进度环。
+                // 🔴 W7c 归属裁定：「存手机相册」是 MediaStore 语义，桌面无对等物 ⇒ 桌面**隐藏**该动作
+                //   （QrAlbum.desktop 的 save/delete no-op 实现保留以维持 expect/actual 契约可编译）。
+                //   Android 侧 isDesktop=false，按钮与行为逐字不变。
+                if (!isDesktop) OutlinedButton(
                     enabled = qr != null && !saving,
                     onClick = {
                         scope.launch {
@@ -218,6 +229,14 @@ fun LoginScreen(
         }
     }
 }
+
+/**
+ * 码面最大边长（dp，**仅桌面生效**）：锁死二维码在宽窗口下的可扫尺寸。
+ * 🔴 原实现只用 `fillMaxWidth() + aspectRatio(1f)` ⇒ **窗口越宽，码面方块越大**；
+ *    桌面窗口一拉宽就把二维码撑到溢出视口（需上下滚动才能看全、手机扫不全）。
+ *    本常量只在桌面（[isDesktop]）通过 `widthIn` 施加；Android 不加此约束、二维码尺寸逐字不变。
+ */
+private val QR_FACE_MAX_DP = 320.dp
 
 /** 码面：位图铺满方形内容区；已扫描时盖半透明 surface 蒙层，明示「已扫、等手机确认」。 */
 @Composable

@@ -228,6 +228,10 @@
     <string name="my_import_success">已导入：新增 %1$d 局（%2$d 个账号）</string>
     <string name="my_import_failed">导入失败：%1$s</string>
     <string name="my_share">分享</string>
+    <!-- W7c 桌面壳：桌面没有 FileProvider+ACTION_SEND 对等语义 ⇒ 导出成功后的动作以「打开所在文件夹」替代「分享」
+         （主代理归属裁定）。Android 侧仍用 my_share，行为不变。 -->
+    <string name="my_open_folder">打开所在文件夹</string>
+    <string name="my_open_folder_failed">无法打开所在文件夹</string>
     <string name="my_export_no_data">本机暂无数据可导出</string>
 
     <!-- ── T4-HEAT-UI · 奇域热度（文案已获用户审批，逐字使用）── -->

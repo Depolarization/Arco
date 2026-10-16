@@ -412,7 +412,12 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                 summary to copyBackupForShare(handle, backupFileName)
             }.onSuccess { (summary, cacheHandle) ->
                 // 🔴 W4：文案入 CMP ⇒ 非组合的协程上下文用 suspend 的 compose.resources.getString。
-                val actionLabel = getString(Res.string.my_share)
+                // W7c 归属裁定：桌面没有 FileProvider+ACTION_SEND ⇒ 导出成功后的动作按平台门控——
+                //   Android 仍「分享」(FileProvider)，桌面「打开所在文件夹」(Desktop.open 父目录)。Android 行为逐字不变。
+                val actionLabelRes =
+                    if (ArcoRuntime.platform.platformName == "windows") Res.string.my_open_folder
+                    else Res.string.my_share
+                val actionLabel = getString(actionLabelRes)
                 // 🔴 带 actionLabel 时 M3 的 duration 默认值 = Indefinite（永不自动消失），必须显式传 Long。
                 val result = snackbarHostState.showSnackbar(
                     message = getString(

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.gimw.arco.platform.ArcoLog
+import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
 import java.awt.FileDialog
@@ -95,9 +96,36 @@ private fun backupFileOf(handle: Any?): File =
 
 /**
  * 桌面「分享」无对等语义（Android = FileProvider + ACTION_SEND chooser）⇒ 不做二次复制到缓存，
- * 返回 null 让调用方回退直接分享原句柄；分享动作本身桌面侧仍为 no-op（窗口内提示/另存归 W7c 桌面壳）。
+ * 返回 null 让调用方回退直接分享原句柄。
  */
 internal actual fun copyBackupForShare(handle: Any?, fileName: String): Any? = null
 
+/**
+ * 桌面「打开所在文件夹」替代「分享」（W7c 主代理归属裁定）：导出的 `.arco` 文件**已在用户所选路径**，
+ * 桌面没有 ACTION_SEND 那种「交给别的 App」的语义 ⇒ 分享动作在桌面呈现为「在资源管理器里定位到它」。
+ *
+ * 句柄 = 导出时的 [File]（[copyBackupForShare] 返回 null ⇒ 上层传入原始句柄）。打开其父目录；
+ * 选择器/桌面 API 不可用（无 AWT、无 OPEN 支持）⇒ catch 后经 [ArcoRuntime.toast] 给可读提示，绝不抛。
+ * 🔴 Android 侧走 FileProvider 分享，本 actual 不影响其行为。
+ */
 @Composable
-internal actual fun rememberBackupShare(): (Any?, String) -> Unit = { _, _ -> }
+internal actual fun rememberBackupShare(): (Any?, String) -> Unit {
+    val failureText = stringResource(Res.string.my_open_folder_failed)
+    return remember(failureText) {
+        { handle, _ ->
+            val file = handle as? File
+            val target = file?.parentFile?.takeIf { it.exists() } ?: file
+            val reason = when {
+                file == null -> "句柄不是桌面文件"
+                target == null -> "路径不可用"
+                else -> runCatching {
+                    check(java.awt.Desktop.isDesktopSupported()) { "系统不支持打开文件夹" }
+                    val desktop = java.awt.Desktop.getDesktop()
+                    check(desktop.isSupported(java.awt.Desktop.Action.OPEN)) { "系统没有打开文件夹的入口" }
+                    desktop.open(target)
+                }.exceptionOrNull()?.message
+            }
+            if (reason != null) ArcoRuntime.platform.toast("$failureText：$reason")
+        }
+    }
+}
