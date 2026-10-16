@@ -1,0 +1,48 @@
+[角色] 你是 W3c-DATA-NET 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W3c-DATA-NET.md（开工 doing，每小步更新，收工 done）。
+[权威依据] .trae/specs/windows-port/spec.md + tasks.md **Task 3**（本单做最后一块：cloud/gateway/season/sync/peers；auth+平台契约已在 W3b 完成）。
+
+[前置]
+- W1 建 `:shared`（commonMain/androidMain/desktopMain/jvmSharedMain/jvmSharedTest）+ `:desktop`；W2 迁 domain；**W3a** 迁 `data/local/**` + Room KMP；**W3b** 已定义平台契约（`PlatformEnv`/`ArcoLog`/`CredentialStore`/`DeviceIdStore`/`BackupFileIo`）与 android actual。
+- 🔴 **本单必须复用 W3b 已定义的 `ArcoLog` 与 `PlatformEnv`，不要另造**（先读 W3b 探针确认契约签名）。
+
+[实测耦合面（主代理逐文件核过）]
+| 包/文件 | android 依赖 | 处置 |
+|---|---|---|
+| cloud/ArcoAuthClient, CloudAccess, CloudBaseGateway, CloudBaseHttp, CloudDataMapper, CloudGateway, CloudWhiteList | 纯 | 直接迁 jvmSharedMain |
+| cloud/CloudResultStore | Context | 迁 jvmSharedMain；Context→`PlatformEnv`（存储路径/或 W3b 已给的键值存储契约） |
+| gateway/GatewayClient, OwnRecordsClient, LevelFullInfoClient | `util.Log` | 迁 jvmSharedMain；Log→`ArcoLog` |
+| gateway/GameRecordsDecoder, GatewayModels, ProtoCodec | 纯 | 迁 jvmSharedMain |
+| 🔴 gateway/LevelHeatClient, CommentClient, StageDetailClient | — | **不迁**（不移植清单），留 `:app` |
+| season/AnnouncementHttp, AnnouncementModels, ManualSeasonSeed, SeasonCapture, SeasonHtmlParser | 纯 | 迁 jvmSharedMain |
+| sync/CloudRestoreOutcome, ReplicaMatchRepairPolicy, SyncOutcome | 纯 | 迁 jvmSharedMain |
+| sync/SyncOrchestrator | Context + Log | 迁 jvmSharedMain；Context→`PlatformEnv`，Log→`ArcoLog` |
+| peers/PeerRepository | Context | 迁 jvmSharedMain；Context→`PlatformEnv` |
+
+[🔴 一并完成（收尾项）]
+- 把 **`app/src/test/java/com/gimw/arco/domain/stats/GameRecordsAcceptanceTest.kt`（15 @Test）** 迁入 `shared/src/jvmSharedTest/`——它的依赖 `data/gateway/{GameRecordsDecoder,ProtoCodec}` 在本单迁入 shared，**前置条件达成**。这是 W2 遗留的最后一块测试。
+- 迁移后 **`:app:testDebugUnitTest` 应再减 15**（257 → **242**）；`:shared` 应 +15。
+
+[怎么做]
+  1. 先 `ls -R` 上述包 + 读 W3b 探针确认契约签名，把清单写进探针。
+  2. `git mv` 各包到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/...`（保持包名/相对路径）。
+  3. 改引用：`android.util.Log` → `ArcoLog`；`Context` → `PlatformEnv`（或 W3b 契约）。
+  4. 🔴 **业务语义零改动**：云端 URL/路径/请求体/解析、赛季解析规则、同步判定策略、peers 查询逻辑一律不变。
+  5. 测试：`app/src/test` 下对应这些包的测试（如有）迁入 jvmSharedTest；🔴 不许删测试或改断言。
+
+[验收门槛]
+  ① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+  ② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+  ③ `./gradlew :app:testDebugUnitTest` ⇒ **242 / 0 / 0**（= 257 − 15，GameRecordsAcceptanceTest 已迁走）
+  ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿，用例数 = W3b 后基线 **+15**（GameRecordsAcceptanceTest）
+  ⑤ **无测试丢失**：app(242) + shared(≥115) = ≥357（含 W1 的 HelloScaffold）
+  ⑥ `grep -rn "import android" shared/src/jvmSharedMain` ⇒ **0**
+  ⑦ `grep -rln "LevelHeatClient\|CommentClient\|StageDetailClient" shared/` ⇒ **0**（不移植清单确未入 shared）
+
+[硬性禁止]
+  - 不许动 data/heat、data/detail、data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}、ui/**、strings.xml。
+  - 不许改依赖版本；不许另造平台契约（复用 W3b 的）。
+  - 除 `git add <本次搬迁路径>` + commit 外禁止 git 写操作；不许 `git add -A`。
+[改前闸门] git status --porcelain 对 shared/ 与 app/src/{main,test}/**/data/{cloud,gateway,season,sync,peers} 若除 ?? 外有 M/D ⇒ 停手上报。
+[提交] 分步 commit（前缀 `feat(移植W3c):`）：① cloud ② gateway(纯) ③ season ④ sync ⑤ peers ⑥ GameRecordsAcceptanceTest
+[收工] 探针 done + ≤300 字（结论 + commit hashes + ①②③④⑤⑥⑦ 实际结果 + 遇到的坑）
