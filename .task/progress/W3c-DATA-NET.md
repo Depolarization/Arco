@@ -86,3 +86,27 @@ cloud(6): ArcoAuthClientTest(仅 version 取值随 BuildConfig→注入常量改
 Task 3 数据/网络块收工：cloud、gateway(纯)、season、sync(纯)、keepalive、peers 共 **22 文件**迁 `:shared` jvmSharedMain，139 个 @Test 随迁 jvmSharedTest，七门槛全过，守恒 **88+269=357**。W3b 契约一律复用、未另造：PlatformEnv/ArcoRuntime 供版本号、ArcoLog 供日志、`接口 + androidMain 实现 + 同名 Context 工厂`（CloudResultStore、peers 接线）照 CredentialStore 先例。业务语义零改动，未删测试、未改断言。
 两处偏离请追认：① org.json 三件套（OwnRecordsClient / LevelFullInfoClient / SyncOrchestrator）及其下游 KeepAliveSchedule / KeepAliveWorker 保留 :app——desktop 编译类路径无 org.json，补依赖违反「不得增删版本轴」且 Android 上有重类风险；② `ReplicaMatchRepairPolicy` / `KeepAliveRunner` 由 internal 改 public（:app 跨模块调用必需）。
 踩坑：KMP 手动源集 jvmSharedTest 不跑 processResources，AGP 又只认自身 `test` 源集 ⇒ 20 个资源类用例红；靠 `Test.classpath +=` 与 `android.sourceSets["test"].resources.srcDir` 两处接线修好（未动依赖版本）。
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 17:3x，不采信自述）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`（删 test-results 强制重跑）
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ① ② shared 双目标编译 / `:app:assembleDebug` | ✅ BUILD SUCCESSFUL |
+| ③ `:app:testDebugUnitTest` | ✅ **88 / 0 / 0** |
+| ④ shared desktop / android | ✅ **270 / 0 / 0** / **269 / 0 / 0** |
+| ⑤ 守恒 | ✅ **88 + 269 = 357**（无测试丢失） |
+| ⑥ `import android.` in jvmSharedMain | ✅ **0** |
+| ⑦ 三客户端在 shared | ✅ **0** |
+| 附加：资源类用例真跑 | ✅ `GameRecordsAcceptanceTest`/`SeasonCaptureTest`/`HtmlParserTest` 在 desktopTest 有结果 |
+
+**主代理裁定**：
+1. ✅ **追认** `internal → public`（`ReplicaMatchRepairPolicy`/`KeepAliveRunner`）——`:app` 跨模块调用必需。
+2. 🔴 **org.json 墙：不追认「就此收工」，另开 W3d 收口**。主代理实测其真实用量：`SyncOrchestrator` **仅 1 处**（`import JSONException`）、`OwnRecordsClient` 5 处、`LevelFullInfoClient` 11 处。子代理「不加依赖」的判断**正确**（避免新版本轴 + Android 重类风险），但**这 3 文件必须迁入 shared**——否则桌面端无同步引擎/无取数 ⇒ **移植失效**。
+   ⇒ 裁决：**改用已有的 `kotlinx-serialization-json 1.8.1` 重写**（零新依赖、KMP 原生），派 **W3d-ORGJSON**（`.task/dispatch/W3d-ORGJSON.txt`）。
+3. ✅ **追认**「测试资源上不了 classpath」的处置（两处 `shared/build.gradle.kts` 接线，未动依赖版本）——这是 KMP 手动源集的真实坑。
+
+**W3c 状态：done（含 1 项转 W3d 的缺口）**

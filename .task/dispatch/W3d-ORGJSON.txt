@@ -1,0 +1,46 @@
+[角色] 你是 W3d-ORGJSON 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W3d-ORGJSON.md（开工 doing，每小步更新，收工 done）。
+
+[背景·为什么有这一单]
+W3c 收尾时留下 **org.json 墙**：`org.json.*` 是 **Android 框架自带**，桌面/JVM 编译类路径**没有**它。
+W3c 子代理正确地**未擅自加依赖**（会引入新版本轴 + Android 重类风险），把下列 3 文件留在 `:app` 并上报。
+🔴 **但这是必须收口的缺口**：桌面端若没有 `SyncOrchestrator`（同步引擎）/ `OwnRecordsClient`（取逐局）/ `LevelFullInfoClient`（取关卡信息），**Windows 版将无法同步与取数 ⇒ 移植失效**。
+
+[主代理裁决：不引入 org.json 依赖，改用已有的 kotlinx.serialization 重写]
+理由：`kotlinx-serialization-json 1.8.1` **已是工程依赖且 KMP 原生** ⇒ 零新依赖、零平台耦合、无重类风险。
+
+[范围与处置]
+| 文件 | org.json 实际用量（主代理已实测） | 处置 |
+|---|---|---|
+| `data/sync/SyncOrchestrator.kt` | **仅 1 处**（`import org.json.JSONException`，用于 catch） | 迁 `jvmSharedMain`；catch 换成通用 `Exception`/自定义异常（语义等价，见下注） |
+| `data/gateway/OwnRecordsClient.kt` | 5 处（`JSONArray()`/`JSONObject()` 构造请求体） | 迁 `jvmSharedMain`；改 `buildJsonArray`/`buildJsonObject` |
+| `data/gateway/LevelFullInfoClient.kt` | 11 处（构造请求体 + `optJSONObject` 链解析响应） | 迁 `jvmSharedMain`；构造改 `buildJsonObject`，解析改 `Json.parseToJsonElement` + `jsonObject`/`jsonPrimitive` 导航 |
+| `data/keepalive/KeepAliveSchedule.kt` / `KeepAliveWorker.kt` | 依赖 SyncOrchestrator + WorkManager | 迁 `:shared` 的 **androidMain**（WorkManager 是 Android 库） |
+
+注（SyncOrchestrator 的 catch）：原本 catch `JSONException` 多半是为「响应体非 JSON」兜底。改为 catch 更宽的异常类型时，🔴 **必须保持错误分级语义不变**（原来走哪个分支/记什么日志/返回什么 outcome，改后一致）；若原逻辑依赖 `JSONException` 的**具体类型**做分支，请改为让 `Json.decodeFromString`/`parseToJsonElement` 抛出的 `SerializationException` 承担同一分支，并在探针写明。
+
+[怎么做]
+  1. 先读这 5 个文件**全文**，把每处 org.json 调用与其**语义**（构造什么键、解析什么路径）抄进探针。
+  2. 🔴 **请求体 JSON 必须结构等价**：键名、嵌套层级、值的类型（数字 vs 字符串）逐一对齐；**键顺序无关**（JSON 解析器不关心）。
+  3. 🔴 **响应解析必须路径等价**：`optJSONObject("a")?.optJSONObject("b")` ⇒ `obj["a"]?.jsonObject?.get("b")?.jsonObject`，且**缺失/类型不符时的兜底行为**（原 `opt*` 返回 null ⇒ 现在 `?.` 链同样得 null）保持一致。
+  4. `git mv` 到 `:shared`；`Context`→`PlatformEnv`（W3b 已备）、`android.util.Log`→`ArcoLog`。
+  5. 测试：这 5 个文件相关的既有测试（`app/src/test` 下）迁入 `jvmSharedTest`；🔴 **不许删测试或改断言**。若 `OwnRecordsClient`/`LevelFullInfoClient` 的 JSON 构造**无测试覆盖**，🔴 **必须补**一条「构造出的 JSON 结构断言」测试（键名/类型/嵌套），锁死重写不改变结构。
+
+[验收门槛]
+  ① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+  ② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+  ③ `./gradlew :app:testDebugUnitTest` ⇒ 0 failures / 0 errors；用例数 = **88 − 本单迁走的 app 侧用例数**
+  ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿；用例数 = 基线（desktop **270** / android **269**）**+ 本单迁入数**
+  ⑤ 🔴 **守恒**：`:app` + `:shared:testDebugUnitTest` = **357**
+  ⑥ `grep -rn "org\.json\|JSONObject\|JSONArray\|JSONTokener" shared/src/jvmSharedMain` ⇒ **0**
+  ⑦ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**（口径：`import android\.`）
+  ⑧ `grep -rln "LevelHeatClient\|CommentClient\|StageDetailClient" shared/` ⇒ **0**（不移植清单仍不入 shared）
+
+[硬性禁止]
+  - 🔴 **不许引入任何新依赖**（尤其 `org.json:json`）——本单的全部意义就是不用它。
+  - 不许改任何**依赖版本**；不许动 `data/heat`、`data/detail`、gateway 三 client、`ui/**`、strings.xml。
+  - 不许改业务语义（请求体结构、解析路径、错误分级、重试/落库策略）。
+  - 除 `git add <本次搬迁路径 + 构建脚本>` + commit 外禁止 git 写操作；不许 `git add -A`。
+[改前闸门] git status --porcelain 对 shared/ 与 app/src/{main,test}/**/data/{gateway,sync,keepalive} 若除 ?? 外有 M/D ⇒ 停手上报。
+[提交] 分步 commit（前缀 `feat(移植W3d):`）：① SyncOrchestrator ② OwnRecordsClient ③ LevelFullInfoClient ④ keepalive Schedule/Worker ⑤ 测试
+[收工] 探针 done + ≤300 字（结论 + commit hashes + ①②③④⑤⑥⑦⑧ 实际结果 + 每处 org.json 的替换方式 + 补了哪些结构断言测试）
