@@ -2,6 +2,7 @@ package com.gimw.arco.data.cloud
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.gimw.arco.platform.appContextOf
 
 /**
  * [CloudResultStore] 的 Android 实现（SharedPreferences，不做 Room 迁移）。
@@ -55,4 +56,4 @@ class AndroidCloudResultStore(context: Context) : CloudResultStore {
  * 接口 + 同名工厂函数并存 ⇒ `import com.gimw.arco.data.cloud.CloudResultStore` 同时带入接口与本函数，
  * `CloudResultStore(context)` 解析到此工厂（接口无构造器）。先例：W3b `CredentialStore(context)`。
  */
-fun CloudResultStore(context: Context): CloudResultStore = AndroidCloudResultStore(context)
+actual fun CloudResultStore(context: Any?): CloudResultStore = AndroidCloudResultStore(appContextOf(context))

@@ -49,6 +49,12 @@ kotlin {
                 // W5a：ArcoAvatar 的远程头像 actual（Coil2 是 Android-only，LocalContext+ImageRequest
                 // 留在 androidMain 平台壳）。版本与 :app 逐字一致（2.7.0），不新增版本轴。
                 implementation("io.coil-kt:coil-compose:2.7.0")
+                // W5d：LoginScreen 的 BackHandler 壳（版本与 :app 逐字一致 1.8.2，不新增版本轴）。
+                // Google 的 activity-compose 没有 JVM/desktop 变体 ⇒ 共享侧走 expect，桌面 actual 为 no-op。
+                implementation("androidx.activity:activity-compose:1.8.2")
+                // W5d：QrImageSaver/二维码编码迁入 androidMain（MediaStore + ZXing 是 Android 侧实现）。
+                // zxing core 本身是纯 JVM 库，但桌面侧 actual 本轮留空 ⇒ 只挂 androidMain，版本与 :app 逐字一致。
+                implementation("com.google.zxing:core:3.5.3")
             }
         }
         val desktopMain by getting {
@@ -103,6 +109,10 @@ kotlin {
             //（实测 :app:dependencies 得出），共享侧同值 ⇒ 运行时不产生第二套 lifecycle。
             implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
             implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+            // W5d 探测：ArcoNavHost 迁入需要 navigation-compose；LoginScreen 的 BackHandler 需要 activity-compose。
+            // W5d：ArcoNavHost 迁入。实测 Google 的 navigation-compose 2.9.8 **有 JVM 变体**
+            //（`:shared:compileKotlinDesktop` 解析通过），与 :app 同版本 ⇒ 两端同一份 artifact，不新增版本轴。
+            implementation("androidx.navigation:navigation-compose:2.9.8")
         }
         jvmSharedTest.dependencies {
             implementation(kotlin("test"))

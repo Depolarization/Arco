@@ -46,9 +46,10 @@ interface PlatformEnv {
 /**
  * 平台环境的进程级持有者。由各平台壳在**最早**构造 DataStore 相关对象之前调用 [install]。
  *
- * 装配点（本单）：androidMain 的 `SettingsPreferences(context)` / `WindowPreferences(context)` /
- * `AutostartPreference(context)` 同名工厂函数在返回实例前先 `ArcoRuntime.install(AndroidPlatformEnv(context))`
- * （幂等：只装首个）。桌面端在 W7 的启动入口安装。未装即取 [platform] 会 fail-fast，绝不静默走错路径。
+ * 装配点：Android = `:app` 的 `ArcoApp.onCreate`（🔴 W5d 起这是唯一入口：AppGate 迁入共享层后 :app 不再向
+ * 任何工厂传 Context，androidMain 的 `Any?` 容错工厂全靠这里记下的 applicationContext 兜底）；
+ * 各 `Any?` 工厂若真收到 Context 也会顺手 install（幂等：只装首个）。桌面端在 W7 的启动入口安装。
+ * 未装即取 [platform] 会 fail-fast，绝不静默走错路径。
  */
 object ArcoRuntime {
     private var installed: PlatformEnv? = null

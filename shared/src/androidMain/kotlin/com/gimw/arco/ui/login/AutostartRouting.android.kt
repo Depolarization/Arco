@@ -1,10 +1,13 @@
+// 自启管理页跳转的 Android actual：候选 ComponentName 表与回落顺序**逐字照迁移前**（W5d 只把 Context 来源
+// 从调用点参数改成壳装好的 appContextOf(null)，机制本身未动）。
 package com.gimw.arco.ui.login
 
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
+import com.gimw.arco.platform.appContextOf
 
-fun openAutostartSettings(context: Context): Boolean {
+internal actual fun openAutostartSettings(): Boolean {
+    val context = appContextOf(null)
     val candidates = listOf(
         Intent().apply {
             component = ComponentName(

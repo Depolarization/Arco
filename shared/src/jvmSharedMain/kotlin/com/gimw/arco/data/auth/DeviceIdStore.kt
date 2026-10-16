@@ -18,3 +18,11 @@ interface DeviceIdStore {
     /** 客户端类型标识（与 device_id 同属设备指纹），Android 为 "2"。 */
     suspend fun clientType(): String
 }
+
+/**
+ * 🔴 W5d：`DeviceIdProvider(app)` 工厂提升为 expect（照 W5b `CredentialStore` 先例）。
+ * AppGate 迁入 jvmSharedMain 后必须能在共享侧构造 AuthManager，而 androidMain 的同名工厂对共享源集不可见。
+ *  • androidMain actual：传 Context 就用它（SyncOrchestrator 既有 `DeviceIdProvider(app)` 零改动），否则回退已装 application Context；
+ *  • desktopMain actual：占位，真实现（device_id 文件）留 W7。
+ */
+expect fun DeviceIdProvider(context: Any? = null): DeviceIdStore

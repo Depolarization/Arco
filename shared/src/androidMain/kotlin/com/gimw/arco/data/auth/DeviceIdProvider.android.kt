@@ -2,6 +2,7 @@ package com.gimw.arco.data.auth
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.gimw.arco.platform.appContextOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -82,4 +83,4 @@ class AndroidDeviceIdStore(context: Context) : DeviceIdStore {
  * `DeviceIdProvider(app)` 调用点入口（AppGate / SyncOrchestrator）。类名 + 同名工厂函数并存，
  * `import com.gimw.arco.data.auth.DeviceIdProvider` 带入本顶层函数，解析到工厂返回 [DeviceIdStore]（实际 [AndroidDeviceIdStore]）。
  */
-fun DeviceIdProvider(context: Context): DeviceIdStore = AndroidDeviceIdStore(context)
+actual fun DeviceIdProvider(context: Any?): DeviceIdStore = AndroidDeviceIdStore(appContextOf(context))

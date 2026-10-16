@@ -39,3 +39,11 @@ interface CloudResultStore {
         const val MSG_SKIPPED_NOT_DUE = "skipped_not_due"
     }
 }
+
+/**
+ * 🔴 W5d：`CloudResultStore(app)` 工厂提升为 expect（照 W5b `CredentialStore` 先例）——
+ * AppGate 迁入 jvmSharedMain 后要读「最近一次云上行结果」，androidMain 的同名工厂对共享源集不可见。
+ *  • androidMain actual：传 Context 就用它，否则回退已装 application Context（落盘仍是原 SharedPreferences，逐字不变）；
+ *  • desktopMain actual：占位，真实现留 W7。
+ */
+expect fun CloudResultStore(context: Any? = null): CloudResultStore

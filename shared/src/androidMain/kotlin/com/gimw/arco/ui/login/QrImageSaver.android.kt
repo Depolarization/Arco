@@ -3,6 +3,9 @@
 // API 24-28 走公共目录 File + MediaScanner（需 WRITE_EXTERNAL_STORAGE，maxSdkVersion=28），
 // 该路径没有 MediaStore uri 可返回，故 saveBitmap 在旧机上返回 null。
 // 二维码强制 PNG：黑白码走 JPEG 会压出噪点影响扫码。
+//
+// 🔴 W5d：本文件从 :app 迁入 shared/androidMain，逻辑逐字保留；共享侧（jvmSharedMain）只见
+//    QrAlbum.kt 的 expect 函数对，MediaStore/Bitmap/Uri 全部封在这里。
 
 package com.gimw.arco.ui.login
 
@@ -16,42 +19,53 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.gimw.arco.platform.appContextOf
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.gimw.arco.shared.generated.Res
-import com.gimw.arco.shared.generated.*
 import org.jetbrains.compose.resources.getString
 
-/** 相册子目录名：应用自有命名（非系统目录，父目录走 Environment 常量），Arco 仅中文不做 i18n */
-const val ARCO_ALBUM_NAME: String = "Arco"
-
-/** 二维码子目录名（中文常量，不做 i18n）；落盘位置 Pictures/Arco/二维码/ */
-private const val QR_SUBDIR_NAME: String = "二维码"
-
-/** 文件名前缀（VM 无 stringResource 可用，直接用字面量） */
-const val QR_FILE_PREFIX: String = "扫码登录"
-
-/** 二维码卡相册相对路径：Q+ RELATIVE_PATH、<Q mkdirs、保存成功 Toast 三处必须同源 */
-internal fun qrAlbumPath(): String =
+internal actual fun qrAlbumPath(): String =
     "${Environment.DIRECTORY_PICTURES}/$ARCO_ALBUM_NAME/$QR_SUBDIR_NAME"
 
-/**
- * 保存文件名用的日期后缀：yyyy-MM-dd（本地时区，如 2026-10-10）。
- * SimpleDateFormat 非线程安全，每次调用新建。
- *
- * @param nowMillis 当前时刻，默认取系统时间；显式注入供单测固定日期。
- */
-internal fun qrDateText(nowMillis: Long = System.currentTimeMillis()): String =
-    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
+/** 位图由调用方按 payload 缓存的同一编码逻辑现场生成，不 recycle（UI 仍在展示同一张码）。 */
+internal actual fun encodeQrImage(payload: String, size: Int): ImageBitmap =
+    encodeQrBitmap(payload, size).asImageBitmap()
 
-/** 保存文件名主干 = 前缀_日期（纯拼接，便于 JVM 单测）；.png 后缀由 saver 内部拼 */
-internal fun qrSaveBaseName(prefix: String, date: String): String = "${prefix}_$date"
+private fun encodeQrBitmap(payload: String, size: Int): Bitmap {
+    val matrix = try {
+        com.google.zxing.qrcode.QRCodeWriter().encode(
+            payload,
+            com.google.zxing.BarcodeFormat.QR_CODE,
+            size,
+            size,
+            mapOf(com.google.zxing.EncodeHintType.MARGIN to 1),
+        )
+    } catch (e: Exception) {
+        throw IOException("二维码生成失败", e)
+    }
+    val pixels = IntArray(matrix.width * matrix.height)
+    var i = 0
+    for (y in 0 until matrix.height) {
+        for (x in 0 until matrix.width) {
+            pixels[i++] = if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        }
+    }
+    return Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+}
+
+internal actual suspend fun saveQrImageToAlbum(image: ImageBitmap, baseName: String): Any? =
+    QrImageSaver(appContextOf(null)).saveBitmap(image.asAndroidBitmap(), baseName)
+
+internal actual fun deleteSavedQrImage(handle: Any?): Boolean =
+    handle is Uri && QrImageSaver(appContextOf(null)).deleteSaved(handle)
 
 class QrImageSaver(private val context: Context) {
 
