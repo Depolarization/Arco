@@ -8,13 +8,14 @@
 > 🔴 **用户 2026-10-16 20:41 明确裁决：按 A 继续推进到 W9**（口径：主要重写平台适配部分代码）。
 > 且要求：**W7 新开发部分开工前先出设计草案给用户过目**。汇报一律用「搬迁/重构/新开发」三分账。
 
-- 当前：**W7b-DESKTOP-IO 进行中**（后台 task `1qaiPm`；桌面文件对话框导出/导入 + 桌面图片加载）
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7a ✅** → **W7b 🔄 → W7c（桌面壳）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W7c-DESKTOP-SHELL 进行中**（后台 task `C07biM`；`:desktop` 应用壳 + 两处 no-op 归属落实）—— **W7 最后一块**
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7a ✅ W7b ✅** → **W7c 🔄** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W7b-DESKTOP-IO`（丢失则重登记）
-- 🔴 **W7a 终验实测**：桌面单测 **+9**（DPAPI 真跑 `skipped=0`、device_id 规则与 Android 一致、`%APPDATA%\Arco` 真实创建）；守恒 **357**；零平台泄漏；剩 3 处 `NotImplementedError` **全归 W7b**
-- 🔴 **人工复测项（本机无法自动化，不得假装验过）**：① DPAPI **跨 Windows 用户**解密失败（需两个账户）② `openUrl` 真跳浏览器 / toast 窗口内提示 ③ 二维码出图（skiko 原生库在纯单测 JVM 加载失败）
-- 🔴 **W7 四点裁决：用户明确回复「1A 2乙 3复用 4同意」**：`%APPDATA%\Arco` / 不引 Coil 3（OkHttp+Skia）/ 复用 Android versionName / QR 登录同 Android
+- 守候登记：已 `--wait-done W7c-DESKTOP-SHELL`（丢失则重登记）
+- 🔴 **W7b 终验实测**：桌面单测 **329/0/0**（316→329，+13）；`NotImplementedError` in `desktopMain` = **0**；守恒 **357**；零平台泄漏；**Android 侧零改动**；`validPngDecodesToBitmapAndIsCached` 真跑（skiko 原生库已入 desktopTest）
+- 🔴 **两处 no-op 已裁定并落实中**：① 备份「分享」⇒ 桌面改「**打开所在文件夹**」（Android 不动）② 二维码存相册 ⇒ **桌面隐藏该动作**、保留 no-op 实现
+- 🔴 **W7c 必须交截图**（不许只报 BUILD SUCCESSFUL）：≥840dp 显示 rail / <840dp 底部导航 / 最小·默认·大窗三种尺寸
+- 🔴 **人工复测清单（累计）**：① DPAPI 跨用户解密失败（需两账户）② `openUrl` 真跳浏览器 ③ 真点导出/导入对话框（含取消无反应）④ **TR-7.3 双端互导**（现仅有代码级举证）⑤ 真扫码登录 + 重启自动登录 ⑥ QR/头像目视 ⑦ **真点「打开所在文件夹」** ⑧ **TR-7.4 桌面交互自然度**（多尺寸截图交用户评）
 - 🔴 **W6 验证实测**：`:app:lintDebug` **0 error** · `:app:assembleRelease` **4.31 MB**（spec 要求 4–6 MB）· 竖屏锁保留 · 云盐 0 · `:app` 收敛为 **17 文件**（壳 2 + 不移植清单 15）
 - 🔴 **W6 spec 描述已更正**：原写「`:app` 保留 android actual 实现」与三模块架构矛盾（actual 属 `:shared/androidMain`，实测 20 文件）
 - 🔴 **「干完不收工」已出现 2 次**（W4、W5b）⇒ 判据 = 探针已写「判定」+ 工作区干净 + 无新 commit ⇒ 主代理 `Stop-Process`。
