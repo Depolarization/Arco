@@ -1,0 +1,42 @@
+[角色] 你是 W5b-SCREENS 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W5b-SCREENS.md（开工 doing，收工 done）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**（前序子代理出现过输出退化）。
+
+[前置·主代理已实测]
+- W5a 已验证 **CMP 1.8.2 × androidx bom 2025.09.00 共存成立**（material3 两边同钉 1.3.2；runtime/foundation/ui 解析到 1.9.1）。`ui/theme`+`ui/components` 已在 shared。
+- 🔴 **本单的核心难点 = `android.app.Application`**：3 个 ViewModel 都继承 `AndroidViewModel(app)`，并把 `app` 喂给 **androidMain 的同名 Context 工厂**：
+  `WindowPreferences(app)` / `SettingsPreferences(app)` / `LocalRepository(app)` / `createPeerRepository(app)` / `CredentialStore(app)`。
+  这 7 个工厂的**现签名都是 `fun Xxx(context: Context)`**（androidMain）。
+- `HomeScreen.kt:114` 有 `val app = LocalContext.current.applicationContext as Application`（CMP 无 `LocalContext`）。
+
+[范围（9 个文件）]
+`ui/screens/home/{HomeContract.kt,HomeScreen.kt,HomeViewModel.kt}`、`ui/screens/rank/{RankContract.kt,RankScreen.kt,RankViewModel.kt}`、`ui/screens/records/{RecordsContract.kt,RecordsScreen.kt,RecordsViewModel.kt}`
+⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/...`（包名不变）。
+
+[🔴 推荐改造方案（照此做；若你有更小改动，先写进探针说明再做）]
+1. **工厂改 `Any?` 容错**（7 个 androidMain 工厂）：`fun Xxx(context: Context)` → `fun Xxx(context: Any?)`，体内：
+   `val ctx = context as? Context ?: <androidMain 里已存的 application Context>`。
+   - `PlatformEnv.android.kt` 已持有 app Context（W3b 装的）；在其中加一个 `internal` 访问器（如 `internal fun requireAppContext(): Context`）供工厂回退。
+   - 🔴 这样 `:app` 既有的 `Xxx(app)`（`Application` 是 `Context`）**继续编译**，共享 UI 也能用平台无关参数调用。
+2. **ViewModel 去 `AndroidViewModel`**：改 `: ViewModel()`（`androidx.lifecycle.ViewModel`，CMP 版可用）。构造参数把 `app: Application` 换成 **`env: PlatformEnv`**（或直接不传，内部用 `ArcoRuntime.platform`）。
+   - 依赖构造改为 `LocalRepository(ArcoRuntime.platform)` 等（走方案 1 的 `Any?` 容错）。
+   - `factory(app: Application, gameUid: String): ViewModelProvider.Factory` ⇒ 改为 **`factory(gameUid: String): ViewModelProvider.Factory`**，不再用 `ViewModelProvider.AndroidViewModelFactory`（Android 专属）；用 `object : ViewModelProvider.Factory { override fun <T : ViewModel> create(modelClass: Class<T>): T = ... }`。
+   - 🔴 `HomeScreen.kt:114` 的 `LocalContext.current.applicationContext as Application` 删除，改用 `ArcoRuntime.platform`。
+3. `android.util.Log` → `ArcoLog`（`SeasonViewModel` 那类不在本单，但本单若有用到一并改）。
+4. 🔴 **业务语义零改动**：状态机、加载/错误分级、窗口偏好键、设置键、排序口径一律不变。
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL（🔴 关键：AppGate/MyScreen/PeerRepository 等仍在 :app 且仍传 Context ⇒ 证明 `Any?` 容错未破坏既有调用点）
+③ `./gradlew :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest` ⇒ 0 failures / 0 errors；**app + shared(android) = 357**（守恒）
+④ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**
+⑤ `grep -rn "AndroidViewModel\|LocalContext" shared/src/jvmSharedMain` ⇒ **0**
+⑥ 9 个文件已不在 `app/src/main/java/com/gimw/arco/ui/screens/{home,rank,records}/`
+⑦ 🔴 **桌面端真编译**：`:shared:compileKotlinDesktop` 通过即证明这三屏在**无 Android 依赖**下可编译（这是本单最大价值）
+
+[硬性禁止]
+- 不许动 `ui/screens/{detail,my,season}/**`、`ui/login/**`、`ui/navigation/**`、`ui/{sync,update,about}/**`、`data/transfer`、strings.xml。
+- 不许改依赖版本；不许 `git add -A`。
+[提交] 3~5 个 commit（前缀 `feat(移植W5b):`）。
+[收工] 探针 done + ≤250 字（结论 + commit hash + ①–⑦ 实际结果 + **你实际怎么解决 `Application`/工厂签名的**）
