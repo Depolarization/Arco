@@ -416,8 +416,10 @@ class SyncOrchestrator private constructor(
 
         val prevStat = local.latestLevelStat(gameUid)
         val currentTotalSeconds = entry?.totalPlaySeconds
-        if (prevStat?.totalPlaySeconds != null && currentTotalSeconds != null &&
-            currentTotalSeconds > prevStat.totalPlaySeconds && inserted == 0) {
+        // LevelStatEntity 迁入 :shared 后 totalPlaySeconds 成为跨模块 public 属性 ⇒ 提取本地量供比较
+        val prevTotalSeconds = prevStat?.totalPlaySeconds
+        if (prevTotalSeconds != null && currentTotalSeconds != null &&
+            currentTotalSeconds > prevTotalSeconds && inserted == 0) {
             Log.w(TAG, "Play time increased but no new matches inserted: possible miss")
         }
 
