@@ -1,0 +1,37 @@
+[角色] 你是 W3d1-GATEWAY 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / JDK 21。
+[必读] 探针 .task/progress/W3d1-GATEWAY.md（开工 doing，收工 done）。
+[🔴 纪律] 先 `ls`/`Read` 摸清现状再动手；每小步更新探针；**不要臆测**。工作目录固定 D:/AndroidStudioProjects/Arco。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`（shell 默认 java 1.8）。
+
+[背景] 前一个子代理 W3d 在本任务上**输出退化**（无意义重复、零改动），故本单**缩小范围重派**：只做 2 个文件。
+
+[主代理已实测并定的方案（照做）]
+- 🔴 **org.json 保留、不重写**。`org.json:json:20240303` **已由主代理加入 `shared/build.gradle.kts` 的 `jvmSharedMain.dependencies` 并已提交**。主代理已实证：`:app:assembleDebug` + `:app:checkDebugDuplicateClasses` + `:app:minifyReleaseWithR8` **全部 BUILD SUCCESSFUL、零重类错误**。
+  ⇒ 本单**不得**改 JSON 逻辑、**不得**加/删其他依赖版本。
+
+[要做的两件事]
+1. `app/src/main/java/com/gimw/arco/data/gateway/LevelFullInfoClient.kt` ⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/gateway/LevelFullInfoClient.kt`
+   - 改：`import android.util.Log` → `import com.gimw.arco.platform.ArcoLog`；正文 `Log.` → `ArcoLog.`
+   - 其余（org.json 用法、URL、请求头、解析路径、best-effort 语义）**一字不改**。
+2. `app/src/main/java/com/gimw/arco/data/gateway/OwnRecordsClient.kt` ⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/gateway/OwnRecordsClient.kt`
+   - 改：`import android.util.Log` → `import com.gimw.arco.platform.ArcoLog`；正文 `Log.` → `ArcoLog.`
+   - 改：`android.util.Base64.encodeToString(f.bytesValue, android.util.Base64.NO_WRAP)` → `java.util.Base64.getEncoder().encodeToString(f.bytesValue)`（**语义完全等价**：NO_WRAP ≡ 基础编码器无换行；去掉 `android.util.Base64` 依赖）。
+   - 其余（org.json 用法、proto 解析、GatewayClient 调用）**一字不改**。
+
+[ArcoLog 契约（已存在，勿另造）]
+`shared/src/commonMain/kotlin/com/gimw/arco/platform/ArcoLog.kt` 是 `expect object ArcoLog { fun d/i/w/e(tag: String, msg: String) }`（**只有 2 参**）。
+🔴 若上述两文件存在 **3 参** `Log.w(TAG, msg, e)` 调用 ⇒ 给 `ArcoLog` **补一个 3 参重载**（commonMain expect + androidMain actual 转发 `android.util.Log.w(tag,msg,throwable)` + desktopMain actual 打印 `msg + throwable`），并保持既有 2 参签名不变。**只允许补这一个重载，不许扩大契约**。
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ `./gradlew :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest` ⇒ **0 failures / 0 errors**；且 `app + shared(android) 用例数 = 357`（守恒）
+④ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**
+⑤ `grep -rn "android\.util\.Base64\|android\.util\.Log" shared/src/jvmSharedMain` ⇒ **0**
+⑥ 两文件已不在 `app/src/main/java/com/gimw/arco/data/gateway/`（只剩 CommentClient/LevelHeatClient/StageDetailClient 三个不移植件）
+
+[硬性禁止]
+- 不许改 JSON/请求/解析逻辑；不许动 `data/heat`、`data/detail`、`data/gateway` 三个不移植 client、`data/sync/SyncOrchestrator`、`ui/**`、strings.xml。
+- 不许改任何依赖版本；不许 `git add -A`。
+[提交] 2~3 个 commit（前缀 `feat(移植W3d1):`），逐路径 `git add`（含 `shared/build.gradle.kts` 与 `shared/src/**/ArcoLog*` 若改）。
+[收工] 探针 done + ≤200 字（结论 + commit hash + ①②③④⑤⑥ 实际结果）

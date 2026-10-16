@@ -74,6 +74,9 @@ kotlin {
             implementation("com.squareup.okhttp3:okhttp:4.12.0")
             // Room KMP：runtime 必须在 android/desktop 两端源集共同可见（jvmSharedMain 是它们的父集）
             implementation("androidx.room:room-runtime:2.8.5")
+            // 🔴 W3d 实测项：org.json 是 Android 框架自带、桌面 JVM 类路径没有。
+            // 加进 jvmSharedMain 让两端都能编译（Android 侧运行时仍由 boot classpath 的框架实现优先）。
+            implementation("org.json:json:20240303")
             // DataStore 偏好设置跨平台核心：设置/窗口/自启三张 pb 表迁入 jvmSharedMain 后，
             // 用 PreferenceDataStoreFactory.create(produceFile = { File }) 建实例，落点由 PlatformEnv 提供；
             // 版本与 :app / androidMain 一致（1.1.1），不新增版本轴。
