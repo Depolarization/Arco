@@ -1,6 +1,6 @@
 package com.gimw.arco.data.gateway
 
-import android.util.Log
+import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.data.auth.UgcCallCredential
 import com.gimw.arco.data.auth.UgcCredentialFailure
 import com.gimw.arco.data.auth.UgcCredentialUnavailableException
@@ -212,22 +212,22 @@ class GatewayClient(
                 throw GatewayException(sanitize(e), e)
             }
             if (!containsTokenInvalidSignal(bytes)) return bytes
-            Log.w(TAG, "顶层命中 token 失效信号：path=$gatewayPath 已重试=$tokenRetries/$MAX_TOKEN_RETRY")
+            ArcoLog.w(TAG, "顶层命中 token 失效信号：path=$gatewayPath 已重试=$tokenRetries/$MAX_TOKEN_RETRY")
             if (tokenRetries >= MAX_TOKEN_RETRY) {
-                Log.w(TAG, "重试已达硬上限 ⇒ 不再重发：path=$gatewayPath")
+                ArcoLog.w(TAG, "重试已达硬上限 ⇒ 不再重发：path=$gatewayPath")
                 return bytes
             }
             if (consecutiveTokenInvalidations.get() >= MAX_PROCESS_TOKEN_INVALIDATIONS) {
-                Log.w(TAG, "进程级连续作废已达上限($MAX_PROCESS_TOKEN_INVALIDATIONS)，中间无成功读取 ⇒ 停手作废旧路径、如实交回：path=$gatewayPath")
+                ArcoLog.w(TAG, "进程级连续作废已达上限($MAX_PROCESS_TOKEN_INVALIDATIONS)，中间无成功读取 ⇒ 停手作废旧路径、如实交回：path=$gatewayPath")
                 return bytes
             }
             if (!credential.onInvalid()) {
-                Log.w(TAG, "作废未改变状态 ⇒ 不重试：path=$gatewayPath")
+                ArcoLog.w(TAG, "作废未改变状态 ⇒ 不重试：path=$gatewayPath")
                 return bytes
             }
             consecutiveTokenInvalidations.incrementAndGet()
             tokenRetries++
-            Log.i(TAG, "自愈重发第 $tokenRetries 次：path=$gatewayPath（缓存 token 已作废，重新取凭据会走纯服务端重签）")
+            ArcoLog.i(TAG, "自愈重发第 $tokenRetries 次：path=$gatewayPath（缓存 token 已作废，重新取凭据会走纯服务端重签）")
             delay(TOKEN_RETRY_BACKOFF_MS)
         }
     }
