@@ -2,39 +2,41 @@
 [必读] 探针 .task/progress/W2-DOMAIN.md（开工 doing，每小步更新，收工 done）。
 [权威依据] .trae/specs/windows-port/spec.md + tasks.md Task 2。🔴 **不移植清单**（用户裁决）：`data/heat`、`data/detail`、`data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}`、`ui/screens/detail/**`、`MyHeatCard`、`DetailEntryRow` —— 本任务不碰。
 
-[前置] W1-SCAFFOLD 已建好 `:shared`（commonMain/androidMain/desktopMain + jvmSharedMain/jvmSharedTest）与 `:desktop`。**先读 W1 的探针与提交，按实际目录结构校准下面的路径再动手。**
+[前置·已由主代理实测校准，勿再猜]
+- W1 已建好 `:shared`（KMP：androidTarget + jvm("desktop")；源集 commonMain / androidMain / desktopMain / **jvmSharedMain** / jvmSharedTest）+ `:desktop`；`:app` 已 `implementation(project(":shared"))`。
+- shared 测试任务名（实际）：**`:shared:desktopTest`**（JVM 目标）与 **`:shared:testDebugUnitTest`**（android 目标）。二者都会编译执行 jvmSharedTest 的用例。
+- 主代理已实测：**domain 层零 `import android`、无 BuildConfig 引用**（ArcoConstants 只用 java.time.ZoneId）⇒ **本任务是纯搬迁，无需 expect/actual**。
 
-[目标] 把 domain 层整体迁入 `:shared` 的 **jvmSharedMain**，包名保持 `com.gimw.arco.*` 不变；`:app` 删除已迁源码改引用 shared。
-[范围（domain 下全部，按实际 ls 校准）]
-  ArcoConstants.kt · time/GameDay.kt · stats/Match.kt · stats/MatchStats.kt · model/TimeWindow.kt（及 model 下其它）
-  rank/（RankInherit/RankLocate/RankSimulation/RankStreak/RankTables）· season/**（赛季相关）
-  util/ChartMath.kt · sync/CloudSyncPolicy（若在 domain）· 其余 domain 下纯 Kotlin 文件
-  对应测试（app/src/test/.../domain/**）迁入 jvmSharedTest。
+[要搬的文件（实测清单，共 15 个主文件）]
+domain/ArcoConstants.kt · domain/model/{LevelFieldMapping.kt, TimeWindow.kt} · domain/rank/{RankInherit,RankLocate,RankSimulation,RankStreak,RankTables,ScoreAfterMatch}.kt · domain/stats/{Match,MatchStats}.kt · domain/sync/{CloudSyncPolicy,ProbeDecision}.kt · domain/time/GameDay.kt · domain/util/ChartMath.kt
+⇒ 迁到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/...`（用 `git mv`，保持相对路径与包名不变）。
+
+[要搬的测试（实测：11 个文件，共 114 @Test）]
+app/src/test/java/com/gimw/arco/domain/ 下全部。
+🔴 **例外（重要）**：`domain/stats/GameRecordsAcceptanceTest.kt`（15 @Test）**import 了 `com.gimw.arco.data.gateway.{GameRecordsDecoder,ProtoCodec}`**——这两类属 **W3（data 层）**范围，本任务**不搬**。⇒ 该测试**留在 `:app`** 不动（W3 迁 data/gateway 时一并搬）。**其余 10 个测试文件（99 @Test）迁入** `shared/src/jvmSharedTest/kotlin/com/gimw/arco/domain/...`。
 
 [怎么做]
-  1. 先 `ls app/src/main/java/com/gimw/arco/domain/ -R` 与 `ls app/src/test/java/com/gimw/arco/domain/ -R`，把清单写进探针（**以实际为准，别照抄本派单的文件名**）。
-  2. 用 `git mv` 逐目录搬迁到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/...`（测试到 `shared/src/jvmSharedTest/kotlin/...`），保持相对路径与包名不变。
-  3. 🔴 **搬迁时保持文件内容零改动**（只挪位置）；若出现编译错误，先判断是否因 domain 里残留 android import：
-     - 若有（如 ArcoConstants 引 BuildConfig / android.*）⇒ **不得**改 domain 语义，改为在 commonMain 定义 `expect` 或在 shared 侧提供 jvmShared 可用的替代（例：版本名/码改为 PlatformEnv expect），并把 android 侧 actual 留在 :app。
-     - 🔴 **不许**为了让编译通过而删测试或改断言。
-  4. `:app/build.gradle.kts` 确认依赖 `project(":shared")`（W1 已加，核实即可）。
-  5. ArcoConstants 里的 Supabase/云侧常量、`LEVEL_ID`、`ZONE` 等**原样保留**；若它引 `BuildConfig`（AGP 生成，仅 :app 有）⇒ 这是真实的平台耦合点：
-     - 做法（推荐）：在 commonMain 建 `expect object PlatformBuild { val versionName: String; val versionCode: Int }`，androidMain actual 读 `BuildConfig`，**jvmSharedMain 里 ArcoConstants 改为引用 PlatformBuild**，desktop actual 由 W7 提供（W7 未做前可先给占位 "0.0.0"/0 并在探针登记待办）。
-     - 🔴 若你认为有更小改动的方案，写进探针说明后再做；**不许把 versionName/versionCode 硬编码成假值**。
-  6. 测试：JUnit4 API 不变；`build.gradle.kts`（shared）需对 jvmSharedTest 配 junit 依赖。
+  1. `git mv` 逐目录搬迁（main → jvmSharedMain；test → jvmSharedTest，**GameRecordsAcceptanceTest 除外**）。
+  2. 🔴 **搬迁时保持文件内容零改动**（只挪位置、不改一行）。若编译报错：
+     - 若是 domain 内部引用 ⇒ 检查相对路径/包名是否搬对。
+     - 若是引用了未搬迁的类（如别的 domain 文件引 data/**）⇒ **停下，写进探针上报**，不要擅自扩大搬迁范围或改语义。
+  3. 🔴 **`:shared` android 侧必须开 core library desugaring**（domain 用 java.time，minSdk=24）：在 shared 的 `android { }` 里加 `isCoreLibraryDesugaringEnabled = true`，并在 `dependencies { }` 加 `coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")`（与 :app 同版本，勿改版本号）。
+  4. `:app` 侧：确认 `implementation(project(":shared"))` 已在（W1 已加）；`app/src/test` 里若有别处引用 domain 的测试，应能照常编译（app 依赖 shared）。
+  5. 测试框架：jvmSharedTest 已配 junit4（W1 已加 `junit:junit:4.13.2`）；**JUnit4 API 不变，不许改断言**。
 
 [验收门槛]
-  ① ./gradlew :shared:jvmTest 或 shared 的 JVM 测试任务名（以实际为准）⇒ domain 测试**全绿**
-  ② ./gradlew :app:assembleDebug ⇒ BUILD SUCCESSFUL
-  ③ ./gradlew :app:testDebugUnitTest ⇒ **356 tests / 0 failures / 0 errors**（与搬迁前完全一致）
-  ④ 迁入 domain 的用例数与搬迁前 domain 测试数一致（用前后 test XML 计数比对，写进报告）
-  ⑤ grep -rn "import android" shared/src/jvmSharedMain ⇒ **0**（jvmShared 这一层必须是纯 JVM）
+  ① `./gradlew :shared:desktopTest` ⇒ 全绿；用例数 = **99（迁入的 domain）+ 1（W1 的 HelloScaffoldTest）= 100 / 0 failures / 0 errors**
+  ② `./gradlew :shared:testDebugUnitTest` ⇒ 同上 **100 / 0 / 0**
+  ③ `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+  ④ `./gradlew :app:testDebugUnitTest` ⇒ 用例数 = **356 − 99 = 257 / 0 failures / 0 errors**（domain 的 99 个已移出 app，GameRecordsAcceptanceTest 的 15 个仍留 app）
+  ⑤ **无测试丢失**：`app(257) + shared android(100) = 357 = 356（原有）+ 1（W1 新增 HelloScaffold）`。用前后 test XML 逐文件计数比对，写进报告。
+  ⑥ `grep -rn "import android" shared/src/jvmSharedMain` ⇒ **0**
 
 [硬性禁止]
-  - 不许改 domain 的**业务语义**（算法、口径、常量值），只允许为解平台耦合做最小 expect/actual。
-  - 不许碰 data/**、ui/**、strings.xml、Room、已隐藏功能清单。
-  - 不许升级/降级任何依赖版本。
-  - 除 git add <本次搬迁路径> + commit 外禁止 git 写操作；不许 git add -A。
-[改前闸门] git status --porcelain 对 shared/ 与 app/src/main/java/com/gimw/arco/domain、app/src/test/**/domain 若除 ?? 外有 M/D ⇒ 停手上报。
+  - 不许改 domain 的**业务语义**（算法、口径、常量值）；纯搬迁。
+  - 不许搬 `GameRecordsAcceptanceTest.kt`；不许碰 data/**、ui/**、strings.xml、Room、已隐藏功能清单。
+  - 不许升级/降级任何依赖版本（desugar_jdk_libs 用 2.1.5）。
+  - 除 `git add <本次搬迁路径>` + commit 外禁止 git 写操作；不许 `git add -A`。
+[改前闸门] git status --porcelain 对 shared/ 与 app/src/{main,test}/**/domain 若除 ?? 外有 M/D ⇒ 停手上报。
 [提交] 分步 commit（一个子目录一步，message 前缀 `feat(移植W2):`）
-[收工] 探针 done + ≤200 字（结论 + commit hashes + 测试数前后比对 + 遇到的平台耦合点及解法）
+[收工] 探针 done + ≤200 字（结论 + commit hashes + ①②③④ 实际数字 + 有无遇到平台耦合点）

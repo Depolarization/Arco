@@ -40,5 +40,10 @@ W4-RES（Compose 资源迁移）可并行于 W2/W3（依赖仅 W1）
 
 ## 当前状态
 
-- W1-SCAFFOLD：🔄 已派发（探针 .task/progress/W1-SCAFFOLD.md）
+- W1-SCAFFOLD：✅ 已验收（commit `11d45a2`；①–⑦ 全过，含 :desktop:run 真启动窗口；主代理修了子代理 3 处编译缺陷）
+- W2-DOMAIN：🔄 已派发（探针 .task/progress/W2-DOMAIN.md；15 主文件 + 10 测试文件入 jvmShared；GameRecordsAcceptanceTest 留 :app 待 W3）
 - 其余：pending
+
+### 主代理验收纪律（本轮确立）
+- 子代理探针停在 `doing` 但进程已退出 ⇒ **视为未完成**，主代理必须自己复跑编译/测试，不采信自述。
+- qoder `-p` 模式日志**完成时才落盘**，0 字节 ≠ 卡住；判活用「监视器 + tasklist + activity.jsonl」三重确认。
