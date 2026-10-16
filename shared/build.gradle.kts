@@ -43,6 +43,9 @@ kotlin {
             // 保证迁移到 preferences-core 后与老用户盘上 pb 文件逐字节同路径（设置不丢）。
             dependencies {
                 implementation("androidx.datastore:datastore-preferences:1.1.1")
+                // W3d2：KeepAliveWorker/Schedule 迁入 androidMain（WorkManager 是 Android 库）。
+                // 版本与 :app 逐字一致（2.10.2），不新增版本轴。
+                implementation("androidx.work:work-runtime-ktx:2.10.2")
             }
         }
         val desktopMain by getting {
