@@ -1,7 +1,7 @@
 package com.gimw.arco.data.gateway
 
-import android.util.Log
 import com.gimw.arco.data.auth.UgcCallCredential
+import com.gimw.arco.platform.ArcoLog
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -163,7 +163,7 @@ class OwnRecordsClient(
         ensureNoErrorSignal(fields)
         val decoded = try {
             GameRecordsDecoder.decode(fields) { reason ->
-                Log.w(TAG, "entry_malformed ⇒ 跳过该条目（$reason）")
+                ArcoLog.w(TAG, "entry_malformed ⇒ 跳过该条目（$reason）")
             }
         } catch (e: ProtoCodec.MalformedProtoException) {
             throw GatewayClient.GatewayException(
@@ -171,7 +171,7 @@ class OwnRecordsClient(
             )
         }
         if (decoded.containerAbsent) {
-            Log.w(TAG, "container_absent endpoint=$PATH_GAME_RECORDS field=$GR_BODY_FIELD ⇒ 按 0 条处理")
+            ArcoLog.w(TAG, "container_absent endpoint=$PATH_GAME_RECORDS field=$GR_BODY_FIELD ⇒ 按 0 条处理")
         }
         val records = decoded.entries.map { entry ->
             val rawKvArray = JSONArray()
@@ -249,7 +249,7 @@ class OwnRecordsClient(
 
     private fun parseContainer(bytes: ByteArray?, endpoint: String, fieldNumber: Int): List<ProtoCodec.Field> {
         if (bytes == null) {
-            Log.w(TAG, "container_absent endpoint=$endpoint field=$fieldNumber ⇒ 按 0 条处理")
+            ArcoLog.w(TAG, "container_absent endpoint=$endpoint field=$fieldNumber ⇒ 按 0 条处理")
             return emptyList()
         }
         return try {
@@ -264,7 +264,7 @@ class OwnRecordsClient(
     private fun safeParseEntry(bytes: ByteArray): List<ProtoCodec.Field> = try {
         ProtoCodec.parse(bytes)
     } catch (e: ProtoCodec.MalformedProtoException) {
-        Log.w(TAG, "entry_malformed ⇒ 跳过该条目（len=${bytes.size}，原因=${e.message}）")
+        ArcoLog.w(TAG, "entry_malformed ⇒ 跳过该条目（len=${bytes.size}，原因=${e.message}）")
         emptyList()
     }
 
@@ -273,7 +273,7 @@ class OwnRecordsClient(
             if (f.wireType != ProtoCodec.WIRE_LENGTH_DELIMITED) continue
             val s = printableStringOf(f.bytesValue) ?: continue
             if (s.startsWith(ERROR_SIGNAL_PREFIX)) {
-                Log.w(TAG, "ugc_error_signal=$s")
+                ArcoLog.w(TAG, "ugc_error_signal=$s")
                 throw GatewayClient.GatewayException(
                     "网关返回错误信号 $s（语义未定；可能为凭据失效或权益不足）"
                 )
@@ -331,9 +331,7 @@ class OwnRecordsClient(
                         // 未知二进制字段也不许丢：Base64 原样保留（前缀 b64: 以便识别）
                         obj.put(
                             key,
-                            "b64:" + android.util.Base64.encodeToString(
-                                f.bytesValue, android.util.Base64.NO_WRAP
-                            ),
+                            "b64:" + java.util.Base64.getEncoder().encodeToString(f.bytesValue),
                         )
                     }
                 }
