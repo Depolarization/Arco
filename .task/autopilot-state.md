@@ -5,23 +5,33 @@
 
 ## state: `running`
 
-- 当前：**W3b-DATA-PLATFORM 进行中**（后台 task `beAqjI`；auth + 平台契约 + keepalive/settings/window/transfer/update）
-- 派单顺序：W1 ✅ → W2 ✅ → W3a ✅ → **W3b 🔄 → W3c** → W4 → W5 → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W3c-DATA-NET 进行中**（后台 task `Phrpuo`；cloud/gateway纯/season/sync/peers + GameRecordsAcceptanceTest + keepalive 收口）
+- 派单顺序：W1 ✅ → W2 ✅ → W3a ✅ → W3b ✅ → **W3c 🔄** → W4 → W5 → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W3b-DATA-PLATFORM`（丢失则重登记）
+- 守候登记：已 `--wait-done W3c-DATA-NET`（丢失则重登记）
 
 ## 已完成（本次自主推进）
 1. `8430f95` 移植范围正交化
 2. **`11d45a2` W1-SCAFFOLD ✅**（`:shared` KMP + `:desktop` CMP 1.8.2 + `:app` 接线；①–⑦ 全过，含 `:desktop:run` 真启动窗口）
-3. **`aa39c4f` W2-DOMAIN ✅**（15 主文件 + 10 测试入 shared；shared 双目标 100/0/0、app 257/0/0、合计 357=356+1）
-4. **`f8a3ddd` W3a-DATA-LOCAL ✅**（`data/local/**` 22 文件入 shared；Room 2.7.1+kapt → **2.8.5+KSP**；七门槛全过；**DDL 1–6.json 逐字节相同**；app 257 / shared 101 / shared 100）
-   - 🔴 追认子代理的 `kotlinx-serialization 1.7.3→1.8.1`（room-migration 2.8.5 运行时下限，证据充分）
-   - 🔴 采纳子代理指出的门禁口径修正：`grep "import android"` → `grep "import android\."`（前者对含 Room 代码不可满足）
+3. **`aa39c4f` W2-DOMAIN ✅**（15 主文件 + 10 测试入 shared）
+4. **`f8a3ddd` W3a-DATA-LOCAL ✅**（`data/local/**` 22 文件；Room 2.7.1+kapt → **2.8.5+KSP**；DDL 1–6.json 逐字节相同）
+5. **`ed92b1b` W3b-DATA-PLATFORM ✅**（auth 8 / settings 1 / window 2 / update 6 入 shared；契约 `PlatformEnv`/`ArcoRuntime`/`ArcoLog`/`CredentialStore`/`DeviceIdStore`/`BackupFileIo` 成型）
+   - 🔴 追认两处「偏离派单」：① 子代理**拒绝**我要求的「SystemClock→kotlin 时间」（会改变 Android 墙钟回拨检测锚点=行为回归，**它是对的**）② transfer/keepalive 顺延（受「禁改 ui」+ Android 专属 API 约束）
 
 ## 当前基线（供后续派单引用）
-- `:app:testDebugUnitTest` = **257 / 0 / 0**
-- `:shared:desktopTest` = **101 / 0 / 0**；`:shared:testDebugUnitTest` = **100 / 0 / 0**
+- `:app:testDebugUnitTest` = **227 / 0 / 0**
+- `:shared:desktopTest` = **131 / 0 / 0**；`:shared:testDebugUnitTest` = **130 / 0 / 0**
+- android 口径合计 **357**（守恒）
 - 版本：Kotlin 2.1.20 / AGP 8.9.1 / Gradle 8.14.5 / CMP 1.8.2 / Room 2.8.5 / KSP 2.1.20-1.0.32 / sqlite-bundled 2.7.1 / kotlinx-serialization 1.8.1 / desugar_jdk_libs 2.1.5
+
+## 🔴 遗留项登记（后续单必须收口）
+| 项 | 收口单 |
+|---|---|
+| `data/transfer/{BackupCodec,BackupModels,BackupRepository}` 仍留 :app | **W5** |
+| `data/keepalive/*` 收口 | **W3c**（进行中） |
+| desktop `CredentialStore`/`DeviceIdStore`/`PlatformEnv` 仅「可编译」 | **W7** |
+| desktop `arcoDatabaseInstance` 单例与 `~/.arco` 路径为临时 | **W7** |
+| `Any?` 型平台上下文 | **W7** |
 
 ## 已知环境事实 / 纪律
 - 🔴 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`（shell 默认 java 1.8）
