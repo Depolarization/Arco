@@ -3,7 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
-    id("org.jetbrains.kotlin.kapt")
 }
 
 // release 签名口令只从环境变量取，不回退默认值：**仅当**本次请求了 release 产物时才校验并拦下。
@@ -119,9 +118,9 @@ dependencies {
     // Theme.Material3.* 主题 parent 由 Material Components 库提供
     implementation("com.google.android.material:material:1.12.0")
 
-    implementation("androidx.room:room-runtime:2.7.1")
-    implementation("androidx.room:room-ktx:2.7.1")
-    kapt("androidx.room:room-compiler:2.7.1")
+    // Room 注解处理已随 data/local 迁至 :shared（KSP）；:app 只需运行时类型
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
 
     implementation("androidx.work:work-runtime-ktx:2.10.2")
 
@@ -134,10 +133,4 @@ dependencies {
 
     // debug 取证：凭据注入/导出（共存包之间转移登录态），参照 GIGI DebugCredentialInjector
     androidTestImplementation("androidx.test:runner:1.6.2")
-}
-
-kapt {
-    arguments {
-        arg("room.schemaLocation", "$projectDir/schemas")
-    }
 }

@@ -8,6 +8,8 @@ plugins {
     // Compose 编译器插件：🔴 要求 classpath 上有 compose runtime，故 commonMain 必须声明 compose.runtime
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    // Room 注解处理：KMP 只有 KSP 形态（kapt 不支持非 JVM 目标），Task 3 起接管 data/local
+    id("com.google.devtools.ksp")
 }
 
 kotlin {
@@ -28,10 +30,23 @@ kotlin {
         //    并必须显式 dependsOn(commonMain/commonTest)，否则看不到 common 声明。
         val jvmSharedMain by creating { dependsOn(commonMain) }
         val jvmSharedTest by creating { dependsOn(commonTest) }
-        val androidMain by getting { dependsOn(jvmSharedMain) }
-        val desktopMain by getting { dependsOn(jvmSharedMain) }
+        val androidMain by getting {
+            dependsOn(jvmSharedMain)
+        }
+        val desktopMain by getting {
+            dependsOn(jvmSharedMain)
+            // 桌面端 Room 驱动：把 SQLite 原生库打进 JVM 侧（android 侧由框架自带）
+            dependencies {
+                implementation("androidx.sqlite:sqlite-bundled:2.7.1")
+            }
+        }
         val androidUnitTest by getting { dependsOn(jvmSharedTest) }
-        val desktopTest by getting { dependsOn(jvmSharedTest) }
+        val desktopTest by getting {
+            dependsOn(jvmSharedTest)
+            dependencies {
+                implementation("androidx.sqlite:sqlite-bundled:2.7.1")
+            }
+        }
 
         commonMain.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
@@ -43,6 +58,8 @@ kotlin {
         }
         jvmSharedMain.dependencies {
             implementation("com.squareup.okhttp3:okhttp:4.12.0")
+            // Room KMP：runtime 必须在 android/desktop 两端源集共同可见（jvmSharedMain 是它们的父集）
+            implementation("androidx.room:room-runtime:2.8.5")
         }
         jvmSharedTest.dependencies {
             implementation(kotlin("test"))
@@ -67,6 +84,21 @@ android {
     }
 }
 
+// KSP 在 desktop 目标的 javac/kotlin 目标要对齐：jvmTarget 已锁 17，但 KMP 的 desktop JavaCompile
+// 默认取运行 JDK（21）⇒ 校验报 "Inconsistent JVM-target compatibility"，显式钉回 17。
+tasks.withType<JavaCompile>().configureEach {
+    sourceCompatibility = "17"
+    targetCompatibility = "17"
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // 🔴 KMP 下 KSP 没有 kapt 那种「一个配置管全部」的形态：每个目标一条配置，两端都得挂，
+    //    否则只有一侧生成 Room 代码（另一侧运行时 "could not create an instance of ArcoDatabase_Impl"）。
+    add("kspAndroid", "androidx.room:room-compiler:2.8.5")
+    add("kspDesktop", "androidx.room:room-compiler:2.8.5")
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
