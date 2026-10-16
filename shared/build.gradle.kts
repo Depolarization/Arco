@@ -105,6 +105,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // W3c：AGP 不认 KMP 的 jvmSharedTest 源集目录，只按自己的 `test` 源集收资源，
+    // 故把同一份 resources 挂进 unit test 的 sourceset ⇒ testDebugUnitTest 才读得到取证文件。
+    sourceSets.getByName("test") {
+        resources.srcDir("src/jvmSharedTest/resources")
+    }
 }
 
 // KSP 在 desktop 目标的 javac/kotlin 目标要对齐：jvmTarget 已锁 17，但 KMP 的 desktop JavaCompile
@@ -124,6 +130,16 @@ dependencies {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// W3c：jvmSharedTest 的离线取证 / 赛季资源（P1_game_records_menggong.bin、ann*.{html,json}）
+// 需同时进入 desktopTest 与 android unit test 的**运行时 classpath**——这些测试用
+// `classLoader.getResourceAsStream(name)` 从 classpath 根读取。两条目标各有一套机制：
+//  • desktop：KMP 的 jvm 目标不给 jvmSharedTest/desktopTest 跑 processResources ⇒ 直接把目录挂上 classpath；
+//  • android：AGP 只认自己的 `test` 源集（上面 sourceSets 那段）。
+// 目录条目 = classpath 根，等价于原 :app 测试资源布局。
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    classpath += files("src/jvmSharedTest/resources")
 }
 
 // 🔴 KSP 的 kspPluginClasspath 里 symbol-processing-2.1.20-1.0.32 自带 kotlinx-serialization 1.6.3，
