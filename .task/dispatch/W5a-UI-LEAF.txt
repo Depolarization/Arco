@@ -1,0 +1,39 @@
+[角色] 你是 W5a-UI-LEAF 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W5a-UI-LEAF.md（开工 doing，收工 done）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`（shell 默认 java 1.8）。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**（前序子代理出现过输出退化）。**本单是 W5 的探针单**——目的是**尽早暴露 Compose 版本对齐问题**，所以**范围故意小**。
+
+[目标] 把 `ui/theme/**`(3) + `ui/components/**`(8) 共 **11 个文件**迁入 `:shared` 的 **jvmSharedMain**，验证「Compose UI 代码放 shared、由 `:app`（androidx Compose + bom 2025.09.00）消费」是否成立。
+
+[要迁的文件]
+- `ui/theme/{Color.kt,Theme.kt,Type.kt}`
+- `ui/components/{ArcoAvatar.kt,ArcoCharts.kt,ArcoSnackbarHost.kt,KpiTile.kt,Modifiers.kt,RankBadge.kt,ResultTag.kt,SegmentedBar.kt}`
+⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/...`（保持包名 `com.gimw.arco.ui.*` 与相对路径）。
+
+[依赖（在 shared/build.gradle.kts 的 commonMain.dependencies 加）]
+- `implementation(compose.foundation)`
+- `implementation(compose.material3)`
+- `implementation(compose.materialIconsExtended)`（`ResultTag.kt` 用 `androidx.compose.material.icons.*`）
+🔴 **不要**加 compose-bom、**不要**改 `:app` 的 compose 版本。若出现「CMP 1.8.2 的 material3 与 :app bom 2025.09.00 解析冲突」，**先如实记录到探针**，再选**最小**手段（优先 `implementation` 而非 `api`；必要时给 :app 加 `resolutionStrategy` 或让 shared 用 `api` 暴露），并说明理由。
+
+[🔴 唯一已知 Android 耦合]
+- `ArcoAvatar.kt` 用 `androidx.compose.ui.platform.LocalContext`（Android 专属，CMP 无此 API）。处置（按此优先序）：
+  1. 若 `LocalContext` 只用于给图片加载器取 Context ⇒ 抽成 commonMain 的 `expect` 小契约（如 `@Composable expect fun rememberAvatarLoader(): AvatarLoader`），androidMain actual 用 LocalContext+Coil，desktopMain actual 给最小实现（可先 `TODO("W7")`，**必须能编译**）。
+  2. 🔴 **不许**把 `ArcoAvatar.kt` 整个留 `:app`（那会破坏 W5 的收敛目标）——除非方案 1 无法编译，此时**停手上报**。
+- 其余 10 文件应无 `import android.`（主代理已实测：只有 androidx.compose.*）。
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL（🔴 **这一条是本单的核心**：证明 androidx-Compose 的 :app 能消费 shared 里的 CMP 组件）
+③ `./gradlew :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest` ⇒ 0 failures / 0 errors；**app + shared(android) = 357**（守恒）
+④ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**
+⑤ 11 个文件已不在 `app/src/main/java/com/gimw/arco/ui/{theme,components}/`
+⑥ 🔴 **记录 Compose 版本解析实况**：`./gradlew :app:dependencies --configuration debugRuntimeClasspath | grep -i "compose"` 里 `material3`/`foundation`/`runtime` 的**最终解析版本**，写进探针（这是 W5 后续单的关键情报）。
+
+[硬性禁止]
+- 不许动 `ui/screens/**`、`ui/login/**`、`ui/navigation/**`、`ui/update/**`、`ui/sync/**`、`ui/about/**`、`screens/detail/**`、`screens/my/MyHeatCard.kt`。
+- 不许改任何 UI 文案与视觉（纯搬迁 + 平台契约最小化）。
+- 不许改依赖版本（除本单明确新增的 compose.foundation/material3/materialIconsExtended）。
+- 不许 `git add -A`；逐路径 add。
+[提交] 2~3 个 commit（前缀 `feat(移植W5a):`）。
+[收工] 探针 done + ≤250 字（结论 + commit hash + ①–⑥ 实际结果 + **Compose 版本解析实况** + 遇到的坑）
