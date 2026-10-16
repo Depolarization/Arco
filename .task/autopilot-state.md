@@ -42,5 +42,5 @@
 - 🔴 qoder 参数是 `--permission-mode`（连字符）
 - 🔴 平台泄漏门禁口径一律用 `import android\.`
 
-## 下次唤醒若发现 W3b 已结束
-→ 读 `.agent_work/W3b-DATA-PLATFORM.log` 与探针 → **独立验收**（两目标编译 + app assembleDebug + app 257 + shared 101/100 + `import android\.`=0）→ 派 W3c → 更新本文件。
+## 下次唤醒若发现 W3c 已结束
+→ 读 `.agent_work/W3c-DATA-NET.log` 与探针 → **独立验收**（两目标编译 + `:app:assembleDebug` + 0 failures + `app + shared(android) = 357` 守恒 + `import android\.`=0 + 不移植清单未入 shared）→ 派 **W4** → 更新本文件。
