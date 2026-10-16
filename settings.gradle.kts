@@ -20,3 +20,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Arco"
 include(":app")
+include(":shared")
+include(":desktop")
