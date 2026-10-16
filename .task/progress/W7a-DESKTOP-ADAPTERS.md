@@ -32,3 +32,31 @@ DesktopPlatformEnv 用常量 `DESKTOP_VERSION_NAME="1.0.0"` / `DESKTOP_VERSION_C
 ## 语义备注
 - 桌面 CredentialStore「密文落盘/绑定当前用户/跨用户解不开」对齐 Android Keystore；刻意与 Android「解密失败静默降级未登录」**不同**：桌面整文件损坏/跨用户一律 fail-fast 抛出。
 - 桌面各 Any? 工厂忽略 context，内部先 `ArcoRuntime.install(DesktopPlatformEnv())` 再派生路径；device_id 文件 = `<filesDir>/device_id`。
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 22:1x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ① ② ③ ⑤ 编译 | ✅ 全 BUILD SUCCESSFUL（含 `:desktop:compileKotlin`） |
+| ④ 三套测试 | ✅ app **51/0/0**、shared desktop **316/0/0**（307→316，**+9 桌面新测**）、shared android **306/0/0**；**守恒 51+306 = 357** |
+| ⑥ 剩余 `NotImplementedError` | ✅ **3 处，全归 W7b**（`BackupFileIo` 读/写 + `BackupRepository.readAllLevelStatsRows`） |
+| ⑦ 平台泄漏回归 | ✅ `jvmSharedMain`+`commonMain` `import android.` = **0** |
+
+**🔴 桌面单测真跑举证（主代理逐条核过用例名 + skipped=0）**：
+- `DesktopCredentialStoreTest`（**skipped=0**）：`roundTripIsCiphertextNotPlaintext` / `corruptCiphertextFailsFastNotSilent` / `activeAccountAndClearUgcTokenSemantics`
+  ⇒ **DPAPI 在本机真跑通了**（密文往返 + 损坏密文 fail-fast 都被断言）
+- `DesktopDeviceIdTest`：`hexFormatMatchesAndroidRule` / `clientTypeAlignedWithAndroid` / `generatedIdShapeAndPersistence`
+  ⇒ **生成规则与 Android 一致**（这是 `ugc_token` 与 `device_id` 强绑定的前提）
+- `DesktopPlatformEnvTest`：`filesDirCreatedAndDataStoreIsomorphicToAndroid` / `openUrlNeverThrowsOnBadInput` / `platformContractValues`
+- 实测 `%APPDATA%\Arco` 目录**已被真实创建** ✓
+
+**主代理裁定**：
+1. ✅ **追认**「桌面 CredentialStore 刻意与 Android 不同：整文件损坏/跨用户**一律 fail-fast 抛出**，不静默降级为未登录」。理由：Android 的 Keystore 是**条目级**失败（可局部降级），桌面 DPAPI 是**整文件**失败（降级会伪造「未登录」假象）。**这是对的语义区分。**
+2. ⚠️ **「DPAPI 跨 Windows 用户解密失败」本机无法自动化**（需两个 Windows 账户）⇒ 已记入**人工复测清单**，不假装验过。
+3. ⚠️ **二维码出图**（ZXing→skia→ImageBitmap）在纯单测 JVM 里 skiko 原生库加载失败 ⇒ 留 `:desktop` 运行时验证（W7c）。
+
+**W7a 状态：done（主代理已终验）**

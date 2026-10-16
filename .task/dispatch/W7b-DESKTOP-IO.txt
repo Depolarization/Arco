@@ -1,0 +1,36 @@
+[角色] 你是 W7b-DESKTOP-IO 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W7b-DESKTOP-IO.md（开工 doing，收工 done）。**先读 W7a 探针**（`desktopMain` 已实装的范式与已知坑）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**（前序子代理出现过输出退化/干完不收工）。
+[权威依据] `ARCO-W7-桌面壳设计草案-2026-10-16.md` §三.6 + §三.7。用户裁决：**②乙 = 不引 Coil 3**。
+
+[范围（3 项，都是 W7a 明确留到本单的）]
+1. **`BackupFileIo.desktop.kt`** 的读/写（现 2 处 `NotImplementedError`）⇒ 用 **AWT `FileDialog`** 实装：
+   - 导出：`FileDialog(SAVE)` 选保存路径 → 写容器文件
+   - 导入：`FileDialog(LOAD)` 选文件 → 读 → 返回字节
+   - 🔴 **容器格式必须与 Android 逐字节兼容**（复用共享层 `BackupCodec`，**不得自造格式**）
+   - 🔴 用户取消选择 ⇒ 返回 null/等价「取消」信号（**不得当成错误**，也不得静默成功）
+2. **`BackupRepository.desktop.kt`** 的 `readAllLevelStatsRows`（现 1 处 `NotImplementedError`）：
+   - 桌面端读 level_stats 全表（Android 侧用 `Cursor` 逐行；桌面用 Room 的 `useWriterConnection`/查询 API 等价实现）
+   - 🔴 **语义与 Android 逐字一致**：列顺序、类型转换、空值处理照抄 `BackupRepository.android.kt`
+3. **`RemoteAvatarImage.desktop`**（现为默认占位图）⇒ 真加载（裁决②乙）：
+   - **不引 Coil 3**；用 **OkHttp（jvmSharedMain 已有 4.12.0）取字节 → `org.jetbrains.skia.Image.makeFromEncoded` 解码 → `ImageBitmap`**
+   - 🔴 加载失败/超时 ⇒ 回退默认占位图（**不崩、不阻塞 UI**）；建议加内存缓存（按 URL 键）避免重复下载
+   - 🔴 Android actual **不动**（仍走 Coil 2）
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :desktop:compileKotlin` ⇒ BUILD SUCCESSFUL
+③ `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+④ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**
+⑤ 🔴 **`grep -rn "NotImplementedError" shared/src/desktopMain` ⇒ 0**（本单是「清空占位」单；若确有必须留的，逐条写进探针说明理由与归属）
+⑥ 🔴 **容器格式双向兼容的代码级举证**：写一条桌面单测——用 `BackupCodec` 编码再解码，断言往返一致；并**与 Android 侧使用同一 codec**（同一份 `jvmSharedMain` 代码，举证方式是「grep 两端都只依赖 `BackupCodec`」+ 断言容器头/版本字段值）
+⑦ `grep -rn "import android\." shared/src/{jvmSharedMain,commonMain}` ⇒ **0**（回归门禁）
+⑧ 🔴 **图片加载的边界**：给 `RemoteAvatarImage.desktop` 加单测覆盖「URL 不可达 ⇒ 回退占位图且不抛」；⚠️ 若 skiko 原生库在纯单测 JVM 加载失败（W7a 已遇到），则**改在 `:desktop` 运行时验证**并把该点写进人工复测清单（**不许假装验过**）
+
+[硬性禁止]
+- 不许引 Coil 3（裁决②乙）；不许改依赖版本（除确需新增且先在探针举证可用）。
+- 不许改 Android 侧行为；不许动不移植清单。
+- 不许 `git add -A`。
+[提交] 3~5 个 commit（前缀 `feat(移植W7b):`）。
+[收工] 探针 done + ≤250 字（结论 + commit hashes + ①–⑧ 实际结果 + 剩几处 NotImplementedError（应 0）+ 人工复测项）
