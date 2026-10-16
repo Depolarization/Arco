@@ -88,3 +88,28 @@ desktop actual = 空实现（桌面没有系统返回键，也没有 WorkManager
 - `08c58e0` 平台契约落地（expect/actual + 依赖 + ArcoApp 装配点 + 删死工厂）
 - `cc74dce` login 四件迁入 jvmSharedMain
 - `d0ad00f` ArcoNavHost 迁入 + MyScreen 槽位
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 21:0x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest` + **`:app:minifyReleaseWithR8`**
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ①② | ✅ BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **60/0/0**、shared desktop **298/0/0**、shared android **297/0/0**；**守恒 60+297 = 357** |
+| ④ `import android.` in jvmSharedMain | ✅ **0** |
+| ⑤ `AndroidViewModel`/`LocalContext`/`QrImageSaver`/`AutostartRouting` | ✅ **0** |
+| ⑥ app `ui/` | ✅ 仅剩 `screens`（其中 detail/my 属不移植清单，my 归 W5e） |
+| ⑦ **P1 修复未回退** | ✅ `MAX_AUTO_RESTARTS` 在 `LoginViewModel` 命中 **2 处** |
+| 附加 **R8** | ✅ `:app:minifyReleaseWithR8` **BUILD SUCCESSFUL** |
+
+**主代理追认的 3 处派单外发现**（均为正确工程判断）：
+1. ✅ `activity-compose` **无 JVM 变体**（JetBrains fork 亦无可用版本）⇒ `BackHandler` 契约化为 `OnSystemBack`。**必须**这么做，否则 `:shared` 编译不过。
+2. ✅ `ArcoNavHost` 硬耦合 `MyScreen`（属 :app 不许迁）⇒ 开 `LocalMyScreen` 槽位由 MainActivity 注入。**这是临时桥**（W5e 迁完 MyScreen 后删除），Android 行为不变。
+3. ✅ `AppGate` 迁入后 **:app 再无 Context 注入点** ⇒ `ArcoApp.onCreate` 显式 `ArcoRuntime.install(AndroidPlatformEnv(this))`。**这是必需装配锚**（W5b 的 holder 兜底前提就是「壳先构造过任一 Context 依赖」），并顺带删掉因此失去调用者的 `AutostartPreference(context)` 工厂。
+
+**W5d 状态：done（主代理已终验）**
+
+**🔴 顺带更正一处历史误报**：W3b 探针声称「已定义 `BackupFileIo` 契约」——**实测不存在**（`find shared/src -name "BackupFileIo*"` 与 commonMain grep 均为空）。⇒ 已写入 W5e 派单要求新建。**这是子代理自述与实测不符的又一处，已按「不采信自述」纪律拦下。**

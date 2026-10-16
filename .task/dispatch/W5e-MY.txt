@@ -1,0 +1,37 @@
+[角色] 你是 W5e-MY 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W5e-MY.md（开工 doing，收工 done）。**先读 W5a–W5d 探针**，复用已确立范式与踩坑（internal 跨模块不可见、LocalContext 类平台 CompositionLocal、工厂必须 expect）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**（前序子代理出现过输出退化/干完不收工）。
+
+[本单 = **UI 迁移的最后一单**，做完 `:app` 只剩壳与不移植清单]
+
+[范围]
+1. `data/transfer/{BackupCodec.kt, BackupModels.kt}`（**纯 JVM**）⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/transfer/`
+2. `data/transfer/BackupRepository.kt`（`ContentResolver`/`Uri`/`room.withTransaction`）⇒ `git mv` 到 **jvmSharedMain**，SAF 部分 **expect/actual 化**
+3. `ui/screens/my/MyScreen.kt` ⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/`
+4. 🔴 **收尾**：MyScreen 迁入后，`ui/navigation/ArcoNavHost.kt` 可**直接引用** MyScreen ⇒ **删掉 W5d 的临时槽位**（`ui/navigation/PlatformSlots.kt` 的 `LocalMyScreen` + `MainActivity` 的注入 + `ArcoNavHost` 的取槽处），改为直接调用（**Android 行为必须逐字不变**）。
+🔴 **不迁**：`ui/screens/my/MyHeatCard.kt`（不移植清单）、`ui/screens/detail/**`、`data/heat/**`、`data/detail/**`、gateway 三 client。
+
+[实测耦合与处置]
+| 项 | 实测 | 处置 |
+|---|---|---|
+| `MyScreen.kt` | `LocalContext`×2、`ContentResolver`、`Context`、`Intent`、`Uri`、`BuildConfig`、`BackupRepository`、**`FileProvider`（分享导出产物）**、`shareBackup`、`copyToCacheForShare` | `LocalContext`→`ArcoRuntime.platform`；`BuildConfig.VERSION_NAME`→`platform.versionName`；导出/导入/分享走下面的契约；🔴 **`MyHeatCard` 在 MyScreen 里已是注释状态，保持注释**（死代码纪律） |
+| `BackupRepository.kt` | SAF（`ContentResolver.openOutputStream` 等）+ `db.withTransaction` | 🔴 **`room.withTransaction` 是 KMP 可用的**（Room 2.8.5）⇒ 本体可进 jvmSharedMain；只把 **SAF 读写** 抽成 `expect` |
+| 🔴 **`BackupFileIo` 契约** | **实测不存在**（W3b 探针声称已定义，属**误报**，本单更正） | 本单**新建**：commonMain 定 `expect`/接口，覆盖 **导出写入 / 导入读取 / 分享** 三件事；androidMain actual = 现有 SAF+FileProvider 逻辑逐字保留；desktopMain actual = 占位（可编译，W7 用 AWT FileDialog 实装） |
+| `MyHeatCard.kt` | 留在 :app | 🔴 MyScreen 迁走后它与 :app 的关系：**若 MyScreen 的注释里仍写着 `MyHeatCard()` 的调用（注释内），保持不动**；`MyHeatCard.kt` 本身**不得删**（死代码纪律） |
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**（`BackupCodecTest`/`BackupIsolationTest` 若随迁，用例数相应移动但总量不变）
+④ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**
+⑤ `grep -rn "LocalContext\|FileProvider\|ContentResolver" shared/src/jvmSharedMain` ⇒ **0**
+⑥ `:app` 下 `ui/screens/my/` **仅剩 `MyHeatCard.kt`**；`data/transfer/` **已消失**
+⑦ 🔴 **槽位已删干净**：`grep -rn "LocalMyScreen" shared/src app/src` ⇒ **0**（ArcoNavHost 直接引用 MyScreen）
+⑧ 🔴 **导出/导入行为不变**：`MyScreen` 里「空库导出的友好文案」「导出后复制到 cacheDir 再经 FileProvider 分享」「失败回退直接分享所选 Uri」三条既有行为**逐字保留**（只是搬到了 androidMain actual）
+
+[硬性禁止]
+- 不许动 `ui/screens/detail/**`、`ui/screens/my/MyHeatCard.kt`、`data/heat/**`、`data/detail/**`、gateway 三 client、strings.xml。
+- 不许改依赖版本；不许 `git add -A`；不许删 `ROUTE_DETAIL` 注释。
+[提交] 3~5 个 commit（前缀 `feat(移植W5e):`）。
+[收工] 探针 done + ≤250 字（结论 + commit hash + ①–⑧ 实际结果 + `BackupFileIo` 契约形态）
