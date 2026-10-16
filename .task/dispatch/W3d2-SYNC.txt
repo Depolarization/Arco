@@ -1,0 +1,41 @@
+[角色] 你是 W3d2-SYNC 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / JDK 21。
+[必读] 探针 .task/progress/W3d2-SYNC.md（开工 doing，收工 done）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`（shell 默认 java 1.8）。
+[🔴 纪律] 先 Read 现状再动手；每小步更新探针；**不要臆测**；输出要精炼（上个子代理在本系列任务上出现过输出退化）。
+
+[前置·主代理已实测]
+- W3d1 已把 `OwnRecordsClient`/`LevelFullInfoClient` 迁入 `shared/src/jvmSharedMain/.../data/gateway/`，`org.json` 已作为 `jvmSharedMain` 依赖加入（实证 R8 无重类）。
+- **平台契约**（`com.gimw.arco.platform`）：`ArcoLog`（现只有 2 参 `d/i/w/e(tag,msg)`）、`PlatformEnv`、`ArcoRuntime`。
+- 🔴 **既有「Context 穿线」范式（照抄 `ArcoDatabase`，勿另发明）**：
+  - `jvmSharedMain` 的类里放伴生成员 `fun getInstance(context: Any? = null) = arcoDatabaseInstance(context)`
+  - `expect fun arcoDatabaseInstance(context: Any?): ArcoDatabase`
+  - `androidMain`：`actual fun arcoDatabaseInstance(context: Any?) { require(context is Context) {...} ... }`
+  - `desktopMain`：`actual` 忽略 context
+  见 `shared/src/{jvmSharedMain,androidMain,desktopMain}/kotlin/com/gimw/arco/data/local/ArcoDatabase*.kt`。
+
+[范围与处置]
+1. `app/src/main/java/com/gimw/arco/data/sync/SyncOrchestrator.kt`（748 行）⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/SyncOrchestrator.kt`
+   - 伴生成员 `fun get(context: Context)` 改为 **`fun get(context: Any? = null): SyncOrchestrator = createSyncOrchestrator(context)`**（保 `:app` 调用点 `SyncOrchestrator.get(context)` 零改动）。
+   - 新增 `expect fun createSyncOrchestrator(context: Any?): SyncOrchestrator`：
+     - **androidMain actual** = 原 `create(app: Context)` 的函数体（`require(context is Context)`，`app = context.applicationContext`），逐行照搬，只把 `Context` 换成取出的 `app`。
+     - **desktopMain actual** = 最小可编译实现（🔴 W7 才实装）：`TODO("W7: 桌面端同步编排器")` 或 `throw NotImplementedError("W7")`，**必须能编译**。
+   - `import android.util.Log` → `com.gimw.arco.platform.ArcoLog`；正文 `Log.` → `ArcoLog.`。
+   - 🔴 **业务语义零改动**（同步判定/落库/云上行/错误分级/重试策略一律不变）。
+2. `app/src/main/java/com/gimw/arco/data/keepalive/KeepAliveSchedule.kt` + `KeepAliveWorker.kt` ⇒ `git mv` 到 **`shared/src/androidMain/kotlin/com/gimw/arco/data/keepalive/`**（WorkManager 是 Android 库）。
+   - `KeepAliveWorker` 的 `Log.w` → `ArcoLog.w`（若其 androidMain 无法 import commonMain 的 expect，直接用 `android.util.Log` 亦可——它本来就在 androidMain）。
+3. 🔴 **给 `ArcoLog` 补 3 参重载**（`SyncOrchestrator` 有 `Log.w(TAG, msg, e)` 调用，实测 3 处）：
+   `fun w(tag: String, msg: String, throwable: Throwable?)`（commonMain expect + androidMain actual 转发 `android.util.Log.w(tag,msg,throwable)` + desktopMain actual 打印 `msg + throwable`）。**既有 2 参签名不得改动**。
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ `./gradlew :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest` ⇒ 0 failures / 0 errors；且 **app + shared(android) = 357**（守恒）
+④ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**
+⑤ `grep -rn "android\.util\.Log\|android\.util\.Base64" shared/src/jvmSharedMain` ⇒ **0**
+⑥ `app/src/main/java/com/gimw/arco/data/sync/` 与 `.../data/keepalive/` 下**已无** SyncOrchestrator / KeepAliveSchedule / KeepAliveWorker
+
+[硬性禁止]
+- 不许改依赖版本；不许改业务语义；不许动 `data/heat`、`data/detail`、gateway 三不移植件、`data/transfer`、`ui/**`、strings.xml。
+- 不许 `git add -A`；逐路径 add。
+[提交] 3~4 个 commit（前缀 `feat(移植W3d2):`）。
+[收工] 探针 done + ≤200 字（结论 + commit hash + ①②③④⑤⑥ 实际结果）
