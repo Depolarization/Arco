@@ -46,3 +46,28 @@
 ## 语义备注
 - `readAllLevelStatsRows` 桌面实现逐字照抄 Android：同一条 `SELECT * FROM level_stats`、按**列名**取值（缺列抛 `IllegalStateException` ≈ `getColumnIndexOrThrow`）、`isNull` 判空、`isFavorited` 按「整数非 0 ⇒ true」。用 `useReaderConnection`（对应 Android `readableDatabase`）。
 - 头像超时：connect 5s / read 10s；协程取消 ⇒ `call.cancel()`。缓存键 = `cacheKey`（= thumbKey，与 Android `diskCacheKey` 同源）。
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 23:1x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ①②③ 编译 | ✅ 全 BUILD SUCCESSFUL |
+| ④ 三套测试 | ✅ app **51/0/0**、shared desktop **329/0/0**（316→329，**+13 桌�面新测**）、shared android **306/0/0**；**守恒 51+306 = 357** |
+| ⑤ `NotImplementedError` in desktopMain | ✅ **0**（三处占位全清空） |
+| ⑦ 平台泄漏 | ✅ `jvmSharedMain`+`commonMain` `import android.` = **0** |
+| 附加 Android 侧回归 | ✅ `git diff app/src/main` = **空**（Android 零改动） |
+
+**🔴 头像成功解码真跑举证**：`DesktopAvatarLoadTest` 6 条全跑，含 **`validPngDecodesToBitmapAndIsCached`**（成功解码 + 二次命中缓存）与 `failureIsNotCached`。
+⇒ 子代理给 `:shared:desktopTest` 补 `compose.desktop.currentOs`（测试源集 only）拿到 skiko 原生库，**把 W7a 只能人工复测的「QR 出图/图片解码」变成了可单测**——这是实打实的进步。
+
+**主代理对两处 no-op 的归属裁定（已写入 W7c 派单）**：
+1. **备份「分享」**（`copyBackupForShare`=null / `rememberBackupShare`=no-op）⇒ 桌面**没有** FileProvider+ACTION_SEND 对等物，且导出文件已在用户所选路径 ⇒ **桌面以「打开所在文件夹」替代**（`Desktop.getDesktop().open(父目录)`，失败给可读提示）。**Android 侧不动。**
+2. **二维码存相册**（`QrAlbum.desktop` no-op）⇒ **手机相册语义，桌面无对等物** ⇒ **桌面隐藏「保存二维码到相册」动作**；`no-op` 实现保留（契约要能编译）。**Android 侧不动。**
+
+**W7b 状态：done（主代理已终验）**
+
+**📋 W7b 的人工复测项（并入人工复测清单）**：真点保存/导入对话框（含取消无反应）· **TR-7.3 双端互导**（本单只给到「同一份 codec + 头/版本字段断言」的**代码级**举证）· W7c 接壳后头像目视。

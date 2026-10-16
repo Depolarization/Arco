@@ -1,0 +1,52 @@
+[角色] 你是 W7c-DESKTOP-SHELL 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W7c-DESKTOP-SHELL.md（开工 doing，收工 done）。**先读 W7a/W7b 探针**（`desktopMain` 已实装的范式、剩余 no-op、人工复测项）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**。
+[权威依据] `ARCO-W7-桌面壳设计草案-2026-10-16.md` §三.9 + §三.10。用户已裁决 4 点：`%APPDATA%\Arco` / 不引 Coil 3 / 复用 Android versionName / QR 登录同 Android。
+
+[本单 = W7 最后一块：`:desktop` 应用壳 + 两处 no-op 的归属裁定落实]
+
+[1. `:desktop` 应用壳（替换现有 scaffold Main.kt）]
+- `application { Window(...) }`：标题 **Arco**、默认 **420×900**、最小 **360×640**、应用图标。
+- 内容 = `ArcoTheme { AppGate() }`（**与 `MainActivity` 同一棵组合树**，不复制任何 UI 代码）。
+- 🔴 **NavigationRail（≥840dp）**：安卓端已锁竖屏不可达，**桌面是 rail 的唯一实际使用场景** ⇒ 本单必须真验。共享层 `ArcoNavHost` 已支持四 Tab（游玩/逐局记录/段位/我的），本单只负责在桌面壳里把 rail 的宽度断点喂进去（窗口宽 ≥840dp 时显示 rail、否则底部导航）。
+- 🔴 **`SyncTicker` 30 分钟定时同步**：窗口存活期内的协程；`while (isActive) { delay(30.min); SyncOrchestrator.get().sync(force=false) }`，**随窗口关闭取消**。
+  🔴 与云档位（3/7/20 天）**解耦**：档位决定是否真正上行，30 分钟只是唤醒检查。
+  🔴 桌面**不做**开机自启 / 系统级后台保活（Non-Goals）。
+- 🔴 **强制更新**：桌面端同样呈现**不可关闭**对话框 + 打开下载链接（**无自动下载安装**）。共享层已按平台过滤链接，照 Android 行为即可。
+- 🔴 **toast 接共享层 Snackbar**（W7a 里桌面 toast 只是 `ArcoLog` 最小实现）：用共享层的 Snackbar/宿主把它接到桌面窗口内提示。
+- 🔴 **退出**：窗口关闭时取消 `SyncTicker` 与所有协程；**不清库、不删凭据**。
+
+[2. 两处 no-op 的归属裁定（主代理已裁，按此落实）]
+- **备份「分享」**（`copyBackupForShare`=null / `rememberBackupShare`=no-op）：桌面**没有** FileProvider+ACTION_SEND 的对等语义，且导出文件**已在用户所选路径**。
+  ⇒ **桌面以「打开所在文件夹」替代「分享」**：导出成功后提供该动作（用 `Desktop.getDesktop().open(父目录)`，失败给可读提示）。
+  🔴 Android 侧行为**不动**（仍走 FileProvider 分享）。
+- **二维码存相册**（`QrAlbum.desktop` 的 `saveQrImageToAlbum`/`deleteSavedQrImage` 仍是 no-op）：那是**手机相册**语义，桌面无对等物。
+  ⇒ **桌面隐藏「保存二维码到相册」动作**（在共享层按平台判定隐藏，或桌面壳不传该动作）；**保留** no-op 实现本身（不得删，契约要留着能编译）。
+  🔴 Android 侧行为**不动**。
+
+[3. 验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**
+④ 🔴 **`:desktop:run` 真启动窗口**：运行后**必须截图**（≥840dp 显示 rail 一张 + <840dp 显示底部导航一张），写进探针/报告。**不许只报「BUILD SUCCESSFUL」**。
+⑤ 🔴 **窗口尺寸**：默认 420×900、最小 360×640、缩放不崩（多尺寸截图：最小 / 默认 / 大窗三张）
+⑥ 🔴 **退出清理**：窗口关闭后 SyncTicker 停止（探针写明如何验证——日志/无后续同步痕迹）
+⑦ `grep -rn "import android\." shared/src/{jvmSharedMain,commonMain}` ⇒ **0**（回归门禁）
+⑧ 🔴 **桌面壳零业务/UI 复制**：`grep` 举证 `:desktop` 不重复实现任何 `ui/**` 或 `data/**` 的逻辑（只有壳、装配、平台调用）
+
+[4. 🔴 人工复测项（本机无法自动化，写进探针供 WT-SMOKE 用）
+- **真点「打开所在文件夹」**：导出成功后点它，确认资源管理器弹出且定位到该文件（无头无法点）。
+- **真扫码登录**：桌面窗口显示二维码 → 手机扫码 → 登录态建立 → 重启后 DPAPI 自动登录（TR-7.2③）。
+- **QR 出图目视**：桌面登录页的二维码真的渲染（W7a/W7b 已验编码与解码的**代码路径**，目视留 W7c/W8）。
+- **DPAPI 跨用户解密失败**（仍不可自动化，需两个账户）。
+- **真点导出/导入对话框**（W7b 已记；本单壳接上后应再确认一次可达）。
+- **TR-7.4 桌面交互自然度**：鼠标、滚轮、窗口缩放、密度 —— **多尺寸截图交给用户评**。
+
+[硬性禁止]
+- 不许在 `:desktop` 复制 UI/业务代码；不许改 Android 侧行为。
+- 不许改依赖版本（新增依赖先在探针举证可用）。
+- 不许动不移植清单。
+- 不许 `git add -A`。
+[提交] 3~5 个 commit（前缀 `feat(移植W7c):`）。
+[收工] 探针 done + ≤300 字（结论 + commit hashes + ①–⑧ 实际结果 + **截图清单（文件名）** + 人工复测项）
