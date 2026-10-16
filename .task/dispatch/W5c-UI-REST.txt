@@ -1,0 +1,43 @@
+[角色] 你是 W5c-UI-REST 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W5c-UI-REST.md（开工 doing，收工 done）。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**（前序子代理出现过输出退化）。**先读 W5a/W5b 探针**，复用其已确立的范式与踩坑。
+
+[前置·W5a/W5b 已确立的范式（照用，勿另造）]
+- CMP 1.8.2 × androidx bom 2025.09.00 共存成立（material3 同钉 1.3.2）。
+- 平台契约在 `com.gimw.arco.platform`：`PlatformEnv`（含 W5b 新增的 `appContextOf`）/ `ArcoRuntime` / `ArcoLog`（2 参与 3 参 `w` 均有）。
+- 🔴 **共享 UI 取平台能力的范式**：`PlatformEnv` 上加 `expect`/接口成员 + androidMain actual；**只在 androidMain 放宽参数为 `Any?` 对 jvmSharedMain 不可见**（W5b 坑 1）。
+- `LocalContext`/`LocalConfiguration`/`LocalDensity` 等**平台 CompositionLocal 都是 Android-only**，逐个查（W5b 坑 4）。
+- 目标文件里的 `internal` 符号若被测试引用 ⇒ 测试随迁 `jvmSharedTest`（W5a/W5b 都踩过）。
+
+[范围（7 个文件）]
+- `ui/screens/season/{SeasonScreen.kt,SeasonViewModel.kt}`
+- `ui/sync/SyncContract.kt`
+- `ui/update/{UpdateContract.kt,UpdateDialogs.kt}`
+- `ui/about/AboutScreen.kt`
+⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/...`（包名不变）。
+🔴 **不迁**：`ui/screens/detail/**`、`ui/screens/my/**`（MyScreen + MyHeatCard）、`ui/login/**`、`ui/navigation/**`。
+
+[实测耦合点与处置]
+| 文件 | 耦合 | 处置 |
+|---|---|---|
+| `SeasonViewModel.kt` | `AndroidViewModel(app)`、`android.content.Context`、`android.util.Log`、**私有 `preferencesDataStore`**（`Context.seasonDataStore by preferencesDataStore("arco_season.preferences_pb")`） | 去 `AndroidViewModel`（照 W5b）；`Log`→`ArcoLog`；私有 DataStore 改 **`PreferenceDataStoreFactory.create(produceFile=...)`**，落点走 `PlatformEnv.dataStorePath("arco_season.preferences_pb")`（🔴 **文件名与路径必须逐字对齐 android 原委托的落点**，否则老用户赛季数据丢失） |
+| `SeasonScreen.kt` | `android.app.Application`、`LocalContext` | 照 W5b 范式 |
+| `AboutScreen.kt` | `Intent`/`ACTION_VIEW`/`ActivityNotFoundException`/`Uri` | 改 `ArcoRuntime.platform.openUrl(url)`（契约已存在，W3b 定义）；🔴 保持「打不开时给出可读提示」的既有行为 |
+| `UpdateDialogs.kt` | `Intent`/`ACTION_VIEW`/`Uri` | 同上 |
+| `SyncContract.kt` / `UpdateContract.kt` | 纯 | 直接迁 |
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**
+④ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**
+⑤ `grep -rn "AndroidViewModel\|LocalContext\|LocalConfiguration" shared/src/jvmSharedMain` ⇒ **0**
+⑥ 7 个文件已不在 `app/src/main/java/com/gimw/arco/ui/{screens/season,sync,update,about}/`
+⑦ 🔴 **赛季 DataStore 路径保真举证**：写进探针——android 原委托落点（`<filesDir>/datastore/arco_season.preferences_pb`）与迁移后 `PlatformEnv.dataStorePath("arco_season.preferences_pb")` 的返回值**逐字一致**（读 W3b 的 `PlatformEnv.android.kt` 实现核对）
+
+[硬性禁止]
+- 不许动 `ui/screens/{detail,my}/**`、`ui/login/**`、`ui/navigation/**`、`data/transfer`、`AppGate`、`strings.xml`。
+- 不许改依赖版本（如需 lifecycle/navigation 的 KMP 版，用 W5b 已加的版本轴）；不许 `git add -A`。
+[提交] 3~5 个 commit（前缀 `feat(移植W5c):`）。
+[收工] 探针 done + ≤250 字（结论 + commit hash + ①–⑦ 实际结果 + 赛季 DataStore 路径保真结论）
