@@ -8,15 +8,15 @@
 > 🔴 **用户 2026-10-16 20:41 明确裁决：按 A 继续推进到 W9**（口径：主要重写平台适配部分代码）。
 > 且要求：**W7 新开发部分开工前先出设计草案给用户过目**。汇报一律用「搬迁/重构/新开发」三分账。
 
-- 当前：**W7d-DESKTOP-NAV 进行中**（后台 task `d0QM7y`；`ArcoNavHost` 拆 expect/actual：androidMain 逐字不变 + desktopMain state 驱动导航壳）—— **收口导航阻塞**
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7a ✅ W7b ✅ W7c ✅** → **W7d 🔄** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W8-WALKTHROUGH 进行中**（后台 task `5lfnNp`；桌面全量功能走查 + AC-9 不移植清单核查 + 云端代码级举证）
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7（a/b/c/d）✅** → **W8 🔄** → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W7d-DESKTOP-NAV`（丢失则重登记）
-- 🔴 **用户报的「二维码太大需上下滚动」已闭环**：根因 `Card(Modifier.fillMaxWidth().aspectRatio(1f))` 使码面随窗口宽度无限增大；修复 = `isDesktop` 门控的 `widthIn(max = 320.dp)`（**Android 侧不加约束 ⇒ 视觉逐字不变**）；目视证据 `.task/progress/W7c-screens/login-large-1200x900.png`。
-- 🔴 **导航阻塞（主代理已独立核实为真）**：`navigation-compose:2.9.8` 在 desktop 类路径**只解析到 `jvmstubs` 桩**；`org.jetbrains.compose.navigation` 在 Maven Central **numFound=0 不存在** ⇒ **spec Task 5 的假设本身是错的**（第 4 处被实测证伪）。**裁决方案 C**：拆 expect/actual（androidMain 逐字不变 + desktopMain state 驱动壳，页面全复用共享 Screen，零新依赖、可逆）。
-- 🔴 **W7b 终验实测**：桌面单测 **329/0/0**；`NotImplementedError` in `desktopMain` = **0**；守恒 **357**；零平台泄漏；**Android 侧零改动**。
-- 🔴 **两处 no-op 已裁定并已落实**：① 备份「分享」⇒ 桌面改「**打开所在文件夹**」（Android 不动）② 二维码存相册 ⇒ **桌面隐藏该动作**、保留 no-op 实现
-- 🔴 **人工复测清单（累计）**：① DPAPI 跨用户解密失败（需两账户）② `openUrl` 真跳浏览器 ③ 真点导出/导入对话框（含取消无反应）④ **TR-7.3 双端互导** ⑤ 真扫码登录+重启自动登录 ⑥ QR/头像目视 ⑦ 真点「打开所在文件夹」⑧ TR-7.4 交互自然度 ⑨ **真登录后切 Tab 保状态 + rail/bar 断点**（W7d 新增）
+- 守候登记：已 `--wait-done W8-WALKTHROUGH`（丢失则重登记）
+- 🎯 **W7（Task 7 桌面壳与平台 actual）收官**：`:desktop` 已有 应用壳 + SyncTicker(30min) + 退出清理 + **DPAPI 凭据** + device_id 文件 + PlatformEnv(`%APPDATA%\Arco`) + 桌面 SyncOrchestrator/PeerRepository 装配 + 桌面图片加载 + 桌面备份文件对话框 + **桌面 state 驱动导航（rail/bar 断点 + 首访保活）**；`NotImplementedError` **0**；**Android 侧零改动**（导航原件 `cmp` 逐字节相同）；桌面 rail 主界面已目视成立。
+- 🔴 **导航阻塞已按方案 C 收口**（`ArcoNavHostRoot` expect + androidMain 8 行转发 + desktopMain state 壳）；**spec Task 5 的 `org.jetbrains.androidx.navigation:navigation-compose` 假设是错的**（不存在）。
+- 🔴 **新留档：CMP 1.8.2 fork 三处差异**：① `NavigationRail` 在 fork 里是 wrap 宽的 Column（需显式钉宽度）② `HorizontalDivider` 内部带 `fillMaxWidth()`（放进 Row 会把 `weight(1f)` 内容压成 0 宽）③ `ImageComposeScene.render()` 时间恒 0 ⇒ 动画冻结，**会被误判成「点击不换页」的 bug**。
+- 🔴 **用户报的「二维码太大需滚动」已闭环**（`isDesktop` 门控 `widthIn(max=320.dp)`，Android 不加约束；目视证据 `.task/progress/W7c-screens/login-large-1200x900.png`）。
+- 🔴 **人工复测清单（累计）**：① DPAPI 跨用户解密失败 ② `openUrl` 真跳浏览器 ③ 真点导出/导入对话框（含取消无反应）④ TR-7.3 双端互导 ⑤ 真扫码登录+重启自动登录 ⑥ QR/头像目视 ⑦ 真点「打开所在文件夹」⑧ TR-7.4 交互自然度 ⑨ **真登录后切 Tab 保状态 + rail↔bar 断点 + 二级页返回 + 换账号停原 tab**
 - 🔴 **W6 验证实测**：`:app:lintDebug` **0 error** · `:app:assembleRelease` **4.31 MB**（spec 要求 4–6 MB）· 竖屏锁保留 · 云盐 0 · `:app` 收敛为 **17 文件**（壳 2 + 不移植清单 15）
 - 🔴 **W6 spec 描述已更正**：原写「`:app` 保留 android actual 实现」与三模块架构矛盾（actual 属 `:shared/androidMain`，实测 20 文件）
 - 🔴 **「干完不收工」已出现 2 次**（W4、W5b）⇒ 判据 = 探针已写「判定」+ 工作区干净 + 无新 commit ⇒ 主代理 `Stop-Process`。
