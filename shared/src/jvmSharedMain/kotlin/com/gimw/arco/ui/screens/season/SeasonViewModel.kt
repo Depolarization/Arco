@@ -3,21 +3,19 @@
 // 🔴 官方赛季不可删、不可编 ⇒ 本类没有任何写入口，唯一的写路径是 SeasonCapture 的 upsert。
 package com.gimw.arco.ui.screens.season
 
-import android.app.Application
-import android.content.Context
-import android.util.Log
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.season.OkHttpAnnouncementHttp
 import com.gimw.arco.data.season.SeasonCapture
 import com.gimw.arco.data.season.SeasonCaptureResult
+import com.gimw.arco.platform.ArcoDataStores
+import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,13 +25,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.reflect.KClass
 
 private const val TAG = "SeasonCapture"
-private val Context.seasonDataStore by preferencesDataStore(name = "arco_season.preferences_pb")
 
 /** 上次**成功**抓取的时间（§8.5.1 空态要显示）：只由本页的 [重新抓取] 写入。 */
-private class SeasonPreferences(context: Context) {
-    private val store = context.applicationContext.seasonDataStore
+private class SeasonPreferences {
+    private val store = ArcoDataStores.season
 
     val lastSuccessAtMs: Flow<Long?> = store.data.map { it[Keys.LAST_SUCCESS_AT] }
 
@@ -57,12 +55,11 @@ data class SeasonUiState(
 )
 
 class SeasonViewModel(
-    app: Application,
     private val gameUid: String,
-) : AndroidViewModel(app) {
+) : ViewModel() {
 
-    private val localRepo = LocalRepository(app)
-    private val prefs = SeasonPreferences(app)
+    private val localRepo = LocalRepository()
+    private val prefs = SeasonPreferences()
 
     private val phase = MutableStateFlow(CapturePhase.Idle)
 
@@ -91,13 +88,13 @@ class SeasonViewModel(
             val result = SeasonCapture(OkHttpAnnouncementHttp(), localRepo::upsertSeason).capture(gameUid)
             when (result) {
                 is SeasonCaptureResult.Captured -> {
-                    Log.i(TAG, "抓取成功 annId=${result.season.annId} key=${result.season.seasonKey}")
+                    ArcoLog.i(TAG, "抓取成功 annId=${result.season.annId} key=${result.season.seasonKey}")
                     prefs.markSuccess(System.currentTimeMillis())
                     phase.value = CapturePhase.Idle
                 }
 
                 is SeasonCaptureResult.Failed -> {
-                    Log.w(TAG, "抓取失败 reason=${result.reason}")
+                    ArcoLog.w(TAG, "抓取失败 reason=${result.reason}")
                     phase.value = CapturePhase.Failed
                 }
             }
@@ -107,11 +104,11 @@ class SeasonViewModel(
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
 
-        fun factory(app: Application, gameUid: String): ViewModelProvider.Factory =
-            object : ViewModelProvider.AndroidViewModelFactory(app) {
+        fun factory(gameUid: String): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    SeasonViewModel(app, gameUid) as T
+                override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T =
+                    SeasonViewModel(gameUid) as T
             }
     }
 }

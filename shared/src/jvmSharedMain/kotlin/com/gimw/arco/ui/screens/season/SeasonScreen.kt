@@ -3,7 +3,6 @@
 // 🔴 空态只有「尚未捕获到赛季 + 上次成功抓取时间 + [重新抓取]」，§7.4 不提供任何自建/占位入口，也不写占位承诺文案。
 package com.gimw.arco.ui.screens.season
 
-import android.app.Application
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,7 +58,6 @@ private const val EM_DASH = "—"
 
 @Composable
 fun SeasonScreen(onBack: () -> Unit) {
-    val app = LocalContext.current.applicationContext as Application
     val current = LocalAccounts.current.firstOrNull { it.isCurrent }
     if (current == null) {
         // 登录失效由 Gate 跳墙，本页只留白（与首页同一处理）
@@ -68,7 +66,7 @@ fun SeasonScreen(onBack: () -> Unit) {
     }
     val vm: SeasonViewModel = viewModel(
         key = "seasons_${current.gameUid}",
-        factory = SeasonViewModel.factory(app, current.gameUid),
+        factory = SeasonViewModel.factory(current.gameUid),
     )
     SeasonContent(vm, onBack)
 }
@@ -231,9 +229,11 @@ private fun ScheduleLine(labelRes: StringResource, start: Long?, end: Long?) {
 
 /** 宽屏（≥600dp）把内容宽度夹到 600dp，窄页满宽。 */
 @Composable
-private fun centeredMaxWidth(): Modifier =
-    if (LocalConfiguration.current.screenWidthDp >= 600) {
+private fun centeredMaxWidth(): Modifier {
+    val widthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    return if (widthDp >= 600.dp) {
         Modifier.fillMaxWidth().widthIn(max = 600.dp)
     } else {
         Modifier.fillMaxWidth()
     }
+}
