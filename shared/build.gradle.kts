@@ -46,6 +46,9 @@ kotlin {
                 // W3d2：KeepAliveWorker/Schedule 迁入 androidMain（WorkManager 是 Android 库）。
                 // 版本与 :app 逐字一致（2.10.2），不新增版本轴。
                 implementation("androidx.work:work-runtime-ktx:2.10.2")
+                // W5a：ArcoAvatar 的远程头像 actual（Coil2 是 Android-only，LocalContext+ImageRequest
+                // 留在 androidMain 平台壳）。版本与 :app 逐字一致（2.7.0），不新增版本轴。
+                implementation("io.coil-kt:coil-compose:2.7.0")
             }
         }
         val desktopMain by getting {
@@ -72,6 +75,13 @@ kotlin {
             // 🔴 W4：资源库必须用 **api** —— :app 原地改调用点后要直接 import
             //    org.jetbrains.compose.resources.{stringResource,painterResource,Res}，implementation 不外露。
             api(compose.components.resources)
+            // 🔴 W5a：UI 叶子层（ui/theme + ui/components）迁入 jvmSharedMain。
+            // 这三条解析出的仍是 androidx.compose.* 坐标（CMP 对 AndroidX 的 thin wrapper），
+            // 与 :app bom 2025.09.00 是同一 artifact 组 ⇒ Gradle 取高版本收敛，用 implementation 即可
+            //（:app 自己已声明 material3/ui/icons-extended，不需要 shared 再 api 暴露一层版本源）。
+            implementation(compose.foundation)
+            implementation(compose.material3)
+            implementation(compose.materialIconsExtended)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

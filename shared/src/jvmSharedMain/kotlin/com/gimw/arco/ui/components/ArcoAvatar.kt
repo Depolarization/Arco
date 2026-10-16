@@ -2,6 +2,7 @@
 // 🔴 三态兜底：有 thumbKey 走 CDN 并忽略 avatarType（反例 Oscuro：f1=900002 却是自定义图）；
 // 无 thumbKey 按 f1 选占位图；加载失败/缺省一律默认占位图，不出破图。
 // 🔴 禁止用米游社 / 大世界头像，禁止自造色块或首字母。
+// W5a：远程加载（Coil2 + LocalContext 为 Android-only）抽成 expect 契约，actual 在各平台源集。
 package com.gimw.arco.ui.components
 
 import androidx.compose.foundation.Image
@@ -14,16 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.unit.Dp
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
-import com.gimw.arco.domain.ArcoConstants
 
 // §2.7.1 三档定案：900001 男头 / 900002 女头 / 其余（900003、缺失、未知）默认图
 private fun placeholderRes(avatarType: Int?): DrawableResource = when (avatarType) {
@@ -47,17 +45,10 @@ fun ArcoAvatar(
     ) {
         if (avatarThumbKey != null) {
             // ★ 忽略 avatarType；URL 现拼不入库，key 即磁盘缓存键（内容寻址，天然免失效逻辑）
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data("${ArcoConstants.AVATAR_CDN}/$avatarThumbKey")
-                    .crossfade(true)
-                    .diskCacheKey(avatarThumbKey)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            RemoteAvatarImage(
+                url = "${ArcoConstants.AVATAR_CDN}/$avatarThumbKey",
+                cacheKey = avatarThumbKey,
                 modifier = Modifier.matchParentSize(),
-                placeholder = painterResource(Res.drawable.avatar_placeholder_default),
-                error = painterResource(Res.drawable.avatar_placeholder_default),
             )
         } else {
             Image(
@@ -69,3 +60,7 @@ fun ArcoAvatar(
         }
     }
 }
+
+/** 远程头像图叶子节点：占位/失败一律回落默认图（三态兜底在 actual 内实现）。 */
+@Composable
+internal expect fun RemoteAvatarImage(url: String, cacheKey: String, modifier: Modifier)
