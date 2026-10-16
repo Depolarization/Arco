@@ -3,7 +3,23 @@
 > 🔴 **定时器唤醒时的判据**：若本文件 `state` = `running` 且监视器里有进行中的 W* 任务 ⇒ **忽略唤醒消息，什么都不做**。
 > 只有 `state` = `blocked_needs_user` 或 `all_done` 时才需要动作。
 
-## state: `running`
+## state: `all_done`
+
+> 🔴 **自主推进已收官**（W1–W9 + WD-REVIEW + WT-SMOKE + 最终报告，共 **143 个 commit**）。
+> 定时器唤醒若读到本行 ⇒ **忽略消息，什么都不做**。
+> 剩下的事只有两类：① 用户人工复测（清单 `.task/progress/WT-SMOKE-LIST.md`，回报模板 `WT-SMOKE-REPORT.md`）
+> ② 两个待用户输入的收口项（**P0-A 凭据被删**：需用户给出错屏幕文案；**P1-B 云端上行被拒**：需用户新扫码后复测判别）。
+> 用户回来第一站：`ARCO-Windows版移植-最终报告-2026-10-17.md`。
+
+- 当前：**无进行中任务**
+- 派单顺序：**W1 ✅ → W2 ✅ → W3(a/b/c/d1/d2) ✅ → W4 ✅ → W5(a–e) ✅ → W6 ✅ → W7(a–d) ✅ → W8 ✅ → W9 ✅ → WD-REVIEW ✅ → WT-SMOKE ✅ → 最终报告 ✅**
+- 守候登记：无
+- 📦 **最终交付**：`ARCO-Windows版移植-最终报告-2026-10-17.md`（唯一必读）+ `.task/progress/WT-SMOKE-LIST.md`（18 项复测）+ `.task/progress/WT-SMOKE-REPORT.md`（回报模板）
+- 📦 **Windows 成品**：桌面 `Arco-1.0.0-windows-x64.zip`(71.93MB) + 已解压目录（双击 `Arco.exe`）
+- 📌 **机上一手状态**：`%APPDATA%\Arco` = 已登录+有数据（`credential.bin` 966B 密文 / matches 300 行）⇒ 用户回来可**不扫码**直接做清单里大半项
+- 📌 **改版本必改三处**：`app/build.gradle.kts` defaultConfig（权威）· `PlatformEnv.desktop` 的 `DESKTOP_VERSION_*` · `desktop/build.gradle.kts` 的 `arcoVersionName`（派生）
+- 📌 **构建必设**：`JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`（shell 默认 java 1.8）
+- 📌 **复测主路径**：`./gradlew :desktop:run --args="--inject-credential <绝对路径>/session.json"`（不扫码重建登录态；🔴 注入器末尾**绝不调 logout()**，它会删凭据文件）
 
 > 🔴 **用户 2026-10-17 02:11 去休息**，留言：**「登录态掉了，还在登录墙。查我刚才扫码登录的凭据落在哪里了，后面直接注入，后续无法配合扫码并测试，自主推进任务，我早上会起来只进行人工复测」**
 > ⇒ 已按其要求：**定位凭据 + 直写注入 + 自主推进**。
