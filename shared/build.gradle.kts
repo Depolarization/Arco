@@ -62,6 +62,10 @@ kotlin {
             // 桌面端 Room 驱动：把 SQLite 原生库打进 JVM 侧（android 侧由框架自带）
             dependencies {
                 implementation("androidx.sqlite:sqlite-bundled:2.7.1")
+                // W7a：DPAPI 凭据存储（Crypt32Util）。版本主代理实测可解析（aliyun/public 镜像）。
+                implementation("net.java.dev.jna:jna-platform:5.19.1")
+                // W7a：二维码编码 actual（ZXing core 纯 JVM 库，版本与 :app 逐字一致，不新增版本轴）。
+                implementation("com.google.zxing:core:3.5.3")
             }
         }
         val androidUnitTest by getting { dependsOn(jvmSharedTest) }
