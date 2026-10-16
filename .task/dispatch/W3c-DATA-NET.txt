@@ -3,8 +3,14 @@
 [权威依据] .trae/specs/windows-port/spec.md + tasks.md **Task 3**（本单做最后一块：cloud/gateway/season/sync/peers；auth+平台契约已在 W3b 完成）。
 
 [前置]
-- W1 建 `:shared`（commonMain/androidMain/desktopMain/jvmSharedMain/jvmSharedTest）+ `:desktop`；W2 迁 domain；**W3a** 迁 `data/local/**` + Room KMP；**W3b** 已定义平台契约（`PlatformEnv`/`ArcoLog`/`CredentialStore`/`DeviceIdStore`/`BackupFileIo`）与 android actual。
-- 🔴 **本单必须复用 W3b 已定义的 `ArcoLog` 与 `PlatformEnv`，不要另造**（先读 W3b 探针确认契约签名）。
+- W1 建 `:shared`（commonMain/androidMain/desktopMain/jvmSharedMain/jvmSharedTest）+ `:desktop`；W2 迁 domain；**W3a** 迁 `data/local/**` + Room 2.8.5/KSP；**W3b** 迁 auth/settings/window/update + 定义平台契约。
+- 🔴 **W3b 已定的契约（照用，勿另造）**：
+  - `com.gimw.arco.shared.platform.PlatformEnv`（**commonMain interface**：versionName/Code、filesDirPath、dataStorePath、openUrl、toast）+ `object ArcoRuntime`（进程持有者）+ `expect fun elapsedRealtimeMillis()`（android actual = `SystemClock.elapsedRealtime()`，**勿改**）。
+  - `expect object ArcoLog`（android actual = `android.util.Log`）。
+  - `CredentialStore` / `DeviceIdStore`（commonMain interface + androidMain 实现 + 同名 Context 工厂）。
+  - `BackupFileIo`（commonMain 契约 + androidMain SAF actual；`BackupRepository` 本体仍留 :app 待 W5）。
+- 🔴 **当前基线**：`:app:testDebugUnitTest` = **227/0/0**；`:shared:desktopTest` = **131/0/0**；`:shared:testDebugUnitTest` = **130/0/0**。
+- 🔴 **版本**：Kotlin 2.1.20 / AGP 8.9.1 / Gradle 8.14.5 / CMP 1.8.2 / Room 2.8.5 / KSP 2.1.20-1.0.32 / sqlite-bundled 2.7.1 / kotlinx-serialization **1.8.1** / desugar_jdk_libs 2.1.5（**一律沿用，不得增删版本轴**）。
 
 [实测耦合面（主代理逐文件核过）]
 | 包/文件 | android 依赖 | 处置 |
@@ -21,7 +27,11 @@
 
 [🔴 一并完成（收尾项）]
 - 把 **`app/src/test/java/com/gimw/arco/domain/stats/GameRecordsAcceptanceTest.kt`（15 @Test）** 迁入 `shared/src/jvmSharedTest/`——它的依赖 `data/gateway/{GameRecordsDecoder,ProtoCodec}` 在本单迁入 shared，**前置条件达成**。这是 W2 遗留的最后一块测试。
-- 迁移后 **`:app:testDebugUnitTest` 应再减 15**（257 → **242**）；`:shared` 应 +15。
+- 🔴 **`data/keepalive/{KeepAliveRunner,KeepAliveSchedule,KeepAliveWorker}` 收口**（W3b 遗留：Runner 依赖本单才迁入的 `data.sync.SyncOutcome`）：
+  - `KeepAliveRunner`（纯逻辑，仅依赖 SyncOutcome）⇒ 迁 `jvmSharedMain`。
+  - `KeepAliveSchedule` / `KeepAliveWorker`（WorkManager = Android 库）⇒ 迁 `:shared` 的 **androidMain**。
+  - 其测试 `KeepAliveRunnerTest` 一并迁 `jvmSharedTest`。
+- 迁移后 **`:app:testDebugUnitTest` 应再减少**（GameRecordsAcceptanceTest 15 + KeepAliveRunnerTest 若干）；🔴 **`app + shared(android) 总数必须仍 = 357**（守恒，无丢失）。
 
 [怎么做]
   1. 先 `ls -R` 上述包 + 读 W3b 探针确认契约签名，把清单写进探针。
@@ -33,9 +43,9 @@
 [验收门槛]
   ① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
   ② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
-  ③ `./gradlew :app:testDebugUnitTest` ⇒ **242 / 0 / 0**（= 257 − 15，GameRecordsAcceptanceTest 已迁走）
-  ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿，用例数 = W3b 后基线 **+15**（GameRecordsAcceptanceTest）
-  ⑤ **无测试丢失**：app(242) + shared(≥115) = ≥357（含 W1 的 HelloScaffold）
+  ③ `./gradlew :app:testDebugUnitTest` ⇒ **0 failures / 0 errors**；用例数 = **227 − 本单迁走的 app 侧用例数**（至少 −15）
+  ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿，用例数 = W3b 后基线（desktop **131** / android **130**）**+ 本单迁入数**，只增不减
+  ⑤ 🔴 **无测试丢失（守恒）**：`:app` + `:shared:testDebugUnitTest`（android 口径）= **357**（与 W3b 后一致）
   ⑥ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**（🔴 口径：用 `import android\.`，勿用 `import android`——会命中 `androidx.*` KMP 公共件）
   ⑦ `grep -rln "LevelHeatClient\|CommentClient\|StageDetailClient" shared/` ⇒ **0**（不移植清单确未入 shared）
 

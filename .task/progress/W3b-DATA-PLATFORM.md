@@ -67,3 +67,35 @@
 **门禁实测**：① shared desktop+android 编译 SUCCESSFUL；② `:app:assembleDebug` SUCCESSFUL；③ `:app:testDebugUnitTest` **227/0/0**（基线 257−30，30 方法迁 shared，无删断言，守恒 227+30=257）；④ `:shared:desktopTest` **131**（基线101，+30）/ `:shared:testDebugUnitTest` **130**（基线100，+30），全绿只增不减；⑤ jvmSharedMain `import android.` = **0**；⑥ androidMain 允许（9 文件含 android.util/androidx）。
 
 **坑**：(a) `expect object` 触发 KT-61573 Beta 警告 → 两端 `freeCompilerArgs += -Xexpect-actual-classes`；(b) 接口声明了 `= null` 默认值，android actual override 不得重复默认值（删 6 处）；(c) DataStore 委托的「同名单例」语义须用 `object ArcoDataStores + by lazy` 复刻，否则对同文件建二次实例会抛；(d) 路径保真靠 android actual 复用 `preferencesDataStoreFile(name)`（同函数同 name ⇒ 逐字节同路径）；(e) coroutines-test 在 :app 无显式版本（解析到 1.8.1），迁入须显式钉 1.8.1 不新增版本轴。
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 16:5x，不采信自述）
+
+**复跑**：`./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`（删 test-results 强制重跑）
+
+| 门禁 | 主代理实测 |
+|---|---|
+| ① ② shared 双目标编译 | ✅ BUILD SUCCESSFUL |
+| ③ `:app:assembleDebug` | ✅ BUILD SUCCESSFUL |
+| ④ `:app:testDebugUnitTest` | ✅ **227 / 0 / 0** |
+| ⑤ shared desktop / android | ✅ **131 / 0 / 0** / **130 / 0 / 0**（各 +30） |
+| ⑥ android 口径合计 | ✅ **357 = 227 + 130**（守恒，无丢失） |
+| ⑦ `import android.` in jvmSharedMain | ✅ **0** |
+| 契约位置 | ✅ `shared/src/commonMain/.../platform/{PlatformEnv,ArcoLog}.kt` |
+| 搬迁结果 | ✅ auth 8 / settings 1 / window 2 / update 6 入 shared；transfer 3 + keepalive 3 按裁定留 :app |
+
+**主代理对两处「偏离派单」的裁定（均予以追认）**：
+1. 🔴 **拒绝派单字面写法（正确）**：派单要求 `SystemClock → kotlin 时间`；子代理**拒绝**并保持 android actual 用 `SystemClock.elapsedRealtime()`，理由是改掉会**改变 Android 墙钟回拨检测锚点 = 行为回归**。**这是对的**——我的派单写错了，采纳其判断。
+2. **transfer / keepalive 保留 `:app`（追认）**：`MyScreen`（禁改文件）直接以 `ContentResolver`/`Uri` 调 `BackupRepository`，且 `BackupRepository` 用 `db.openHelper.readableDatabase.query(Cursor)`（Android 专属）；`KeepAliveRunner` 依赖 `data.sync.SyncOutcome`（W3c 才入 shared）。⇒ 强行迁入会**同时违反门禁⑤与「禁改 ui」**。**顺延至 W5（MyScreen 迁入时）与 W3c（sync 入 shared 后）**——已登记为遗留项。
+
+**W3b 状态：done（主代理已终验）**
+
+## 🔴 遗留项登记（后续单必须收口）
+| 项 | 原因 | 收口单 |
+|---|---|---|
+| `data/transfer/{BackupCodec,BackupModels,BackupRepository}` 仍留 :app | 依赖 MyScreen(禁改) 的 SAF 直调 + `db.openHelper`(Android 专属) | **W5**（MyScreen 迁入时一并迁，`BackupFileIo` 契约 W3b 已备） |
+| `data/keepalive/{KeepAliveRunner,KeepAliveSchedule,KeepAliveWorker}` 仍留 :app | 依赖 `data.sync.SyncOutcome`(W3c) + WorkManager | **W3c 后**（SyncOutcome 入 shared 后） |
+| desktop `CredentialStore`/`DeviceIdStore`/`PlatformEnv` 仅「可编译」实现 | 本单只要求编译 | **W7**（DPAPI + 真路径） |
+| desktop `arcoDatabaseInstance` 单例与 `~/.arco` 路径为临时 | W3a 遗留 | **W7**（接 `PlatformEnv`） |
+| `Any?` 型平台上下文（`getInstance`/`AppVersionRepository`） | 跨模块零改动绕法 | **W7**（换 `PlatformEnv` 收敛） |
