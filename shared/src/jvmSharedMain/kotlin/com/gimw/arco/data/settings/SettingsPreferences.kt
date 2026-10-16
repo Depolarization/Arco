@@ -2,13 +2,12 @@
 // 🔴 只存「用户选了什么」，派生计算一律交给上游纯函数；本文件不碰 Room / 时间口径。
 package com.gimw.arco.data.settings
 
-import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.gimw.arco.domain.sync.CloudSyncInterval
+import com.gimw.arco.platform.ArcoDataStores
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -21,11 +20,9 @@ const val DEFAULT_IGNORE_FINISHED = true
 /** 云端同步间隔默认档（用户裁决：7 天）；0 = 永不。判定逻辑见 [shouldSyncCloud]。 */
 const val DEFAULT_CLOUD_SYNC_INTERVAL_DAYS = CloudSyncInterval.DEFAULT
 
-private val Context.settingsDataStore by preferencesDataStore(name = "arco_settings.preferences_pb")
+class SettingsPreferences internal constructor() {
 
-class SettingsPreferences(context: Context) {
-
-    private val store = context.applicationContext.settingsDataStore
+    private val store = ArcoDataStores.settings
 
     /** 天分界小时（0 或 4）；键缺失 ⇒ 默认 [DEFAULT_BOUNDARY_HOUR]。 */
     val dayBoundaryHour: Flow<Int> = store.data.map { prefs ->

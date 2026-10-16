@@ -1,17 +1,14 @@
 package com.gimw.arco.data.keepalive
 
-import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.preferencesDataStore
+import com.gimw.arco.platform.ArcoDataStores
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.autostartDataStore by preferencesDataStore(name = "arco_autostart.preferences_pb")
+class AutostartPreference internal constructor() {
 
-class AutostartPreference(context: Context) {
-
-    private val store = context.applicationContext.autostartDataStore
+    private val store = ArcoDataStores.autostart
 
     val enabled: Flow<Boolean> = store.data.map { it[KEY] ?: false }
 

@@ -74,6 +74,11 @@ kotlin {
             implementation("com.squareup.okhttp3:okhttp:4.12.0")
             // Room KMP：runtime 必须在 android/desktop 两端源集共同可见（jvmSharedMain 是它们的父集）
             implementation("androidx.room:room-runtime:2.8.5")
+            // DataStore 偏好设置跨平台核心：设置/窗口/自启三张 pb 表迁入 jvmSharedMain 后，
+            // 用 PreferenceDataStoreFactory.create(produceFile = { File }) 建实例，落点由 PlatformEnv 提供；
+            // 版本与 :app / androidMain 一致（1.1.1），不新增版本轴。
+            implementation("androidx.datastore:datastore-core:1.1.1")
+            implementation("androidx.datastore:datastore-preferences-core:1.1.1")
         }
         jvmSharedTest.dependencies {
             implementation(kotlin("test"))

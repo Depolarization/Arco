@@ -4,13 +4,12 @@
 // §7.2 规则 3 要区分「用户从没手动选过」与「选了近 30 天」⇒ 未选过时 PRESET 键缺失，explicitSelection 给 null。
 package com.gimw.arco.data.window
 
-import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.time.gameDay
 import com.gimw.arco.domain.time.windowOfEndpoints
+import com.gimw.arco.platform.ArcoDataStores
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
@@ -44,11 +43,9 @@ data class SeasonShape(
     val playEnd: Long?,
 )
 
-private val Context.windowDataStore by preferencesDataStore(name = "arco_window.preferences_pb")
+class WindowPreferences internal constructor() {
 
-class WindowPreferences(context: Context) {
-
-    private val store = context.applicationContext.windowDataStore
+    private val store = ArcoDataStores.window
 
     /**
      * §7.2 规则 3：null = 用户从没手动选过（DataStore 无 PRESET 键，或存的是已下线的旧枚举名），
