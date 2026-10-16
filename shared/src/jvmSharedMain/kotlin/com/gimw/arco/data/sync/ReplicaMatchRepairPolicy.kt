@@ -9,7 +9,8 @@ import com.gimw.arco.data.local.entity.MatchEntity
  * 所以「A 的两行指纹在 B 名下逐字节复现」只可能是同一次拉取被按错的 uid 落库。
  * 同玩队友同秒但 kv 不同 ⇒ 指纹不同，不会误伤真实同玩数据。
  */
-internal object ReplicaMatchRepairPolicy {
+// 🔴 W3c：迁 jvmSharedMain 供桌面复用；internal→public——调用者 SyncOrchestrator 在 :app（跨模块）。行为不变。
+object ReplicaMatchRepairPolicy {
 
     fun fingerprint(m: MatchEntity): Pair<Long, String> = m.playAt to m.rawKv
 
