@@ -36,7 +36,7 @@ import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
 import com.gimw.arco.platform.ArcoRuntime
-import com.gimw.arco.ui.navigation.ArcoNavHost
+import com.gimw.arco.ui.navigation.ArcoNavHostRoot
 import com.gimw.arco.ui.sync.CloudRestore
 import com.gimw.arco.ui.sync.CloudStatus
 import com.gimw.arco.ui.sync.FailureKind
@@ -484,7 +484,7 @@ fun AppGate() {
                 }
 
                 is GateViewModel.GateState.Main -> {
-                    ArcoNavHost()
+                    ArcoNavHostRoot()
                     LaunchedEffect(Unit) { vm.autoSync() }
                     if (current.showLoginOverlay) {
                         val overlayKey = remember { vm.consumeOverlayKey() }
