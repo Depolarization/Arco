@@ -3,7 +3,12 @@
 [权威依据] .trae/specs/windows-port/spec.md + tasks.md **Task 3**（本单做「auth + 平台契约 + keepalive/settings/window/transfer/update」；cloud/gateway/season/sync/peers 留给 W3c）。
 
 [前置·主代理已实测]
-- W1 建 `:shared`（commonMain/androidMain/desktopMain/jvmSharedMain/jvmSharedTest）+ `:desktop`；W2 已迁 domain；W3a 已迁 `data/local/**` + Room KMP（KSP）。
+- W1 建 `:shared`（commonMain/androidMain/desktopMain/jvmSharedMain/jvmSharedTest）+ `:desktop`；W2 已迁 domain；**W3a 已迁 `data/local/**`（22 文件）**。
+- 🔴 **W3a 定下的既成事实（照用，勿回退）**：
+  - Room **2.8.5** + KSP **2.1.20-1.0.32** + `androidx.sqlite:sqlite-bundled:2.7.1`；`:app` 已摘 kapt、Room 升 2.8.5。
+  - **`kotlinx-serialization-json` 已由 1.7.3 升到 `1.8.1`**（room-migration 2.8.5 的运行时下限，非随意升级；`kspPluginClasspath` 已钉 1.8.1）⇒ 本单**不得降回 1.7.3**。
+  - `ArcoDatabase.getInstance(context: Any? = null)` 是**伴生成员**（非顶层扩展函数——跨模块顶层扩展需按名 import 会逼改禁改文件）；`LocalRepository` 用「类名 + androidMain 同名工厂函数」保调用点零改动。⇒ 本单新增的 Context 依赖**照此模式**处理，或等 W7 的 `PlatformEnv` 收敛。
+  - 当前基线：`:app:testDebugUnitTest` = **257/0/0**；`:shared:desktopTest` = **101/0/0**；`:shared:testDebugUnitTest` = **100/0/0**。
 - 🔴 **本单核心 = 定义平台契约（expect/actual）**，因为下列包是 android 耦合最重的部分。
 
 [实测耦合面（主代理逐文件核过，照此做）]
