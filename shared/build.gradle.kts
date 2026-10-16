@@ -69,6 +69,9 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
             // 满足 Compose 编译器插件的 runtime 前置（同时为 Task 5 的 UI 迁入铺路）
             implementation(compose.runtime)
+            // 🔴 W4：资源库必须用 **api** —— :app 原地改调用点后要直接 import
+            //    org.jetbrains.compose.resources.{stringResource,painterResource,Res}，implementation 不外露。
+            api(compose.components.resources)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -117,6 +120,13 @@ android {
     sourceSets.getByName("test") {
         resources.srcDir("src/jvmSharedTest/resources")
     }
+}
+
+// 🔴 W4：把 Res 类的生成包钉死为 com.gimw.arco.shared.generated —— :app 与未来 :shared UI 都 import 这一个名字，
+//    不依赖默认推导（默认推导随 module 名变化，改名会打断所有调用点）。
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "com.gimw.arco.shared.generated"
 }
 
 // KSP 在 desktop 目标的 javac/kotlin 目标要对齐：jvmTarget 已锁 17，但 KMP 的 desktop JavaCompile
