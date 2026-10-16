@@ -49,7 +49,9 @@ kotlin {
         }
 
         commonMain.dependencies {
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+            // 1.8.1：room-migration 2.8.5 的运行时下限（其 schema bundle 序列化器由该版本 core 生成），
+            // 与 KSP 处理类路径共用同一个 classloader ⇒ 留在 1.7.3 会 AbstractMethodError: typeParametersSerializers
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
             // 满足 Compose 编译器插件的 runtime 前置（同时为 Task 5 的 UI 迁入铺路）
             implementation(compose.runtime)
         }
@@ -101,4 +103,18 @@ dependencies {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// 🔴 KSP 的 kspPluginClasspath 里 symbol-processing-2.1.20-1.0.32 自带 kotlinx-serialization 1.6.3，
+//    且处理器类加载器 parent-first ⇒ room-migration 2.8.5 的 schema bundle 序列化器（按 1.8.1 生成）
+//    对不上 1.6.3 的 GeneratedSerializer ⇒ 只要 schemas/ 里已有 json 可读就 AbstractMethodError。
+//    冲突解法：把这条配置里的 serialization 钉到 1.8.1（与 room-migration 2.8.5 的运行时下限一致）。
+configurations.matching { it.name == "kspPluginClasspath" }.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlinx" &&
+            requested.name.startsWith("kotlinx-serialization-")
+        ) {
+            useVersion("1.8.1")
+        }
+    }
 }

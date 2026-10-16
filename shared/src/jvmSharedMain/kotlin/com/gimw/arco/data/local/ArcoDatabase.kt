@@ -1,11 +1,10 @@
 package com.gimw.arco.data.local
 
-import android.content.Context
 import androidx.room.Database
-import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import com.gimw.arco.data.local.dao.AppVersionDao
 import com.gimw.arco.data.local.dao.LevelHeatDao
 import com.gimw.arco.data.local.dao.LevelStatDao
@@ -56,12 +55,9 @@ abstract class ArcoDatabase : RoomDatabase() {
     abstract fun levelHeatDao(): LevelHeatDao
 
     companion object {
-        @Volatile
-        private var INSTANCE: ArcoDatabase? = null
-
         val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `app_version` (
                       `id` INTEGER NOT NULL PRIMARY KEY,
                       `currentVersionName` TEXT NOT NULL,
@@ -77,8 +73,8 @@ abstract class ArcoDatabase : RoomDatabase() {
 
         // v3：探测快照表（数据文档 §10.5.2 补丁 1）。DDL 与 Room 为 PlayProbeEntity 生成的逐字一致。
         val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `play_probe` (
                       `gameUid` TEXT NOT NULL,
                       `levelId` TEXT NOT NULL,
@@ -94,8 +90,8 @@ abstract class ArcoDatabase : RoomDatabase() {
         // 🔴 tier_scores DDL 与 Room 为 TierScoreEntity 生成的逐字一致；
         // 🔴 实体表名是 level_stats（派单正文简写 level_stat，以实体 tableName 为准）。
         val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `tier_scores` (
                       `gameUid` TEXT NOT NULL,
                       `seasonKey` TEXT NOT NULL,
@@ -105,8 +101,8 @@ abstract class ArcoDatabase : RoomDatabase() {
                       `computedAtMs` INTEGER NOT NULL,
                       PRIMARY KEY(`gameUid`, `seasonKey`))"""
                 )
-                db.execSQL("ALTER TABLE level_stats ADD COLUMN officialPlayedCnt INTEGER")
-                db.execSQL("ALTER TABLE level_stats ADD COLUMN seasonLeftSeconds INTEGER")
+                connection.execSQL("ALTER TABLE level_stats ADD COLUMN officialPlayedCnt INTEGER")
+                connection.execSQL("ALTER TABLE level_stats ADD COLUMN seasonLeftSeconds INTEGER")
             }
         }
 
@@ -119,9 +115,9 @@ abstract class ArcoDatabase : RoomDatabase() {
         // INSERT OR IGNORE：万一历史里真存在「同主键、不同 levelId」的孪生行，宁可少拷一行，
         // 也不能让 UNIQUE 冲突把整条 Migration 抛出去（Migration 中途失败 = 版本仍是 4，下次重试）。
         val MIGRATION_4_5 = object : Migration(4, 5) {
-            override fun migrate(db: SupportSQLiteDatabase) {
+            override fun migrate(connection: SQLiteConnection) {
                 // ── matches：主键 (gameUid, levelId, playAt) → (gameUid, playAt)，索引同步换名 ──
-                db.execSQL(
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `matches_new` (
                       `gameUid` TEXT NOT NULL,
                       `playAt` INTEGER NOT NULL,
@@ -136,10 +132,10 @@ abstract class ArcoDatabase : RoomDatabase() {
                       `cloudSynced` INTEGER NOT NULL,
                       PRIMARY KEY(`gameUid`, `playAt`))"""
                 )
-                db.execSQL(
+                connection.execSQL(
                     """CREATE INDEX IF NOT EXISTS `index_matches_gameUid_playAt` ON `matches_new` (`gameUid`, `playAt`)"""
                 )
-                db.execSQL(
+                connection.execSQL(
                     """INSERT OR IGNORE INTO `matches_new`
                       (`gameUid`, `playAt`, `kill`, `death`, `assist`, `result`, `resultRaw`,
                        `rawKv`, `schemaVersion`, `syncedAt`, `cloudSynced`)
@@ -147,11 +143,11 @@ abstract class ArcoDatabase : RoomDatabase() {
                        `rawKv`, `schemaVersion`, `syncedAt`, `cloudSynced`
                       FROM `matches` ORDER BY `playAt` ASC"""
                 )
-                db.execSQL("DROP TABLE `matches`")
-                db.execSQL("ALTER TABLE `matches_new` RENAME TO `matches`")
+                connection.execSQL("DROP TABLE `matches`")
+                connection.execSQL("ALTER TABLE `matches_new` RENAME TO `matches`")
 
                 // ── level_stats：主键 (gameUid, levelId, capturedAt) → (gameUid, capturedAt) ──
-                db.execSQL(
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `level_stats_new` (
                       `gameUid` TEXT NOT NULL,
                       `capturedAt` INTEGER NOT NULL,
@@ -163,7 +159,7 @@ abstract class ArcoDatabase : RoomDatabase() {
                       `seasonLeftSeconds` INTEGER,
                       PRIMARY KEY(`gameUid`, `capturedAt`))"""
                 )
-                db.execSQL(
+                connection.execSQL(
                     """INSERT OR IGNORE INTO `level_stats_new`
                       (`gameUid`, `capturedAt`, `totalPlaySeconds`, `lastPlayAt`,
                        `officialTotalMatches`, `isFavorited`, `officialPlayedCnt`, `seasonLeftSeconds`)
@@ -171,11 +167,11 @@ abstract class ArcoDatabase : RoomDatabase() {
                        `officialTotalMatches`, `isFavorited`, `officialPlayedCnt`, `seasonLeftSeconds`
                       FROM `level_stats` ORDER BY `capturedAt` ASC"""
                 )
-                db.execSQL("DROP TABLE `level_stats`")
-                db.execSQL("ALTER TABLE `level_stats_new` RENAME TO `level_stats`")
+                connection.execSQL("DROP TABLE `level_stats`")
+                connection.execSQL("ALTER TABLE `level_stats_new` RENAME TO `level_stats`")
 
                 // ── play_probe：主键 (gameUid, levelId) → (gameUid)，同键取最近一次探测 ──
-                db.execSQL(
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `play_probe_new` (
                       `gameUid` TEXT NOT NULL,
                       `lastPlayAtSec` INTEGER,
@@ -183,17 +179,17 @@ abstract class ArcoDatabase : RoomDatabase() {
                       `probedAtMs` INTEGER NOT NULL,
                       PRIMARY KEY(`gameUid`))"""
                 )
-                db.execSQL(
+                connection.execSQL(
                     """INSERT OR IGNORE INTO `play_probe_new`
                       (`gameUid`, `lastPlayAtSec`, `totalPlaySeconds`, `probedAtMs`)
                       SELECT `gameUid`, `lastPlayAtSec`, `totalPlaySeconds`, `probedAtMs`
                       FROM `play_probe` ORDER BY `probedAtMs` DESC"""
                 )
-                db.execSQL("DROP TABLE `play_probe`")
-                db.execSQL("ALTER TABLE `play_probe_new` RENAME TO `play_probe`")
+                connection.execSQL("DROP TABLE `play_probe`")
+                connection.execSQL("ALTER TABLE `play_probe_new` RENAME TO `play_probe`")
 
                 // ── sync_state：主键 (gameUid, levelId) → (gameUid)，同键取最近一次尝试 ──
-                db.execSQL(
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `sync_state_new` (
                       `gameUid` TEXT NOT NULL,
                       `lastSuccessAt` INTEGER,
@@ -204,7 +200,7 @@ abstract class ArcoDatabase : RoomDatabase() {
                       `rowsLastSync` INTEGER,
                       PRIMARY KEY(`gameUid`))"""
                 )
-                db.execSQL(
+                connection.execSQL(
                     """INSERT OR IGNORE INTO `sync_state_new`
                       (`gameUid`, `lastSuccessAt`, `lastAttemptAt`, `lastRetcode`,
                        `lastErrorMsg`, `oldestAgeDays`, `rowsLastSync`)
@@ -213,8 +209,8 @@ abstract class ArcoDatabase : RoomDatabase() {
                       FROM `sync_state`
                       ORDER BY `lastAttemptAt` IS NULL, `lastAttemptAt` DESC"""
                 )
-                db.execSQL("DROP TABLE `sync_state`")
-                db.execSQL("ALTER TABLE `sync_state_new` RENAME TO `sync_state`")
+                connection.execSQL("DROP TABLE `sync_state`")
+                connection.execSQL("ALTER TABLE `sync_state_new` RENAME TO `sync_state`")
             }
         }
 
@@ -223,8 +219,8 @@ abstract class ArcoDatabase : RoomDatabase() {
         //    schema 校验抛 IllegalStateException 卡死打开。
         // 🔴 hotScore / goodRatePct 必须可空：官方 "--" ⇒ 存 NULL，禁止补 0。
         val MIGRATION_5_6 = object : Migration(5, 6) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
                     """CREATE TABLE IF NOT EXISTS `level_heat` (
                       `levelId` TEXT NOT NULL,
                       `sampledDay` TEXT NOT NULL,
@@ -236,17 +232,26 @@ abstract class ArcoDatabase : RoomDatabase() {
             }
         }
 
-        fun getInstance(context: Context): ArcoDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    ArcoDatabase::class.java,
-                    "arco.db",
-                ).addMigrations(
-                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6
-                )
-                    .build().also { INSTANCE = it }
-            }
-        }
+        // 🔴 迁移清单只在此声明一次：android / desktop 两个 actual builder 共用，杜绝「一侧漏加一条」。
+        val ALL_MIGRATIONS = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+        )
+
+        /**
+         * 🔴 必须是伴生**成员**而非扩展函数：`:app` 的调用点（HeatRepository / PeerRepository /
+         * AppVersionRepository / MyScreen / LocalRepository）跨模块时只 import 了 `ArcoDatabase`
+         * 这个类名，扩展函数得另写 import 才可见 ⇒ 会逼改禁改文件。
+         * 参数用 `Any?` 承载平台上下文（Android 传 Context、桌面端忽略），真实类型在各 actual 里校验。
+         */
+        fun getInstance(context: Any? = null): ArcoDatabase = arcoDatabaseInstance(context)
     }
 }
+
+/**
+ * 平台差异只剩「库文件放哪 + 用哪个 SQLite 驱动 + 单例怎么持有」，DDL / DAO / 迁移完全共享。
+ * android actual = Context 定位（框架驱动，沿用 minSdk 自带 SQLite）；
+ * desktop actual = 文件路径 + BundledSQLiteDriver。
+ */
+expect fun arcoDatabaseBuilder(): RoomDatabase.Builder<ArcoDatabase>
+
+expect fun arcoDatabaseInstance(context: Any?): ArcoDatabase
