@@ -49,3 +49,21 @@ season×2 / update×2 / about×1 + `UpdateForceFlagTest` 随迁 jvmSharedTest，
 
 ## 提交
 - 3 个 feat(移植W5c) commit + 探针：①平台契约/DataStore ②update+about+测试随迁 ③season。
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 20:5x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ①② | ✅ BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **63/0/0**、shared desktop **295/0/0**、shared android **294/0/0**；**守恒 63+294 = 357** |
+| ④ `import android.` in jvmSharedMain | ✅ **0** |
+| ⑤ `AndroidViewModel`/`LocalContext`/`LocalConfiguration` | ✅ **0** |
+| ⑥ app `ui/` | ✅ 仅剩 `login`/`navigation`/`screens`（login+nav 归 W5d，screens 仅 detail/my） |
+| ⑦ `openUrl` 契约 | ✅ 已改 `fun openUrl(url: String): Boolean`（保住「打不开给可读提示」的既有行为） |
+
+**主代理裁定**：✅ **追认 `PlatformEnv.openUrl` 改返回 `Boolean`**——原调用者 0 个，零波及，且不改就必然丢掉「无浏览器时可读提示」的行为；这是**为保行为而扩契约**的正确取舍。
+**W5c 状态：done（主代理已终验）**

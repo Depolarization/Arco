@@ -1,0 +1,37 @@
+[角色] 你是 W5d-LOGIN 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W5d-LOGIN.md（开工 doing，收工 done）。**先读 W5a/W5b/W5c 探针**，复用已确立范式与踩坑。
+[🔴 构建] 跑 Gradle 必须 `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1"`。
+[🔴 纪律] 先 Read 现状；小步改、每步编译；探针随时更新；**输出精炼**（前序子代理出现过输出退化/干完不收工）。
+
+[范围（7 个文件）]
+- `ui/login/{AccountContract.kt, AppGate.kt, AutostartContract.kt, LoginScreen.kt, LoginViewModel.kt}` ⇒ `git mv` 到 `shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/login/`
+- `ui/navigation/ArcoNavHost.kt` ⇒ 同上（`ui/navigation/`）
+- `ui/login/AutostartRouting.kt`（Android-only）⇒ `git mv` 到 **`shared/src/androidMain/kotlin/com/gimw/arco/ui/login/`**
+- `ui/login/QrImageSaver.kt`（MediaStore，Android-only）⇒ `git mv` 到 **`shared/src/androidMain/kotlin/com/gimw/arco/ui/login/`**
+🔴 **不迁**：`ui/screens/{detail,my}/**`（含 `MyScreen.kt`/`MyHeatCard.kt`）、`data/transfer/**`（归 W5e）。
+
+[实测耦合与处置]
+| 文件 | 耦合 | 处置 |
+|---|---|---|
+| `AppGate.kt` | `android.app.Application`、`android.widget.Toast`、**`AndroidViewModel`** | 去 `AndroidViewModel`（照 W5b/W5c）；`Application`→`ArcoRuntime.platform`；`Toast`→`ArcoRuntime.platform.toast(...)` |
+| `LoginViewModel.kt` | `Application`、`android.graphics.Bitmap`、`android.net.Uri`、`android.util.Log`、**调 `QrImageSaver(getApplication())`（2 处：171/191 行）** | `Log`→`ArcoLog`；`Application`→`ArcoRuntime.platform`；🔴 **`QrImageSaver` 改 `expect` 契约**（见下）；`Bitmap` 若仅用于二维码生成 ⇒ 改由 `expect` 生成 `ImageBitmap`（W7 用 ZXing 实装桌面侧） |
+| `AutostartContract.kt` | 纯 | 直接迁；若它调 `AutostartRouting` ⇒ 一并 `expect` 化 |
+| `AutostartRouting.kt` | `ComponentName`/`Context`/`Intent` | 留 **androidMain**；commonMain 定 `expect`（如 `expect fun isAutostartSupported(): Boolean` + `expect fun openAutostartSettings()`），android actual = 原逻辑；desktop actual = 返回 false / 空实现（**必须可编译**） |
+| `QrImageSaver.kt` | MediaStore/ContentValues/Environment… | 留 **androidMain**；commonMain 定 `expect`（如 `expect class QrImageSaver { fun saveBitmap(...): Any?; fun deleteSaved(uri: Any?): Boolean }` 或更简的函数对），android actual = 原逻辑；desktop actual = 存到文件或返回 null（**必须可编译**，W7 细化） |
+| `LoginScreen.kt` | 纯 | 直接迁 |
+| `ArcoNavHost.kt` | 纯 | 直接迁；🔴 **保持 `ROUTE_DETAIL` 的注释状态**（不移植清单，死代码纪律） |
+
+[验收门槛]
+① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+③ 三套测试 0 failures / 0 errors；🔴 **`app + shared(android) = 357`（守恒）**（`LoginViewModel` 的 P1 修复测试若存在须保留）
+④ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**
+⑤ `grep -rn "AndroidViewModel\|LocalContext\|QrImageSaver\|AutostartRouting" shared/src/jvmSharedMain` ⇒ **0**
+⑥ `ui/login/` 与 `ui/navigation/` 在 `:app` 下**已消失**（`ui/` 仅剩 `screens/{detail,my}`）
+⑦ 🔴 **P1 修复不得回退**：`LoginViewModel` 的「二维码过期自动重开**上限 10 轮** + `retry` 清零 + 复用既有文案 `login_qr_existing`/`login_qr_expired`」逻辑**逐字保留**（这是 2026-10-16 刚修的 P1，见探针 `.task/progress/` 历史与 `ARCO-热度与详情页-总结报告`）
+
+[硬性禁止]
+- 不许动 `ui/screens/{detail,my}/**`、`data/transfer/**`、`strings.xml`、`data/heat|detail`、gateway 三 client。
+- 不许改依赖版本；不许 `git add -A`；不许删 `ROUTE_DETAIL` 注释。
+[提交] 3~5 个 commit（前缀 `feat(移植W5d):`）。
+[收工] 探针 done + ≤250 字（结论 + commit hash + ①–⑦ 实际结果 + QrImageSaver/Autostart 的 expect 契约形态）
