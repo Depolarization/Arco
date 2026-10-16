@@ -1,9 +1,9 @@
 package com.gimw.arco.data.cloud
 
-import com.gimw.arco.BuildConfig
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.StoredCredential
 import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.platform.ArcoRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -109,6 +109,7 @@ fun cloudUsername(gameUid: String): String = ArcoConstants.CLOUD_USERNAME_PREFIX
 class ArcoAuthClient(
     private val baseUrl: String = ArcoConstants.SUPABASE_URL,
     private val client: OkHttpClient = CloudBaseHttpImpl.defaultClient(),
+    private val version: String? = null,
 ) : ArcoAuthHttp {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -119,7 +120,7 @@ class ArcoAuthClient(
             put("cookieToken", credential.cookieToken)
             put("accountId", credential.accountId)
             put("gameUid", credential.gameUid)
-            put("version", BuildConfig.VERSION_NAME)   // 形如 "1.0.0"；服务端白名单化 [A-Za-z0-9._-]，超长截断
+            put("version", version ?: ArcoRuntime.platform.versionName)   // 形如 "1.0.0"；服务端白名单化 [A-Za-z0-9._-]，超长截断
             put("platform", PLATFORM_NAME)             // "android"（桌面端移植时改 "windows"）
         }
         val request = Request.Builder()
