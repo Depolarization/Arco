@@ -48,6 +48,9 @@ import org.jetbrains.skia.Image
 //      jvmstubs 桩）⇒ 可直达取证：≥840dp 出 NavigationRail、<840dp 出 NavigationBar、四个 tab 各一张。
 //      AppGate 的「登录墙→Main」判定要读 DPAPI 凭据，本机不可复现，故主界面这组只把 AppGate 的
 //      provider 换成桩值（[ProbeProviders]）——验证的是**路由与断点**，页面本体仍是共享 Screen 原件。
+// 🔴 W8 走查扩展：二级页 about/seasons 经 [DesktopNavShell] 的 startSecondary 直达取证（默认 null ⇒
+//    真窗口路径逐字不变）；暗色主题代表（home/my/about）补 AC-3「亮/暗各一份」。桩值渲染 = 结构可达，
+//    有数据态（KPI/趋势/逐局详情）仍需真登录 ⇒ 见探针「待人工」列。
 private const val TAG = "DesktopScreenshot"
 private const val DENSITY = 1f
 
@@ -72,23 +75,36 @@ fun runScreenshotHarness(outDir: String) {
     // 登录后主界面：断点两侧各一张（rail / bar）+ 四个 tab 各一张（证明四页都可达）。
     // 🔴 rail 那张放最后：Room 首查是异步的，前面的用例顺带把库「跑热」，否则宽窗首帧只能拍到加载骨架。
     // [clickAt] 非空 = 先渲 4 帧、再在桌面坐标点一下、再渲 4 帧 ⇒ 证明**点击真的能换页**（不只是 initialTab）。
+    // [secondary] 非空 = 直达二级页（about/seasons）取证；[dark] = 暗色主题（AC-3 亮/暗各一份）。
+    // 🔴 W8 走查新增（about/seasons 二级页 + 暗色代表）；W7d 已覆盖的亮色四 tab / rail / bar / 真点击不重跑。
     val mainCases = listOf(
         MainCase("main-bar-420x900", 420, 900, "home"),
         MainCase("tab-home-420x900", 420, 900, "home"),
         MainCase("tab-records-420x900", 420, 900, "records"),
         MainCase("tab-rank-420x900", 420, 900, "rank"),
         MainCase("tab-my-420x900", 420, 900, "my"),
-        MainCase("main-bar-click-my-420x900", 420, 900, "home", Offset(367f, 862f)),
+        MainCase("main-bar-click-my-420x900", 420, 900, "home", clickAt = Offset(367f, 862f)),
         MainCase("main-rail-1200x900", 1200, 900, "home"),
-        MainCase("main-rail-click-my-1200x900", 1200, 900, "home", Offset(40f, 322f)),
+        MainCase("main-rail-click-my-1200x900", 1200, 900, "home", clickAt = Offset(40f, 322f)),
+        // ── W8 新增 ──
+        // 二级页（DesktopNavShell.startSecondary 直达，产品行为零变化，仅取证）。
+        MainCase("about-light-420x900", 420, 900, "my", secondary = "about"),
+        MainCase("about-dark-420x900", 420, 900, "my", secondary = "about", dark = true),
+        MainCase("seasons-light-420x900", 420, 900, "home", secondary = "seasons"),
+        // 暗色代表（AC-3「亮/暗各一份」+ AC-7 亮暗主题）：游玩页 + 我的页各一张。
+        MainCase("tab-home-dark-420x900", 420, 900, "home", dark = true),
+        MainCase("tab-my-dark-420x900", 420, 900, "my", dark = true),
     )
     for ((name, wDp, hDp) in loginCases) {
         shot(dir, name, wDp, hDp) { ArcoTheme { DesktopAppRoot() } }
     }
-    for ((name, wDp, hDp, tab, clickAt) in mainCases) {
+    for ((name, wDp, hDp, tab, clickAt, secondary, dark) in mainCases) {
         shot(dir, name, wDp, hDp, clickAt) {
             // owner（ViewModelStore/Lifecycle）与窗口共用同一份装配；导航壳 + 共享页全是原件。
-            ArcoTheme { DesktopOwners { ProbeProviders { DesktopNavShell(initialTab = tab) } } }
+            // startSecondary 仅离屏直达（默认 null ⇒ 真窗口路径逐字不变）。
+            ArcoTheme(darkTheme = dark) {
+                DesktopOwners { ProbeProviders { DesktopNavShell(initialTab = tab, startSecondary = secondary) } }
+            }
         }
     }
 }
@@ -99,6 +115,8 @@ private data class MainCase(
     val heightDp: Int,
     val tab: String,
     val clickAt: Offset? = null,
+    val secondary: String? = null,
+    val dark: Boolean = false,
 )
 
 @OptIn(ExperimentalComposeUiApi::class)

@@ -112,6 +112,9 @@ internal actual fun ArcoNavHostRoot() {
  *
  * @param initialTab 起始一级 tab；运行期由 [ArcoNavHostRoot] 传「最近停留的那一页」，
  *   离屏截图 harness 用它直达指定 tab 取证（门槛⑤）。非法值回落 [ROUTE_HOME]。
+ * @param startSecondary 起始直接盖上的二级页（about/seasons）；**默认 null = 无**，
+ *   生产调用点（[ArcoNavHostRoot]）不传 ⇒ 行为逐字不变。仅供离屏截图 harness 直达二级页取证，
+ *   与 [initialTab] 同一「harness 直达」模式。非法值同样回落 null（等同未传）。
  * @param onTabChanged 记账回调（换账号重建后仍能停在原页）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,13 +122,16 @@ internal actual fun ArcoNavHostRoot() {
 fun DesktopNavShell(
     initialTab: String = ROUTE_HOME,
     onTabChanged: (String) -> Unit = {},
+    startSecondary: String? = null,
 ) {
     var currentTab by remember {
         mutableStateOf(if (desktopDestinations.any { it.route == initialTab }) initialTab else ROUTE_HOME)
     }
     var visitedTabs by remember { mutableStateOf(setOf(currentTab)) }
     // 二级页（about/seasons）盖在一级页台上；null = 当前在一级 tab。
-    var secondaryRoute by remember { mutableStateOf<String?>(null) }
+    var secondaryRoute by remember {
+        mutableStateOf(if (startSecondary == ROUTE_SEASONS || startSecondary == ROUTE_ABOUT) startSecondary else null)
+    }
 
     fun selectTab(route: String) {
         currentTab = route
