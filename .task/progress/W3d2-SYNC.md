@@ -44,3 +44,37 @@
 ## commit
 - 见本系列 `feat(移植W3d2):` 4 个提交（ArcoLog / SyncOrchestrator / KeepAlive+依赖 / 本探针）。
 
+---
+
+## ✅ 主代理独立终验（2026-10-16 19:5x，不采信自述）
+
+复跑：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`（删 test-results 强制重跑）+ **额外 `:app:minifyReleaseWithR8`**
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ① ② shared 双目标编译 / `:app:assembleDebug` | ✅ BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **88/0/0**、shared desktop **270/0/0**、shared android **269/0/0**；**守恒 88+269 = 357** |
+| ④ `import android.` in jvmSharedMain | ✅ **0** |
+| ⑤ `android.util.Log`/`Base64` in jvmSharedMain | ✅ **0** |
+| ⑥ app `data/sync` 与 `data/keepalive` | ✅ 已清空（目录已 rmdir） |
+| **附加：R8** | ✅ `:app:minifyReleaseWithR8` **BUILD SUCCESSFUL**（SyncOrchestrator 迁入 + org.json 依赖后，release 混淆链路无重类/无报错） |
+
+**主代理裁定**：
+1. ✅ **追认** `SyncOrchestrator` 构造器 `private` → `internal`——跨文件 `actual` 装配的**机械必需**（模块内可见；`:app` 仍只经 `get()`，未开放公开构造）。
+2. ✅ **追认** shared androidMain 加 `androidx.work:work-runtime-ktx:2.10.2`（与 `:app` 同版本，**未新增版本轴**）。
+3. ✅ **更正**：三参 `Log.w` 实际为 **8 处**（我派单估计 3 处）——子代理实测并全部转换，正确。
+
+**W3d2 状态：done（主代理已终验）**
+
+---
+
+## 🎯 W3（Task 3 数据层）收官判定
+
+| data 子包 | 状态 |
+|---|---|
+| local / auth / settings / window / update / cloud / gateway(纯) / season / sync / peers / keepalive | ✅ **全部入 shared** |
+| `data/transfer` | ⏸ 留 :app（受「禁改 ui」+ `db.openHelper` 约束）⇒ **W5 收口**（已登记） |
+| `data/heat` / `data/detail` / gateway 三 client | ⏸ **不移植清单**（用户裁决，保留 :app） |
+
+**累计**：`data/**` 共迁入 shared 约 60 个文件、357 用例全绿守恒、`jvmSharedMain` 零 `import android.`、R8 通过。
+

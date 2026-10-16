@@ -30,8 +30,8 @@
   ② **键数一致**：`grep -c "<string " shared/src/commonMain/composeResources/values/strings.xml` = **209**（与迁移前逐字比对，可用 `git show HEAD~:app/src/main/res/values/strings.xml`）
   ③ **drawable 全迁**：`composeResources/drawable/` 下 = **20** 个文件
   ④ `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL（证明 `:app` 用 `Res.*` 可行）
-  ⑤ `./gradlew :app:testDebugUnitTest` ⇒ **227 / 0 / 0**（与 W3c 后基线一致，不回归）
-  ⑥ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 与 W3c 后基线一致，全绿
+  ⑤ `./gradlew :app:testDebugUnitTest` ⇒ **88 / 0 / 0**（W3 后基线，不得回归）
+  ⑥ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ **270 / 0 / 0** 与 **269 / 0 / 0**（W3 后基线），全绿
   ⑦ 🔴 **R 类残留**：`grep -rn "R\.string\.\|R\.drawable\." app/src/main/java/` ⇒ **0**（UI 文件里已全部改 `Res.*`）
   ⑧ **键名零丢失**：迁移前后 `R.string.*` 引用过的 **204 个唯一键** 在 shared 的 strings.xml 中**全部存在**（逐个核，写进探针）
 
