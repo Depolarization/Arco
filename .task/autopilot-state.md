@@ -8,15 +8,14 @@
 > 🔴 **用户 2026-10-16 20:41 明确裁决：按 A 继续推进到 W9**（口径：主要重写平台适配部分代码）。
 > 且要求：**W7 新开发部分开工前先出设计草案给用户过目**。汇报一律用「搬迁/重构/新开发」三分账。
 
-- 当前：**W8-WALKTHROUGH 进行中**（后台 task `5lfnNp`；桌面全量功能走查 + AC-9 不移植清单核查 + 云端代码级举证）
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7（a/b/c/d）✅** → **W8 🔄** → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W9-PACKAGE 进行中**（后台 task `nxIBAG`；绿色 ZIP 打包（jpackage app-image，≤80MB，含运行时）+ 干净环境启动验证 + 版本一致性收尾）—— **最后一个码务单**
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7（a/b/c/d）✅** → **W8 ✅** → **W9 🔄** → **WD-REVIEW**（静态审查全部 diff）→ **WT-SMOKE**（人工复测清单+一键启动+预期结果）→ **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W8-WALKTHROUGH`（丢失则重登记）
-- 🎯 **W7（Task 7 桌面壳与平台 actual）收官**：`:desktop` 已有 应用壳 + SyncTicker(30min) + 退出清理 + **DPAPI 凭据** + device_id 文件 + PlatformEnv(`%APPDATA%\Arco`) + 桌面 SyncOrchestrator/PeerRepository 装配 + 桌面图片加载 + 桌面备份文件对话框 + **桌面 state 驱动导航（rail/bar 断点 + 首访保活）**；`NotImplementedError` **0**；**Android 侧零改动**（导航原件 `cmp` 逐字节相同）；桌面 rail 主界面已目视成立。
-- 🔴 **导航阻塞已按方案 C 收口**（`ArcoNavHostRoot` expect + androidMain 8 行转发 + desktopMain state 壳）；**spec Task 5 的 `org.jetbrains.androidx.navigation:navigation-compose` 假设是错的**（不存在）。
-- 🔴 **新留档：CMP 1.8.2 fork 三处差异**：① `NavigationRail` 在 fork 里是 wrap 宽的 Column（需显式钉宽度）② `HorizontalDivider` 内部带 `fillMaxWidth()`（放进 Row 会把 `weight(1f)` 内容压成 0 宽）③ `ImageComposeScene.render()` 时间恒 0 ⇒ 动画冻结，**会被误判成「点击不换页」的 bug**。
-- 🔴 **用户报的「二维码太大需滚动」已闭环**（`isDesktop` 门控 `widthIn(max=320.dp)`，Android 不加约束；目视证据 `.task/progress/W7c-screens/login-large-1200x900.png`）。
-- 🔴 **人工复测清单（累计）**：① DPAPI 跨用户解密失败 ② `openUrl` 真跳浏览器 ③ 真点导出/导入对话框（含取消无反应）④ TR-7.3 双端互导 ⑤ 真扫码登录+重启自动登录 ⑥ QR/头像目视 ⑦ 真点「打开所在文件夹」⑧ TR-7.4 交互自然度 ⑨ **真登录后切 Tab 保状态 + rail↔bar 断点 + 二级页返回 + 换账号停原 tab**
+- 守候登记：已 `--wait-done W9-PACKAGE`（丢失则重登记）
+- 🎯 **W8（Task 8 桌面全量功能走查）收官**：FR-3~FR-10 **全部结构可达**（导航壳接线 + 共享 Screen 双证，19 张离屏截图）；AC-9 四项全过；云端五常量整组照搬、无盐无口令派生、客户端无闸无绕过。
+- 🔴 **W8 裁断三处 spec 字面冲突**：① `DetailEntryRow` 随 `HomeScreen.kt` 整迁（`private` composable + 死代码纪律禁止移除）⇒ **letter 不可能、intent 成立**（桌面 `onOpenDetail={}` no-op、安卓入口已注释）② `deriveKey/PBKDF2` 误中 `BackupCodec`（FR-10 本地备份 KDF，非云盐）③ spec「12 文件」实测 **15**（计数过期）。
+- 🔴 **待人工项（W8 表三，10 项）**：真扫码登录 / 有数据态 / 云端 E2E / 真文件对话框+TR-7.3 互导 / force 真弹 / ≥21 天提醒 / DPAPI 跨用户 / AC-7 rubric≥4 / 关窗 SyncTicker 日志 / 「永不」档清残留。
+- 🔴 **人工复测清单（累计，供 WT-SMOKE）**：上述 10 项 + 真登录后切 Tab 保状态 + rail↔bar 断点 + 二级页返回 + 换账号停原 tab + TR-7.4 自然度 + 干净机器解压即用。
 - 🔴 **W6 验证实测**：`:app:lintDebug` **0 error** · `:app:assembleRelease` **4.31 MB**（spec 要求 4–6 MB）· 竖屏锁保留 · 云盐 0 · `:app` 收敛为 **17 文件**（壳 2 + 不移植清单 15）
 - 🔴 **W6 spec 描述已更正**：原写「`:app` 保留 android actual 实现」与三模块架构矛盾（actual 属 `:shared/androidMain`，实测 20 文件）
 - 🔴 **「干完不收工」已出现 2 次**（W4、W5b）⇒ 判据 = 探针已写「判定」+ 工作区干净 + 无新 commit ⇒ 主代理 `Stop-Process`。
