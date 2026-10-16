@@ -128,7 +128,7 @@ fun MyScreen(
             }
             item(key = "general") {
                 val scope = rememberCoroutineScope()
-                // 🔴 W5e：LocalContext 撤出共享 UI（门槛⑤），设置页工厂走 W5b 的 Any? 容错无参形态（AppGate 先例）。
+                // 🔴 W5e：平台上下文撤出共享 UI（门槛⑤），设置页工厂走 W5b 的 Any? 容错无参形态（AppGate 先例）。
                 val prefs = remember { SettingsPreferences() }
                 val boundaryHour by prefs.dayBoundaryHour.collectAsStateWithLifecycle(initialValue = 4)
                 SectionCard(title = stringResource(Res.string.my_section_general)) {
@@ -392,7 +392,7 @@ private fun formatBackupDay(epochSecond: Long?): String =
  * 「数据管理」分区（R4 §6.4）：导出/导入直连仓库层 BackupRepository（签名冻结）。
  * 合并后无需手工刷新——三表都经 Room Flow 发射，首页 / 段位 / 逐局记录自动更新。
  *
- * 🔴 W5e：SAF 选择器、导出写入/导入读取、cacheDir+FileProvider 复制与 ACTION_SEND 分享全部走
+ * 🔴 W5e：SAF 选择器、导出写入/导入读取、cacheDir+授权 provider 复制与 ACTION_SEND 分享全部走
  * [com.gimw.arco.data.transfer.BackupFileIo] 契约；三条既有行为（空库友好文案、复制后分享、
  * 复制失败回退直接分享所选句柄）逐字保留，仅平台实现搬到 androidMain。
  */

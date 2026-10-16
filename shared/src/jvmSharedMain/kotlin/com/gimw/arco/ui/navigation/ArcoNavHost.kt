@@ -66,6 +66,7 @@ import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
 import com.gimw.arco.ui.about.AboutScreen
+import com.gimw.arco.ui.screens.my.MyScreen
 import com.gimw.arco.ui.screens.rank.RankScreen
 import com.gimw.arco.ui.screens.season.SeasonScreen
 
@@ -109,8 +110,7 @@ private class TabMemory(var route: String = ROUTE_HOME)
 @Composable
 fun ArcoNavHost() {
     val accounts = LocalAccounts.current
-    // 🔴 W5d：「我的」页仍留在 :app（heat 链路归 W5e），这里只从槽位取，共享层不直接引用它。
-    val myScreen = LocalMyScreen.current
+    // 🔴 W5e：MyScreen 已迁入共享层 ⇒ W5d 的临时「我的」页槽位删除，直接引用。
     val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
     val tabMemory = remember { TabMemory() }
 
@@ -239,7 +239,7 @@ fun ArcoNavHost() {
                         composable(ROUTE_RANK) { RankScreen() }
                         composable(ROUTE_MY) {
                             // 函数类型不能具名传参 ⇒ 位置实参（语义仍是「打开关于页」的动作）。
-                            myScreen { navController.navigate(ROUTE_ABOUT) }
+                            MyScreen { navController.navigate(ROUTE_ABOUT) }
                         }
                         // 🔴 2026-10-16 用户裁决：奇域详情页**暂不移植到 Windows 版**
                         //    ⇒ `ui/screens/detail/**`、`data/detail/**`、`data/heat/**`、

@@ -140,6 +140,6 @@ internal expect fun ArcoDatabase.readAllLevelStatsRows(): List<LevelStatEntity>
 
 /**
  * 🔴 W5b 先例的 Any? 容错工厂（同 [com.gimw.arco.data.local.ArcoDatabase.getInstance] / CredentialStore）：
- * 共享 UI 没有 LocalContext，android actual 经 appContextOf 兜底取库，desktop actual 忽略 context。
+ * 共享 UI 没有平台上下文，android actual 经 appContextOf 兜底取库，desktop actual 忽略 context。
  */
 expect fun BackupRepository(context: Any? = null): BackupRepository

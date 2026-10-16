@@ -1,11 +1,11 @@
 // 备份文件 IO 平台契约（W5e，R4 §6.3 的 SAF 半边）。
 // 🔴 更正 W3b 误报：该探针声称「BackupFileIo 契约已定义」，实测不存在 —— 本单为真正的新建点。
 //
-// 覆盖三件事 + 前置两步：导出写入 / 导入读取 / 分享（复制进 cacheDir + FileProvider、ACTION_SEND chooser），
+// 覆盖三件事 + 前置两步：导出写入 / 导入读取 / 分享（复制进 cacheDir + 授权 provider、ACTION_SEND chooser），
 // 以及 SAF 文档选择器本身（activity-compose 无 desktop 变体，W5d 坑 1 ⇒ 选择器也只能走 expect）。
 //
 // 🔴 handle 一律 `Any?` 不透明句柄（Android = 所选文档的 Uri），jvmSharedMain 不出现任何 android.* 类型；
-// 会话内句柄有效性由 SAF 授权链保证，与原 MyScreen 直连 ContentResolver 的口径一致。
+// 会话内句柄有效性由 SAF 授权链保证，与原 MyScreen 直连系统内容解析器的口径一致。
 package com.gimw.arco.data.transfer
 
 import androidx.compose.runtime.Composable
@@ -28,7 +28,7 @@ internal expect suspend fun readBackupBytes(handle: Any?): ByteArray
 internal expect suspend fun writeBackupBytes(handle: Any?, bytes: ByteArray)
 
 /**
- * 导出产物复制进 cacheDir/backups/[fileName] 并生成 FileProvider 授权 Uri，供分享二次使用
+ * 导出产物复制进 cacheDir/backups/[fileName] 并生成授权 provider 的可分享 Uri，供分享二次使用
  * （用户所选 SAF Uri 对第三方应用二次授权不可靠）。复制/授权失败 ⇒ null，调用方回退直接分享原句柄。
  */
 internal expect fun copyBackupForShare(handle: Any?, fileName: String): Any?
