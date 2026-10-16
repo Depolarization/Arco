@@ -124,3 +124,26 @@ Arco-1.0.0-windows-x64/app/*.jar 共 64 个（含 material-icons-core 878,084 �
 - `.task/PITFALLS.md` 追加 **B48–B51**（WiX onlyIf 离线抛 / `wixToolsetDir` 输入校验 / 插件内部探针构件离线缺失 / 图标库体积真凶）。
 - 🔴 `START-HERE.md §3` 与 `任务清单-main.md` 的 W1–W9 收口**本单未动**：按 START-HERE §5「以 git log 为准」+ PITFALLS C2「同文件串行」，留给主代理统一收口（含 `windows-port-plan.md` §收尾必做 的 WD-REVIEW / WT-SMOKE / 最终报告三项）。
 - 🔴 未引入/未修改任何云盐；未引新依赖、未改任何依赖版本；未动不移植清单；未删 `ROUTE_DETAIL` 注释；未 `git add -A`；ZIP 与 app-image 产物不入库。
+
+---
+
+## ✅ 主代理独立终验（2026-10-17 02:0x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :desktop:compileKotlin :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ① 编译 | ✅ 三编译任务 BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **51/0/0** + shared(android) **306/0/0** = **守恒 357** |
+| ⑦ 平台泄漏 | ✅ `jvmSharedMain`+`commonMain` `import android.` = **0** |
+| ④ **ZIP 体积** | ✅ `Arco-1.0.0-windows-x64.zip` = **71,932,006 B（71.93 MB ≤ 80MB）**；`desktop/build/greenZip/` 与 `.agent_work/out/` 两份同大小 |
+| ⑥ **ZIP 内容** | ✅ **230 条目**：`Arco.exe`(452,096B) + **`runtime/` 156 条目**（jlink 精简运行时）+ **65 jar** + README.txt；解压后合计 133.0 MB |
+| Non-Goals | ✅ `desktop/build/compose/binaries/` 下只有 `main`，**无 msi/exe 安装包产物** |
+| 附 ZIP 未入库 | ✅ `git ls-files | grep -i zip` = **0** |
+| 附 版本一致性 | ✅ `:app` `1.0.0/3` == `PlatformEnv.desktop` `DESKTOP_VERSION_*` `1.0.0/3` |
+
+**W9 状态：done（主代理已终验）**
+
+**🎉 W1–W9 全部码务完成。** 版本同步的三个收口点子代理已查明（`:app` defaultConfig 权威 · `PlatformEnv.desktop` 常量 · `desktop/build.gradle.kts` 派生值），已记入探针 §6。
+
+**W9 新增人工项**：① 无 JDK 干净客户机双击（本机有 JDK，只能证 ZIP 自带运行时且 exe 只认它）② **SmartScreen 提示**（本包未代码签名）③ TR-9.3 / TR-7.4 两个 rubric ≥4 真窗目视。
