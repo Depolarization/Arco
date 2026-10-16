@@ -61,7 +61,7 @@ import com.gimw.arco.R
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.login.LocalAccounts
-import com.gimw.arco.ui.screens.detail.StageDetailScreen
+// import com.gimw.arco.ui.screens.detail.StageDetailScreen   // 暂不移植见下方路由注释
 import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
 import com.gimw.arco.ui.screens.my.MyScreen
@@ -79,7 +79,7 @@ private const val ROUTE_SEASONS = "seasons"
 private const val ROUTE_ABOUT = "about"
 
 /** 奇域详情页（T5）：带 levelId 参数（本期官方只认猛弓一个关卡，参数为后续扩展留位）。 */
-private const val ROUTE_DETAIL = "detail/{levelId}"
+// private const val ROUTE_DETAIL = "detail/{levelId}"  // 暂不移植（奇域详情页，见下方路由注释）
 
 private data class ArcoDestination(
     val route: String,
@@ -240,12 +240,19 @@ fun ArcoNavHost() {
                                 onAbout = { navController.navigate(ROUTE_ABOUT) },
                             )
                         }
-                        composable(ROUTE_DETAIL) { entry ->
-                            StageDetailScreen(
-                                levelId = entry.arguments?.getString("levelId") ?: ArcoConstants.LEVEL_ID,
-                                onBack = { navController.popBackStack() },
-                            )
-                        }
+                        // 🔴 2026-10-16 用户裁决：奇域详情页**暂不移植到 Windows 版**
+                        //    ⇒ `ui/screens/detail/**`、`data/detail/**`、`data/heat/**`、
+                        //       `data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}.kt`、
+                        //       `MyHeatCard`、`DetailEntryRow` 全部**保留在 :app（不删、不入 shared）**，
+                        //       本路由随之停用（Android 端入口此前已隐藏，此处无可达路径）。
+                        // 🔴 死代码纪律：这些文件一律不得移除；Windows 版将来要补该功能时，
+                        //    把上述文件移入 shared 源集 + 取消本注释 + 取消 HomeScreen/MyScreen 的入口注释即可。
+                        // composable(ROUTE_DETAIL) { entry ->
+                        //     StageDetailScreen(
+                        //         levelId = entry.arguments?.getString("levelId") ?: ArcoConstants.LEVEL_ID,
+                        //         onBack = { navController.popBackStack() },
+                        //     )
+                        // }
                         composable(ROUTE_SEASONS) {
                             SeasonScreen(onBack = { navController.popBackStack() })
                         }

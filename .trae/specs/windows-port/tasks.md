@@ -14,9 +14,12 @@
 >   ③ 需迁移的新目录：`data/heat/**`（3）、`data/detail/**`（5）、`ui/screens/detail/**`（3）、`ui/screens/my/MyHeatCard.kt`；
 >     前两者**不含 android import**，可直接入 jvmSharedMain；两个 `createXxxRepository(context)` 工厂需 expect/actual 或共享 ServiceLocator 化；
 >   ④ 云侧新增 `arco_level_heat` 表 + `arco_sample_heat` / `arco_heat_series` 两个 RPC；**桌面端只读序列，不做后台累积**（累积由 CI `heat-sample.yml` 负责）；
->   ⑤ 🔴 **FR-11 奇域热度 / FR-12 奇域详情页 的入口 UI 已被用户裁决暂时隐藏**（`HomeScreen` 的 `detail_entry` item、`MyScreen` 的 `heat` item 均已注释）
->     ⇒ 见 spec §「隐藏功能与本版发布范围」。**移植必须保留这些代码并让三端可编译，但两端 UI 均不得出现入口**；
->     🔴 **死代码纪律：任何「未使用符号」清理不得移除上述被注释 item 所引用的 Composable / data 包 / RPC / workflow**（隐藏 ≠ 废弃，用户明示未来可能加回）。
+>   ⑤ 🔴 **FR-11 奇域热度 / FR-12 奇域详情页 不移植**（用户 2026-10-16 裁决「暂不移植已被隐藏的功能」）：
+>      `data/heat/**`、`data/detail/**`、`data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}.kt`、
+>      `ui/screens/detail/**`、`MyHeatCard`、`DetailEntryRow` **全部保留在 `:app`，不入 `:shared`**；
+>      `ArcoNavHost` 的 `ROUTE_DETAIL` composable 已注释停用（2026-10-16）。
+>      🔴 **死代码纪律：任何「未使用符号」清理不得删除这些文件**（隐藏 ≠ 废弃，用户明示未来可能加回）。
+>      ⇒ Task 3 / Task 5 / Task 8 相应内容全部改为「确认不含」（见 AC-9）。
 >   ⑥ Task 8 走查清单补 AC-9 四项检查；Task 3 实体数、Task 9 统计口径同步。
 
 源集布局（:shared）：
@@ -61,8 +64,8 @@
 - **Description**:
   - data 全部（auth 模型/HTTP/AuthManager、gateway、cloud、peers、season、settings、window、sync、update、local entities/dao、LocalRepository）迁入 jvmSharedMain。
   - Room 升级 2.8.5、kapt→KSP：ArcoDatabase 改为 KMP 形式，`expect fun arcoDatabaseBuilder(): RoomDatabase.Builder<ArcoDatabase>`；androidMain actual（Context）、desktopMain actual（文件路径 + sqlite-bundled 驱动）；schema 导出保持。**现有 10 实体 / 10 DAO 全量迁移**（2026-10-16 +`LevelHeatEntity`/`LevelHeatDao`，DB version = **6**，MIGRATION_5_6 与 `6.json` 一并迁移）。
-  - 🔴 2026-10-16 新增待迁：`data/heat/**`（HeatSample/HeatParser/HeatRepository）与 `data/detail/**`（StageDetailInfo/UpdateEntry/StageComment/DetailParser/DetailRepository）——两者**无 android import**，直接入 jvmSharedMain；但 `createHeatRepository(context)` / detail 侧同等工厂含 `Context`/`ArcoDatabase` 引用 ⇒ 需改为 expect/actual 或共享 ServiceLocator（参考 `createPeerRepository`）。
-  - 🔴 桌面端热度：**只读** `arco_heat_series` + 官方当前值 `LevelHeatClient`；每日累积由 CI `heat-sample.yml` 完成 ⇒ **桌面端不得新增后台采样**（Non-Goals：无桌面对应 WorkManager）。
+  - 🔴 2026-10-16 用户裁决：`data/heat/**` 与 `data/detail/**`（及 `data/gateway` 的 `LevelHeatClient`/`CommentClient`/`StageDetailClient`）**不移植**，保留在 `:app`。⇒ Task 3 **不得**把这两个包移入 shared；`:app` 侧保持现状可编译。
+  - 🔴 桌面端热度/详情：**既无 UI 也无数据层**（用户明示本版不含）；`heat-sample.yml` 与云表属 CI/云侧资产，与桌面端解耦，保持运行。
   - DataStore 改 preferences-core（DataStoreFactory + PreferencesSerializer），路径由 PlatformEnv 提供；**三个设置键（天分界/忽略完成对局/云频率档位）与窗口选择键语义不变**。
   - 定义 commonMain expect 平台契约：`PlatformEnv`（版本名/码、files 路径、openUrl、toast、平台标识）、`CredentialStore`、device_id 小存储、`BackupFileIo`（导出/导入文件读写）。
   - 🔴 **云端常量整组照搬 `ArcoConstants`**（`SUPABASE_URL` / `SUPABASE_ANON_KEY` publishable 公开键 / `/rest/v1` / `/functions/v1/arco-auth` / `cloud_uid = "u<gameUid>"`）；**不引入任何云盐、不做口令派生**（初稿的 ARCO_CLOUD_SALT 注入步骤已作废）。
@@ -102,6 +105,7 @@
   - AppGate 保留组合树结构（CompositionLocal、登录覆盖层、更新对话框宿主、强制更新分支）。
   - 二维码生成 expect：android/desktop actual 均用 ZXing core。
   - 🔴 `QrImageSaver`（二维码存相册，MediaStore）不迁共享层：Android 保留，桌面端不提供该动作（或改存文件）。
+  - 🔴 `ui/screens/detail/**`、`ui/screens/my/MyHeatCard.kt`、`HomeScreen` 内的 `DetailEntryRow` **不迁**（用户 2026-10-16 裁决：暂不移植已隐藏功能）⇒ 迁入 screens 清单为 **home / records / rank / my / season**（不含 detail）；`ArcoNavHost` 的 `ROUTE_DETAIL` composable 保持注释状态一并迁入。
 - **Acceptance Criteria Addressed**: AC-1, AC-2, AC-3, AC-8
 - **Test Requirements**:
   - `rule` TR-5.1: 含 VM/Contract 测试在内的 shared JVM 测试全绿（≥356）；`:app:lintDebug` 0 error；证据：Gradle 输出
@@ -150,7 +154,7 @@
 - **Test Requirements**:
   - `rule` TR-8.1: 功能清单 100% 勾选；证据：走查记录 + 亮暗截图
   - `rule` TR-8.2: 上云成功且恢复行数与云端一致；证据：应用内状态 + 独立查询
-  - `rule` TR-8.4: **AC-9 四项**——`:shared` 中 `data/heat`、`data/detail`、`ui/screens/detail`、`MyHeatCard`、`DetailEntryRow`、`ROUTE_DETAIL` 符号全部存在且参与编译；`desktop` 与 `app` 两端 UI **均无**这两个入口；桌面端可经 `arco_heat_series` 读到热度序列（即数据层接线完整）；`.github/workflows/` 三个 workflow 仍在。证据：grep 清单 + 两端截图 + PostgREST 查询
+  - `rule` TR-8.4: **AC-9 四项**——`:shared`/`:desktop` grep `data.heat`/`data.detail`/`ui.screens.detail`/`MyHeatCard`/`DetailEntryRow`/`ROUTE_DETAIL`/`StageDetailScreen` **全部为 0**；`:app` 中这些文件仍在（12 个）；Windows 端 UI 无「奇域详情」入口与「奇域热度」卡片；`.github/workflows/` 三个 workflow 仍在。证据：grep 清单 + `:app` 文件清单 + 桌面截图
   - `rubric` TR-8.3: UI 适配（亮/暗、缩放、Rail）；scale 1-5；anchors 按 AC-7；threshold >= 4；证据：截图与评估
 
 ## Task 9: 绿色 ZIP 打包与项目收尾

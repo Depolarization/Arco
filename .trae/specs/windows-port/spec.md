@@ -94,16 +94,22 @@
 
 ### 🔴 隐藏功能与本版发布范围（2026-10-16 用户裁决）
 
-FR-11 与 FR-12 的**代码、数据层、云侧、CI 已全部落地并通过 356 单测 + 真机冒烟**，但**入口 UI 已按用户裁决暂时隐藏**：
+FR-11 与 FR-12 的**代码、数据层、云侧、CI 已在 Android 端落地并通过 356 单测 + 真机冒烟**，但**入口 UI 已按用户裁决暂时隐藏**：
 
-| 项 | 隐藏方式 | 保留范围 |
+| 项 | Android 端现状 | Windows 移植范围 |
 |---|---|---|
-| 奇域详情页入口 | `HomeScreen.kt` 中 `item(key="detail_entry") { DetailEntryRow(...) }` **注释掉** | `ui/screens/detail/**`（3 文件）、`ArcoNavHost` 的 `ROUTE_DETAIL` + composable、`data/detail/**`、`DetailEntryRow()` 全部保留 |
-| 我的页热度卡片 | `MyScreen.kt` 中 `item(key="heat") { MyHeatCard() }` **注释掉** | `MyHeatCard()`、`data/heat/**`、云端 `arco_level_heat` + 2 RPC、`heat-sample.yml` 全部保留 |
+| 奇域详情页入口 | `HomeScreen.kt` 中 `item(key="detail_entry") { DetailEntryRow(...) }` **已注释** | 🔴 **不移植** |
+| `ROUTE_DETAIL` 路由 | `ArcoNavHost.kt` 的 `composable(ROUTE_DETAIL){…}` **已注释**（2026-10-16 随之停用） | 🔴 **不移植** |
+| 我的页热度卡片 | `MyScreen.kt` 中 `item(key="heat") { MyHeatCard() }` **已注释** | 🔴 **不移植** |
 
-- 🔴 **死代码纪律（对移植与后续所有清理生效）**：上述被注释/变为未引用的符号（`DetailEntryRow`、`MyHeatCard`、`ROUTE_DETAIL`、`data.heat.*`、`data.detail.*`、`arco_level_heat`、`heat-sample.yml`）**一律不得移除**——隐藏 ≠ 废弃；用户明示未来可能加回入口。恢复 = 取消注释。
-- **对本移植的影响**：`:shared` 必须**完整迁移**这些代码（含被注释 item 引用的 Composable），`:desktop` 同样**不呈现**这两个入口；但 `:shared`/`:app`/`:desktop` 三端都必须能编译且测试全绿。
-- 🔴 **发布口径**：本版（Windows 首发）更新内容**不含**这两项功能；关于页/更新日志不得宣称包含。
+**不移植的文件清单（保留在 `:app`，不删、不入 `:shared`）**：
+`data/heat/**`（3）· `data/detail/**`（5）· `data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}.kt`（3）· `ui/screens/detail/**`（3）· `ui/screens/my/MyHeatCard.kt` · `HomeScreen.kt` 内的 `DetailEntryRow()`。
+
+- 🔴 **死代码纪律（对移植与后续所有清理生效）**：上述文件**一律不得移除**——隐藏/停用 ≠ 废弃；用户明示未来可能加回。
+- **Windows 端补回路径（将来）**：把上述文件移入 `shared` 对应源集 → 取消 `ArcoNavHost` 的 `ROUTE_DETAIL` composable 注释 → 取消 `HomeScreen`/`MyScreen` 的入口注释 → 两端各加入口呈现。
+- 🔴 **本版（Windows 首发）口径**：更新内容**不含**这两项功能；关于页/更新日志不得宣称包含；桌面端同样**不呈现**这两个入口。
+- 云端 `arco_level_heat` 表 + `heat-sample.yml` 属**云侧/CI 资产，与 Windows 端无关**，保持运行（Android 端将来恢复入口时直接可用）。
+- 🔴 **AC-9 随之改为「Windows 端确认不含」**：`:shared`/`:desktop` 中 grep `data.heat` / `data.detail` / `ui.screens.detail` / `MyHeatCard` / `DetailEntryRow` / `ROUTE_DETAIL` **必须为 0**；`:app` 中这些文件仍在。
 
 ## Non-Functional Requirements
 - **NFR-1 不回归**：改造后 Android 端 **356 单测**（2026-10-16 基线）保持全绿、lint 0 error、release 可签名产出、真机功能不回归。
@@ -193,16 +199,16 @@ FR-11 与 FR-12 的**代码、数据层、云侧、CI 已全部落地并通过 3
 - **Pass Threshold**: >= 4
 - **Evidence**: 模块结构、expect/actual 清单、代码评审
 
-### AC-9: 隐藏功能的完整性与不呈现（2026-10-16 新增，🔴 用户硬约束）
+### AC-9: 隐藏功能确认不含于 Windows 版（2026-10-16 用户裁决后改写，🔴 硬约束）
 - **Type**: `rule`
-- **Given**: 多模块改造完成，FR-11/FR-12 入口在 Android 已被注释隐藏
-- **When**: 检查 `:shared`/`:app`/`:desktop` 三端
-- **Then**: ① `data/heat/**`、`data/detail/**`、`ui/screens/detail/**`、`MyHeatCard`、`DetailEntryRow`、`ROUTE_DETAIL` 在 `:shared` 中**全部存在且参与编译**（grep 符号存在，非仅存在于历史 git）；
-  ② `:desktop` 与 `:app` 的 UI **均不得出现**这两个入口（与 Android 现状一致）；
-  ③ 云侧 `arco_level_heat` 表 + `arco_heat_series` RPC 在桌面端**可正常读取**（即数据层接线完整，只是不出 UI）；
-  ④ `heat-sample.yml` 与 `.github/workflows/` 不得因移植被删除。
+- **Given**: 多模块改造完成，用户已裁决「暂不移植已被隐藏的功能」
+- **When**: 对 `:shared` 与 `:desktop` 做符号扫描，并检查 `:app` 保留情况
+- **Then**: ① `:shared` / `:desktop` 中 grep `data.heat`、`data.detail`、`ui.screens.detail`、`MyHeatCard`、`DetailEntryRow`、`ROUTE_DETAIL`、`StageDetailScreen` **全部为 0**；
+  ② `:app`（androidMain）中上述文件**仍然存在**（12 个文件，见 §「隐藏功能与本版发布范围」清单）；
+  ③ Windows 端 UI 无「奇域详情」入口、无「奇域热度」卡片（截图确认）；
+  ④ `.github/workflows/` 三个 workflow 仍在（heat-sample.yml 属云侧资产，与桌面端解耦）。
 - **Pass Condition**: 四条全部成立
-- **Evidence**: grep 符号清单 + 桌面端截图（无入口）+ PostgREST `arco_heat_series` 查询结果
+- **Evidence**: grep 清单 + 桌面端截图 + `ls :app` 文件清单
 
 ## Open Questions
 - [ ] 桌面端是否需要文件菜单（文件→添加账号/退出、帮助→检查更新/关于）？默认：不做，保持与手机端一致的纯界面；如用户要求再补。
