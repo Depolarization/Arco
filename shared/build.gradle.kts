@@ -83,6 +83,10 @@ kotlin {
         jvmSharedTest.dependencies {
             implementation(kotlin("test"))
             implementation("junit:junit:4.13.2")
+            // 随 auth/update/window 的纯单测迁入：版本与 :app 现有一致（不新增版本轴）。
+            // coroutines-test 1.8.1 = :app testRuntimeClasspath 实际解析到的版本；mockwebserver 钉 4.12.0 对齐 okhttp。
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+            implementation("com.squareup.okhttp3:mockwebserver:4.12.0")
         }
     }
 }
