@@ -46,3 +46,22 @@
 - [x] C. 9 文件 + AccountContract/SyncContract git mv；ViewModel 去 AndroidViewModel；Screen 去 LocalContext
 - [x] D. 两个 internal 测试随迁 jvmSharedTest；lifecycle 依赖补齐
 - [x] E. 门槛①–⑦ 全过（见上表）
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 20:4x）
+
+**处置**：子代理**已全部提交、工作区干净**，但进程仍在空转（第二次「干完不收工」）⇒ 按已立纪律 `Stop-Process` 停掉。
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ①② shared 双目标编译 / `:app:assembleDebug` | ✅ BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **69/0/0**、shared desktop **289/0/0**、shared android **288/0/0**；**守恒 69+288 = 357** |
+| ④ `import android.` in jvmSharedMain | ✅ **0** |
+| ⑤ `AndroidViewModel`/`LocalContext` in jvmSharedMain | ✅ **0** |
+| ⑥ app `ui/screens/` | ✅ 仅剩 `detail`/`my`/`season`（前两者属不移植清单，season 归 W5c） |
+
+**主代理裁定**：✅ **追认**「共享 UI 用的工厂必须 `expect`」这一发现（只在 androidMain 放宽 `Any?` 对 jvmSharedMain 不可见）——这是 W5b 的核心洞察，已写入范式。
+**W5b 状态：done（主代理已终验）**
