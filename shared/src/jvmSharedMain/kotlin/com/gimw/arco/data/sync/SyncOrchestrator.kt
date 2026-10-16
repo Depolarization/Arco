@@ -1,21 +1,14 @@
 package com.gimw.arco.data.sync
 
-import android.content.Context
-import android.util.Log
-import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
-import com.gimw.arco.data.auth.CredentialStore
-import com.gimw.arco.data.auth.DeviceIdProvider
 import com.gimw.arco.data.auth.StoredCredential
 import com.gimw.arco.data.auth.UgcCredentialUnavailableException
 import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudBaseGateway
-import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudDataMapper
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.cloud.CloudSnapshot
-import com.gimw.arco.data.cloud.credentialSourceFromAuth
 import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.gateway.GatewayClient
 import com.gimw.arco.data.gateway.LevelFullInfoClient
@@ -47,6 +40,7 @@ import com.gimw.arco.domain.sync.ProbeSnapshot
 import com.gimw.arco.domain.sync.decideFullSync
 import com.gimw.arco.domain.sync.shouldSyncCloud
 import com.gimw.arco.domain.time.dayBoundsEpoch
+import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -55,7 +49,7 @@ import java.io.IOException
 import java.time.LocalDate
 import kotlin.random.Random
 
-class SyncOrchestrator private constructor(
+class SyncOrchestrator internal constructor(
     private val auth: AuthManager,
     private val records: OwnRecordsClient,
     private val fullInfoClient: LevelFullInfoClient,
@@ -66,33 +60,13 @@ class SyncOrchestrator private constructor(
 ) {
     companion object {
         private const val TAG = "ArcoSync"
-        @Volatile private var instance: SyncOrchestrator? = null
-        fun get(context: Context): SyncOrchestrator = instance ?: synchronized(this) {
-            instance ?: create(context.applicationContext).also { instance = it }
-        }
-        private fun create(app: Context): SyncOrchestrator {
-            val deviceId = DeviceIdProvider(app)
-            val auth = AuthManager(app, deviceId, CredentialStore(app), AuthHttp())
-            val records = OwnRecordsClient(
-                credentialProvider = { auth.ugcCallCredential() },
-                deviceIdProvider = { deviceId.deviceId() },
-            )
-            // full/info 的 Cookie：bbs-api.miyoushe.com 该端点实测只认 V1 的
-            // cookie_token+account_id（2026-10-10 cookie 子集对照：ltoken/ltuid 与 V2 系
-            // 均内层 -100）。creatorCallCredential 的 cookie 正是这一对，由 stoken 派生缓存。
-            val fullInfoClient = LevelFullInfoClient(
-                cookieProvider = { auth.creatorCallCredential()?.cookie }
-            )
-            // 云通道判据 = 「Edge Function 可达 ∧ JWT 获取成功」，判定与票面缓存都在 CloudAccess（进程内共享）。
-            // 本方法是同步单例创建、探测是 suspend ⇒ 这里一律装真网关：拿不到凭据时它一个请求都不发，
-            // 直接按 Disabled 上报（旧 NoopCloudGateway 那条路会把上行谎报成成功，换库后不再存在）。
-            CloudAccess.Shared.useCredentialSource(credentialSourceFromAuth(auth))
-            val cloud: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl())
-            return SyncOrchestrator(
-                auth, records, fullInfoClient, LocalRepository(app), cloud, CloudResultStore(app),
-                SettingsPreferences(app),
-            )
-        }
+
+        /**
+         * 🔴 伴生**成员**（非扩展）+ `Any?` 参数：`:app` 调用点（AppGate / PeerRepository /
+         * KeepAliveWorker）跨模块只传 Context，签名向后兼容零改动。真实类型校验、单例持有与
+         * 组件装配（依赖各平台的 Context 工厂）一律下沉到 androidMain actual，照 `ArcoDatabase.getInstance` 范式。
+         */
+        fun get(context: Any? = null): SyncOrchestrator = createSyncOrchestrator(context)
     }
 
     private val runMutex = Mutex()
@@ -215,7 +189,7 @@ class SyncOrchestrator private constructor(
                 ArcoConstants.SYNC_MIN_INTERVAL_MS,
             )
             if (!decision.runFull) return SyncOutcome.UpToDate
-            Log.i(TAG, "probe requests full sync: ${decision.reason}")
+            ArcoLog.i(TAG, "probe requests full sync: ${decision.reason}")
         }
 
         var l1Attempt = 0
@@ -289,7 +263,7 @@ class SyncOrchestrator private constructor(
             val otherRows = local.listMatchesForGame(other)
             if (ReplicaMatchRepairPolicy.isReplicaCopy(selfRows, otherRows)) {
                 val deleted = local.deleteMatches(gameUid)
-                Log.w(
+                ArcoLog.w(
                     TAG,
                     "串号副本自愈：当前账号 $deleted 行全部命中另一登录账号指纹且写入更晚 ⇒ 已清除，本轮强制重拉",
                 )
@@ -316,13 +290,13 @@ class SyncOrchestrator private constructor(
         forceCloud: Boolean = false,
     ): SyncOutcome {
         // 幻演赛季人工补录（§5.3.1/§6.3）：runOnce 开头、S6 之前。廉价主键查询，幂等；
-        // S6 抓当前赛季、seed 补前赛季，随后 recompute 两赛季都在。best-effort：异常只 Log.w。
+        // S6 抓当前赛季、seed 补前赛季，随后 recompute 两赛季都在。best-effort：异常只 ArcoLog.w。
         try {
             ManualSeasonSeed.ensureHuanYan(local)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Manual season seed failed", e)
+            ArcoLog.w(TAG, "Manual season seed failed", e)
         }
 
         // 🔴 F1 护栏：拉取凭据与落库 uid 必须同源。凭据经 ugcCallCredential 一次取齐
@@ -342,7 +316,7 @@ class SyncOrchestrator private constructor(
             throw IOException("Token refresh failed")
         }
         if (callCredential.uid != gameUid) {
-            Log.e(
+            ArcoLog.e(
                 TAG,
                 "串号护栏拦截：凭据 uid=${StoredCredential.maskUid(callCredential.uid)} " +
                     "落库 uid=${StoredCredential.maskUid(gameUid)} 不一致，本轮拒写",
@@ -371,7 +345,7 @@ class SyncOrchestrator private constructor(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "level full/info threw", e)
+            ArcoLog.w(TAG, "level full/info threw", e)
             null
         }
 
@@ -388,7 +362,7 @@ class SyncOrchestrator private constructor(
             )
             local.upsertProfile(profile)
         } catch (e: Exception) {
-            Log.w(TAG, "creatorHomeInfo failed", e)
+            ArcoLog.w(TAG, "creatorHomeInfo failed", e)
         }
 
         val before = local.countMatches(gameUid)
@@ -420,7 +394,7 @@ class SyncOrchestrator private constructor(
         val prevTotalSeconds = prevStat?.totalPlaySeconds
         if (prevTotalSeconds != null && currentTotalSeconds != null &&
             currentTotalSeconds > prevTotalSeconds && inserted == 0) {
-            Log.w(TAG, "Play time increased but no new matches inserted: possible miss")
+            ArcoLog.w(TAG, "Play time increased but no new matches inserted: possible miss")
         }
 
         val levelStat = LevelStatEntity(
@@ -441,10 +415,10 @@ class SyncOrchestrator private constructor(
             val capture = SeasonCapture(OkHttpAnnouncementHttp(), local::upsertSeason)
                 .capture(gameUid)
             if (capture is SeasonCaptureResult.Failed) {
-                Log.w(TAG, "Season capture skipped: ${capture.reason}")
+                ArcoLog.w(TAG, "Season capture skipped: ${capture.reason}")
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Season capture threw", e)
+            ArcoLog.w(TAG, "Season capture threw", e)
         }
 
         // ── 云端闸门（规格 §8.5.2「数据同步」四档：3 / 7 / 20 天 / 永不）──
@@ -459,7 +433,7 @@ class SyncOrchestrator private constructor(
             } else {
                 CloudResultStore.MSG_SKIPPED_NEVER
             }
-            Log.i(TAG, "Cloud skipped: $skipReason")
+            ArcoLog.i(TAG, "Cloud skipped: $skipReason")
             cloudResults.recordSkipped(gameUid, skipReason)
         }
 
@@ -471,7 +445,7 @@ class SyncOrchestrator private constructor(
         }
 
         // 段位重算（§10.5.2 补丁 5）：必须在云恢复之后（云恢复也会补 matches/seasons）、
-        // upsertSyncState 之前。派生数据，异常只 Log.w、不改变 SyncOutcome。
+        // upsertSyncState 之前。派生数据，异常只 ArcoLog.w、不改变 SyncOutcome。
         recomputeRanks(gameUid, startedMs)
 
         // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
@@ -480,13 +454,13 @@ class SyncOrchestrator private constructor(
             val pendingMatches = try {
                 local.pendingCloudMatches(gameUid)
             } catch (e: Exception) {
-                Log.w(TAG, "pendingCloud query failed", e)
+                ArcoLog.w(TAG, "pendingCloud query failed", e)
                 emptyList()
             }
             val seasons = try {
                 local.listSeasons()
             } catch (e: Exception) {
-                Log.w(TAG, "listSeasons failed", e)
+                ArcoLog.w(TAG, "listSeasons failed", e)
                 emptyList()
             }
             val cloudResult = cloud.uploadNew(pendingMatches, levelStat, profile, seasons)
@@ -505,10 +479,10 @@ class SyncOrchestrator private constructor(
                 }
             } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
                 // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
-                Log.w(TAG, "Cloud upload failed: ${cloudResult.message}")
+                ArcoLog.w(TAG, "Cloud upload failed: ${cloudResult.message}")
                 cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message)
             } else {
-                Log.w(TAG, "Cloud upload disabled")
+                ArcoLog.w(TAG, "Cloud upload disabled")
             }
         }
 
@@ -549,7 +523,7 @@ class SyncOrchestrator private constructor(
      * 段位派生重算（§4.4 递推 / §10.5.2 补丁 5）：
      * 读全 seasons + 该账号全部 matches → 映射 SeasonInput/MatchInput →
      * [com.gimw.arco.domain.rank.simulate] 逐局模拟 → upsert tier_scores（computedAtMs=本次起始时刻）。
-     * 🔴 UpToDate 路径不进 runOnce，天然不重算；任一步异常只 Log.w，不改 Outcome。
+     * 🔴 UpToDate 路径不进 runOnce，天然不重算；任一步异常只 ArcoLog.w，不改 Outcome。
      */
     private suspend fun recomputeRanks(gameUid: String, computedAtMs: Long) {
         try {
@@ -574,7 +548,7 @@ class SyncOrchestrator private constructor(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "recomputeRanks failed", e)
+            ArcoLog.w(TAG, "recomputeRanks failed", e)
         }
     }
 
@@ -601,7 +575,7 @@ class SyncOrchestrator private constructor(
                 .toSet()
             val typedMatches = ReplicaMatchRepairPolicy.filterPolluted(restoredRaw, pollutedFingerprints)
             if (typedMatches.size < restoredRaw.size) {
-                Log.w(
+                ArcoLog.w(
                     TAG,
                     "云恢复剔除 ${restoredRaw.size - typedMatches.size} 条与其它登录账号冲突的行（串号防回灌）",
                 )
@@ -634,7 +608,7 @@ class SyncOrchestrator private constructor(
 
             CloudRestoreOutcome.Merged(restoredMatches, restoredLevelStats, typedSeasons.size)
         } catch (e: Exception) {
-            Log.w(TAG, "Cloud restore failed", e)
+            ArcoLog.w(TAG, "Cloud restore failed", e)
             CloudRestoreOutcome.Failed(e.message ?: "unknown")
         }
     }
@@ -746,3 +720,11 @@ class SyncOrchestrator private constructor(
         return SyncOutcome.ReloginRequired
     }
 }
+
+/**
+ * 平台差异只剩「用哪个 Context 工厂装配组件 + 单例挂在哪个进程」。同步决策/落库/云上行/错误分级/重试
+ * 策略全部留在本类的共享体里，actual 仅负责装配（照 `ArcoDatabase` 的 Context 穿线范式）：
+ *  • androidMain actual = 原 `create(app: Context)` 体逐行照搬（双检锁单例 + applicationContext）；
+ *  • desktopMain actual = 最小可编译占位（W7 才实装桌面同步编排器）。
+ */
+expect fun createSyncOrchestrator(context: Any?): SyncOrchestrator
