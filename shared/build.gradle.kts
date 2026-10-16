@@ -73,6 +73,12 @@ kotlin {
             dependsOn(jvmSharedTest)
             dependencies {
                 implementation("androidx.sqlite:sqlite-bundled:2.7.1")
+                // W7b：`:shared:desktopTest` 原本只有 skiko 的 **Java** 层（skiko-awt），没有宿主平台的
+                // 原生库（skiko-awt-runtime-windows-x64）⇒ 任何 `Image.makeFromEncoded` 都会
+                // ExceptionInInitializerError（W7a 的二维码出图因此只能人工复测）。头像解码要真跑单测，
+                // 就把桌面运行时同一份原生栈拿进来：compose.desktop.currentOs（CMP 插件管的坐标，
+                // 与 :desktop 运行时同一 artifact，本机 --offline 已实测可解析 ⇒ 不新增版本轴）。
+                implementation(compose.desktop.currentOs)
             }
         }
 
