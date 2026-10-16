@@ -13,4 +13,7 @@ expect object ArcoLog {
     fun i(tag: String, msg: String)
     fun w(tag: String, msg: String)
     fun e(tag: String, msg: String)
+
+    /** 带异常的重载（SyncOrchestrator 的 `Log.w(TAG, msg, e)` best-effort 信号）。 */
+    fun w(tag: String, msg: String, throwable: Throwable?)
 }

@@ -6,4 +6,7 @@ actual object ArcoLog {
     actual fun i(tag: String, msg: String) { println("I/$tag: $msg") }
     actual fun w(tag: String, msg: String) { println("W/$tag: $msg") }
     actual fun e(tag: String, msg: String) { println("E/$tag: $msg") }
+    actual fun w(tag: String, msg: String, throwable: Throwable?) {
+        println("W/$tag: $msg${throwable?.let { " | $it" } ?: ""}")
+    }
 }

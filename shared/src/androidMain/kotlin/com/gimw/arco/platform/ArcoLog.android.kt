@@ -8,4 +8,5 @@ actual object ArcoLog {
     actual fun i(tag: String, msg: String) { Log.i(tag, msg) }
     actual fun w(tag: String, msg: String) { Log.w(tag, msg) }
     actual fun e(tag: String, msg: String) { Log.e(tag, msg) }
+    actual fun w(tag: String, msg: String, throwable: Throwable?) { Log.w(tag, msg, throwable) }
 }
