@@ -23,15 +23,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gimw.arco.R
 import com.gimw.arco.data.gateway.LevelHeatClient
 import com.gimw.arco.data.heat.createHeatRepository
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.KpiTile
 import com.gimw.arco.ui.components.LineChart
 import java.util.Locale
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun MyHeatCard() {
@@ -47,7 +48,7 @@ fun MyHeatCard() {
         repo.refreshCloud(30)
     }
 
-    SectionCard(title = stringResource(R.string.my_section_heat)) {
+    SectionCard(title = stringResource(Res.string.my_section_heat)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = ArcoSpacing.lg)) {
             if (!officialLoaded) {
                 Box(
@@ -65,14 +66,14 @@ fun MyHeatCard() {
                     ) {
                         snap.hotScore?.let {
                             KpiTile(
-                                label = stringResource(R.string.heat_current_label),
+                                label = stringResource(Res.string.heat_current_label),
                                 value = it.toString(),
                                 modifier = Modifier.weight(1f),
                             )
                         }
                         snap.goodRatePct?.let {
                             KpiTile(
-                                label = stringResource(R.string.heat_good_rate_label),
+                                label = stringResource(Res.string.heat_good_rate_label),
                                 value = formatGoodRate(it),
                                 modifier = Modifier.weight(1f),
                             )
@@ -80,7 +81,7 @@ fun MyHeatCard() {
                     }
                     if (snap.hotScore == null || snap.goodRatePct == null) {
                         Text(
-                            stringResource(R.string.heat_note_no_data),
+                            stringResource(Res.string.heat_note_no_data),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = ArcoSpacing.xs),
@@ -89,7 +90,7 @@ fun MyHeatCard() {
                 } else {
                     Text(
                         stringResource(
-                            if (series.isNotEmpty()) R.string.heat_note_no_data else R.string.heat_load_failed,
+                            if (series.isNotEmpty()) Res.string.heat_note_no_data else Res.string.heat_load_failed,
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -99,7 +100,7 @@ fun MyHeatCard() {
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.sm))
                 Text(
-                    stringResource(R.string.heat_trend_title),
+                    stringResource(Res.string.heat_trend_title),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 // 🔴 null 原样透传 ⇒ LineChart 断点，不插值、不补 0。
@@ -117,7 +118,7 @@ fun MyHeatCard() {
                     HeatEmptyText()
                 }
                 Text(
-                    stringResource(R.string.heat_note_official),
+                    stringResource(Res.string.heat_note_official),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = ArcoSpacing.sm, bottom = ArcoSpacing.md),
@@ -135,7 +136,7 @@ private fun HeatEmptyText() {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            stringResource(R.string.heat_empty),
+            stringResource(Res.string.heat_empty),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

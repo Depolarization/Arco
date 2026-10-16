@@ -15,19 +15,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.unit.Dp
+import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.gimw.arco.R
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
 import com.gimw.arco.domain.ArcoConstants
 
 // §2.7.1 三档定案：900001 男头 / 900002 女头 / 其余（900003、缺失、未知）默认图
-private fun placeholderRes(avatarType: Int?): Int = when (avatarType) {
-    900001 -> R.drawable.avatar_placeholder_male
-    900002 -> R.drawable.avatar_placeholder_female
-    else -> R.drawable.avatar_placeholder_default
+private fun placeholderRes(avatarType: Int?): DrawableResource = when (avatarType) {
+    900001 -> Res.drawable.avatar_placeholder_male
+    900002 -> Res.drawable.avatar_placeholder_female
+    else -> Res.drawable.avatar_placeholder_default
 }
 
 @Composable
@@ -54,8 +56,8 @@ fun ArcoAvatar(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
-                placeholder = painterResource(R.drawable.avatar_placeholder_default),
-                error = painterResource(R.drawable.avatar_placeholder_default),
+                placeholder = painterResource(Res.drawable.avatar_placeholder_default),
+                error = painterResource(Res.drawable.avatar_placeholder_default),
             )
         } else {
             Image(

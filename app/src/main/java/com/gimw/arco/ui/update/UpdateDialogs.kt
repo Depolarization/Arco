@@ -22,10 +22,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.BuildConfig
-import com.gimw.arco.R
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
 import com.gimw.arco.data.update.UpdateLink
 import com.gimw.arco.data.update.UpdateMirror
 import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
@@ -51,7 +53,9 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                 if (!openBrowser(context, downloadUrlFor(available.links))) {
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            context.getString(R.string.about_no_browser),
+                            // 🔴 W4：文案入 CMP 后，协程（非组合）上下文用 suspend 的 stringResourceCompat，
+                            //    原「context.getString(整型 resid)」这条 Android 框架通路已随文案迁入 CMP 而消失。
+                            getString(Res.string.about_no_browser),
                             duration = SnackbarDuration.Short,
                         )
                     }
@@ -63,23 +67,23 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                 // 返回键/遮罩都关不掉，是有意阻断，不是遗漏。
                 AlertDialog(
                     onDismissRequest = {},
-                    title = { Text(stringResource(R.string.update_force_title)) },
-                    text = { Text(stringResource(R.string.update_force_body)) },
+                    title = { Text(stringResource(Res.string.update_force_title)) },
+                    text = { Text(stringResource(Res.string.update_force_body)) },
                     confirmButton = {
                         TextButton(onClick = openDownload) {
-                            Text(stringResource(R.string.update_force_action))
+                            Text(stringResource(Res.string.update_force_action))
                         }
                     },
                 )
             } else {
                 AlertDialog(
                     onDismissRequest = onClose,
-                    title = { Text(stringResource(R.string.update_dialog_title)) },
+                    title = { Text(stringResource(Res.string.update_dialog_title)) },
                     text = {
                         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                             Text(
                                 text = stringResource(
-                                    R.string.update_dialog_versions,
+                                    Res.string.update_dialog_versions,
                                     BuildConfig.VERSION_NAME,
                                     available.versionName,
                                 ),
@@ -98,12 +102,12 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                     },
                     confirmButton = {
                         TextButton(onClick = openDownload) {
-                            Text(stringResource(R.string.update_dialog_download))
+                            Text(stringResource(Res.string.update_dialog_download))
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = onClose) {
-                            Text(stringResource(R.string.update_dialog_later))
+                            Text(stringResource(Res.string.update_dialog_later))
                         }
                     },
                 )
@@ -123,20 +127,20 @@ fun UpdateResultDialog(state: UpdateUiState, onClose: () -> Unit) {
     when (state) {
         is UpdateUiState.UpToDate -> AlertDialog(
             onDismissRequest = onClose,
-            title = { Text(stringResource(R.string.update_result_title)) },
+            title = { Text(stringResource(Res.string.update_result_title)) },
             text = {
-                Text(stringResource(R.string.update_result_up_to_date, state.versionName))
+                Text(stringResource(Res.string.update_result_up_to_date, state.versionName))
             },
             confirmButton = {
-                TextButton(onClick = onClose) { Text(stringResource(R.string.action_ok)) }
+                TextButton(onClick = onClose) { Text(stringResource(Res.string.action_ok)) }
             },
         )
         is UpdateUiState.Failed -> AlertDialog(
             onDismissRequest = onClose,
-            title = { Text(stringResource(R.string.update_result_title)) },
-            text = { Text(stringResource(R.string.update_result_failed)) },
+            title = { Text(stringResource(Res.string.update_result_title)) },
+            text = { Text(stringResource(Res.string.update_result_failed)) },
             confirmButton = {
-                TextButton(onClick = onClose) { Text(stringResource(R.string.action_ok)) }
+                TextButton(onClick = onClose) { Text(stringResource(Res.string.action_ok)) }
             },
         )
         else -> Unit

@@ -5,7 +5,6 @@
 package com.gimw.arco.ui.screens.home
 
 import android.app.Application
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -71,7 +69,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gimw.arco.R
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.data.window.WindowPreset
 import com.gimw.arco.data.window.WindowSelection
@@ -103,6 +100,10 @@ import com.gimw.arco.ui.sync.SyncUiState
 import com.gimw.arco.ui.theme.LocalSemanticColors
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
 
@@ -262,7 +263,7 @@ private fun ProfileCard(card: HomeProfileCard) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        stringResource(R.string.account_uid, card.gameUid),
+                        stringResource(Res.string.account_uid, card.gameUid),
                         style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -283,7 +284,7 @@ private fun ProfileCard(card: HomeProfileCard) {
                             maxLines = 1,
                         )
                         Text(
-                            card.tierScore?.let { stringResource(R.string.rank_hero_score, it) } ?: EM_DASH,
+                            card.tierScore?.let { stringResource(Res.string.rank_hero_score, it) } ?: EM_DASH,
                             style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -296,12 +297,12 @@ private fun ProfileCard(card: HomeProfileCard) {
             // 上 label 下 value Column，左缘对齐、不缩进（GIGI HomeRoute ScoreItem 同构）
             Row(modifier = Modifier.fillMaxWidth()) {
                 ProfileStat(
-                    label = stringResource(R.string.home_profile_total_time),
+                    label = stringResource(Res.string.home_profile_total_time),
                     value = formatPlayTime(card.totalPlaySeconds),
                     modifier = Modifier.weight(1f),
                 )
                 ProfileStat(
-                    label = stringResource(R.string.home_profile_total_matches),
+                    label = stringResource(Res.string.home_profile_total_matches),
                     value = card.officialMatchCount?.toString() ?: EM_DASH,
                     modifier = Modifier.weight(1f),
                 )
@@ -438,7 +439,7 @@ private const val SkeletonPlaceholderText = "　　　　"
 private fun formatPlayTime(seconds: Long?): String {
     val parts = playTimePartsOf(seconds) ?: return EM_DASH
     return stringResource(
-        if (parts.inHours) R.string.home_profile_hours else R.string.home_profile_minutes,
+        if (parts.inHours) Res.string.home_profile_hours else Res.string.home_profile_minutes,
         parts.amount,
     )
 }
@@ -476,7 +477,7 @@ private fun WindowBar(
                 )
                 Text(
                     stringResource(
-                        R.string.home_window_range,
+                        Res.string.home_window_range,
                         window.from.format(rangeDateFormatter),
                         window.to.format(rangeDateFormatter),
                     ),
@@ -486,7 +487,7 @@ private fun WindowBar(
             }
             Icon(
                 Icons.Outlined.ExpandMore,
-                contentDescription = stringResource(R.string.home_window_sheet_title),
+                contentDescription = stringResource(Res.string.home_window_sheet_title),
             )
         }
     }
@@ -511,7 +512,7 @@ private fun DetailEntryRow(onClick: () -> Unit) {
                 modifier = Modifier.padding(end = ArcoSpacing.sm),
             )
             Text(
-                stringResource(R.string.home_entry_detail),
+                stringResource(Res.string.home_entry_detail),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -522,15 +523,15 @@ private fun DetailEntryRow(onClick: () -> Unit) {
     }
 }
 
-@StringRes
-private fun presetLabelRes(preset: WindowPreset): Int = when (preset) {
-    WindowPreset.TODAY -> R.string.home_preset_today
-    WindowPreset.YESTERDAY -> R.string.home_preset_yesterday
-    WindowPreset.LAST_7 -> R.string.home_preset_last7
-    WindowPreset.LAST_30 -> R.string.home_preset_last30
-    WindowPreset.ALL -> R.string.home_preset_all
+
+private fun presetLabelRes(preset: WindowPreset): StringResource = when (preset) {
+    WindowPreset.TODAY -> Res.string.home_preset_today
+    WindowPreset.YESTERDAY -> Res.string.home_preset_yesterday
+    WindowPreset.LAST_7 -> Res.string.home_preset_last7
+    WindowPreset.LAST_30 -> Res.string.home_preset_last30
+    WindowPreset.ALL -> Res.string.home_preset_all
     // 赛季行的正式文案就是赛季名本身（T9 §2.2）；这里只是所选赛季已不在库里的兜底
-    WindowPreset.SEASON -> R.string.home_preset_season
+    WindowPreset.SEASON -> Res.string.home_preset_season
 }
 
 @Composable
@@ -563,7 +564,7 @@ private fun WindowSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(Modifier.padding(bottom = ArcoSpacing.xl)) {
             Text(
-                stringResource(R.string.home_window_sheet_title),
+                stringResource(Res.string.home_window_sheet_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.sm),
             )
@@ -578,7 +579,7 @@ private fun WindowSheet(
             // §7.4：赛季唯一来源是官方公告流水线 ⇒ 无赛季数据时整区不渲染（不留「暂无赛季」占位）
             if (seasons.isNotEmpty()) {
                 Text(
-                    stringResource(R.string.home_window_season_section),
+                    stringResource(Res.string.home_window_season_section),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.sm),
@@ -589,7 +590,7 @@ private fun WindowSheet(
                     val end = season.wholeEnd
                     val subtitle = if (start != null && end != null) {
                         stringResource(
-                            R.string.home_window_range,
+                            Res.string.home_window_range,
                             gameDay(start, boundaryHour).format(rangeDateFormatter),
                             gameDay(end, boundaryHour).format(rangeDateFormatter),
                         )
@@ -648,14 +649,14 @@ private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Uni
         Column(modifier = Modifier.padding(ArcoSpacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(R.string.home_stale_sync_body, days),
+                    stringResource(Res.string.home_stale_sync_body, days),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(
                         Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.action_cancel),
+                        contentDescription = stringResource(Res.string.action_cancel),
                     )
                 }
             }
@@ -664,7 +665,7 @@ private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Uni
                 horizontalArrangement = Arrangement.End,
             ) {
                 TextButton(onClick = onSyncNow) {
-                    Text(stringResource(R.string.home_stale_sync_action))
+                    Text(stringResource(Res.string.home_stale_sync_action))
                 }
             }
         }
@@ -673,28 +674,28 @@ private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Uni
 
 @Composable
 private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean) {
-    SectionCard(R.string.home_section_overview) {
+    SectionCard(Res.string.home_section_overview) {
         Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
             // T9 §3：8 格 2 列；最长连胜/连败、当前连胜由节奏区迁入
             // W2 移植：MatchStatsSummary 迁入 :shared 后成「跨模块 public 属性」，原对
             // summary.currentStreak 的 smart-cast 失效 ⇒ 提取本地量（语义零变更）。
             val currentStreak = summary.currentStreak
             val currentStreakLabel = when {
-                currentStreak == null -> R.string.home_streak_current_none
-                currentStreak > 0 -> R.string.home_streak_current_win
-                else -> R.string.home_streak_current_lose
+                currentStreak == null -> Res.string.home_streak_current_none
+                currentStreak > 0 -> Res.string.home_streak_current_win
+                else -> Res.string.home_streak_current_lose
             }
             val kpis = listOf(
-                stringResource(R.string.home_kpi_matches) to summary.matchCount.toString(),
-                stringResource(R.string.home_kpi_win_rate) to formatWinRate(summary.winRate),
-                stringResource(R.string.home_kpi_win_lose) to "${summary.win}/${summary.lose}",
-                stringResource(R.string.home_kpi_net_wins) to formatSigned(summary.netWins),
-                stringResource(R.string.home_streak_longest_win) to
+                stringResource(Res.string.home_kpi_matches) to summary.matchCount.toString(),
+                stringResource(Res.string.home_kpi_win_rate) to formatWinRate(summary.winRate),
+                stringResource(Res.string.home_kpi_win_lose) to "${summary.win}/${summary.lose}",
+                stringResource(Res.string.home_kpi_net_wins) to formatSigned(summary.netWins),
+                stringResource(Res.string.home_streak_longest_win) to
                     (summary.longestWinStreak?.toString() ?: EM_DASH),
-                stringResource(R.string.home_streak_longest_lose) to
+                stringResource(Res.string.home_streak_longest_lose) to
                     (summary.longestLoseStreak?.toString() ?: EM_DASH),
                 stringResource(currentStreakLabel) to formatSigned(summary.currentStreak),
-                stringResource(R.string.home_kpi_kda) to formatTwoDecimal(summary.kda),
+                stringResource(Res.string.home_kpi_kda) to formatTwoDecimal(summary.kda),
             )
             kpis.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
@@ -706,13 +707,13 @@ private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean)
             }
             // 总 K/D/A：仅计有战绩（胜负）局的 Σ
             KpiTile(
-                label = stringResource(R.string.home_kpi_total_kda),
+                label = stringResource(Res.string.home_kpi_total_kda),
                 value = "${summary.totalKill}/${summary.totalDeath}/${summary.totalAssist}",
                 modifier = Modifier.fillMaxWidth(),
             )
             // 场均 K/D/A
             KpiTile(
-                label = stringResource(R.string.home_kpi_avg_kda),
+                label = stringResource(Res.string.home_kpi_avg_kda),
                 value = formatAvgKda(summary.avgKill, summary.avgDeath, summary.avgAssist),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -728,10 +729,10 @@ private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean)
         Spacer(Modifier.height(ArcoSpacing.sm))
         // 图例：标签 + 计数 + 百分比（分母 = N，0% 照出）；忽略完成对局时整行不渲染，chunked(2) 自然重排。
         val legend = buildList {
-            add(stringResource(R.string.result_win) to summary.win)
-            add(stringResource(R.string.result_lose) to summary.lose)
-            if (!ignoreFinished) add(stringResource(R.string.result_finished) to summary.finished)
-            add(stringResource(R.string.result_unfinished) to summary.unfinished)
+            add(stringResource(Res.string.result_win) to summary.win)
+            add(stringResource(Res.string.result_lose) to summary.lose)
+            if (!ignoreFinished) add(stringResource(Res.string.result_finished) to summary.finished)
+            add(stringResource(Res.string.result_unfinished) to summary.unfinished)
         }
         legend.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.lg)) {
@@ -748,7 +749,7 @@ private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean)
 @Composable
 private fun LegendCell(label: String, count: Int, share: String, modifier: Modifier = Modifier) {
     Text(
-        stringResource(R.string.home_legend_item, label, count, share),
+        stringResource(Res.string.home_legend_item, label, count, share),
         style = MaterialTheme.typography.labelMedium.tabularNumbers(),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -763,16 +764,16 @@ private fun TrendSection(buckets: List<TrendBucket>) {
     // KDA（"15"）与场次（"40"）同档，胜率（"100%"）最宽。域/刻度/置信带/基准线参数逐字保留。
     val empty: @Composable () -> Unit = ChartEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-        SectionCard(R.string.home_metric_counts) {
+        SectionCard(Res.string.home_metric_counts) {
             BarChart(
                 data = buckets.map { it.label to it.matchCount.toDouble() },
-                contentDescription = stringResource(R.string.home_metric_counts),
+                contentDescription = stringResource(Res.string.home_metric_counts),
                 emptyContent = empty,
             )
         }
 
         // 胜率：固定 0–100% 域 + 95% Wilson 置信带（D6），50% 基准虚线
-        SectionCard(R.string.home_metric_win_rate) {
+        SectionCard(Res.string.home_metric_win_rate) {
             LineChart(
                 data = buckets.map { it.winRate },
                 xLabels = buckets.map { it.label },
@@ -784,13 +785,13 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                     if (b.winCount + b.loseCount > 0) wilsonBounds(b.winCount, b.loseCount) else null
                 },
                 baseline = 0.5,
-                contentDescription = stringResource(R.string.home_metric_win_rate),
+                contentDescription = stringResource(Res.string.home_metric_win_rate),
                 emptyContent = empty,
             )
         }
 
         // KDA：0 基 + niceTicks 定域，步长 <1 时标签走 1 位小数
-        SectionCard(R.string.home_metric_kda) {
+        SectionCard(Res.string.home_metric_kda) {
             val kmax = buckets.mapNotNull { it.kda }.maxOrNull()
             val kt = if (kmax != null) niceTicks(0.0, kmax) else listOf(0.0)
             LineChart(
@@ -803,7 +804,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
                     if (kt.size >= 2 && kt[1] - kt[0] < 1.0) String.format(Locale.US, "%.1f", it)
                     else String.format(Locale.US, "%.0f", it)
                 },
-                contentDescription = stringResource(R.string.home_metric_kda),
+                contentDescription = stringResource(Res.string.home_metric_kda),
                 emptyContent = empty,
             )
         }
@@ -820,31 +821,31 @@ private fun RhythmSection(
 ) {
     val hourAnchors = intArrayOf(0, 4, 8, 12, 16, 20)
     Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-        SectionCard(R.string.home_active_hours) {
+        SectionCard(Res.string.home_active_hours) {
             ActivityHoursChart(
                 counts = summary.hourCounts.toIntArray(),
                 currentHour = currentHour,
-                hourLabels = hourAnchors.map { stringResource(R.string.home_hour_label, it) },
-                contentDescription = stringResource(R.string.home_active_hours),
+                hourLabels = hourAnchors.map { stringResource(Res.string.home_hour_label, it) },
+                contentDescription = stringResource(Res.string.home_active_hours),
                 emptyContent = ChartEmpty(),
             )
         }
-        SectionCard(R.string.home_result_flow) {
+        SectionCard(Res.string.home_result_flow) {
             ResultFlow(
                 results = timelineResults,
-                contentDescription = stringResource(R.string.home_timeline_desc, summary.matchCount),
+                contentDescription = stringResource(Res.string.home_timeline_desc, summary.matchCount),
             )
             Spacer(Modifier.height(ArcoSpacing.md))
             // R-06：FINISHED 图例随开关隐藏；timelineResults 已由 VM 过滤，此处不再过滤。
             Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-                FlowLegend(R.string.result_win, "WIN")
-                FlowLegend(R.string.result_lose, "LOSE")
-                if (!ignoreFinished) FlowLegend(R.string.result_finished, "FINISHED")
-                FlowLegend(R.string.result_unfinished, "UNFINISHED")
+                FlowLegend(Res.string.result_win, "WIN")
+                FlowLegend(Res.string.result_lose, "LOSE")
+                if (!ignoreFinished) FlowLegend(Res.string.result_finished, "FINISHED")
+                FlowLegend(Res.string.result_unfinished, "UNFINISHED")
             }
             Spacer(Modifier.height(ArcoSpacing.sm))
             Text(
-                stringResource(R.string.home_timeline_desc, summary.matchCount),
+                stringResource(Res.string.home_timeline_desc, summary.matchCount),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -854,7 +855,7 @@ private fun RhythmSection(
 
 // 走势图例：10dp 色块 + 文案，色与 ResultFlow 同源（resultColor）。
 @Composable
-private fun FlowLegend(@StringRes labelRes: Int, result: String) {
+private fun FlowLegend(labelRes: StringResource, result: String) {
     val semantic = LocalSemanticColors.current
     val scheme = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -885,21 +886,21 @@ private fun SyncFailedCard(kind: FailureKind, onRetry: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
         ) {
             Text(
-                stringResource(R.string.home_sync_offline_badge),
+                stringResource(Res.string.home_sync_offline_badge),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.error,
             )
             Text(
                 stringResource(
                     when (kind) {
-                        FailureKind.Retryable -> R.string.sync_failed_retry
-                        FailureKind.Format -> R.string.sync_failed_format
+                        FailureKind.Retryable -> Res.string.sync_failed_retry
+                        FailureKind.Format -> Res.string.sync_failed_format
                     }
                 ),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.home_action_retry))
+                Text(stringResource(Res.string.home_action_retry))
             }
         }
     }
@@ -909,9 +910,9 @@ private fun SyncFailedCard(kind: FailureKind, onRetry: () -> Unit) {
 private fun NeverSyncedEmpty(onSync: () -> Unit) {
     EmptyStateBody(
         icon = Icons.Outlined.Inbox,
-        title = stringResource(R.string.home_empty_never_title),
-        body = stringResource(R.string.home_empty_never_body),
-        actionLabel = stringResource(R.string.sync_button),
+        title = stringResource(Res.string.home_empty_never_title),
+        body = stringResource(Res.string.home_empty_never_body),
+        actionLabel = stringResource(Res.string.sync_button),
         onAction = onSync,
     )
 }
@@ -920,13 +921,13 @@ private fun NeverSyncedEmpty(onSync: () -> Unit) {
 private fun WindowEmpty(window: TimeWindow, onChangeRange: () -> Unit) {
     EmptyStateBody(
         icon = Icons.Outlined.CalendarMonth,
-        title = stringResource(R.string.home_empty_window_title),
+        title = stringResource(Res.string.home_empty_window_title),
         body = stringResource(
-            R.string.home_window_range,
+            Res.string.home_window_range,
             window.from.format(rangeDateFormatter),
             window.to.format(rangeDateFormatter),
         ),
-        actionLabel = stringResource(R.string.home_action_change_range),
+        actionLabel = stringResource(Res.string.home_action_change_range),
         onAction = onChangeRange,
     )
 }
@@ -958,7 +959,7 @@ private fun EmptyStateBody(
 
 // ── 壳件 ─────────────────────────────────────────────────────────
 @Composable
-private fun SectionCard(@StringRes titleRes: Int, content: @Composable ColumnScope.() -> Unit) {
+private fun SectionCard(titleRes: StringResource, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(ArcoShapes.card)) {
         Column(Modifier.padding(ArcoSpacing.lg)) {
             Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium)
@@ -971,7 +972,7 @@ private fun SectionCard(@StringRes titleRes: Int, content: @Composable ColumnSco
 @Composable
 private fun ChartEmpty(): @Composable () -> Unit = {
     Text(
-        stringResource(R.string.home_chart_empty),
+        stringResource(Res.string.home_chart_empty),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(vertical = ArcoSpacing.xl),
@@ -988,7 +989,7 @@ private fun FullscreenLoading(running: Boolean) {
     ) {
         if (running) CircularProgressIndicator() else LinearProgressIndicator()
         Text(
-            stringResource(if (running) R.string.sync_running else R.string.home_loading_local),
+            stringResource(if (running) Res.string.sync_running else Res.string.home_loading_local),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

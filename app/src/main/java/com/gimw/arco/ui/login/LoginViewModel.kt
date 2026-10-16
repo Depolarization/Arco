@@ -8,7 +8,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.gimw.arco.R
 import com.gimw.arco.data.auth.AuthErrorCode
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.LoginResult
@@ -22,12 +21,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 
 sealed interface LoginUiState {
     data object Checking : LoginUiState
     data class Qr(val qrPayload: String, val scanned: Boolean) : LoginUiState
     data object Finalizing : LoginUiState
-    data class Failed(val messageRes: Int) : LoginUiState
+    data class Failed(val messageRes: StringResource) : LoginUiState
     data class LoggedIn(val accountKey: String) : LoginUiState
 }
 
@@ -100,8 +103,8 @@ class LoginViewModel(
                                     is QrState.Succeeded -> _uiState.value = LoginUiState.Finalizing
                                     // 过期不再显式落 Failed：外层循环随即重开一轮出新码，中间一闪即 Checking
                                     is QrState.Expired -> Unit
-                                    is QrState.Cancelled -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
-                                    is QrState.Failed -> _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
+                                    is QrState.Cancelled -> _uiState.value = LoginUiState.Failed(Res.string.login_failed_generic)
+                                    is QrState.Failed -> _uiState.value = LoginUiState.Failed(Res.string.login_failed_generic)
                                 }
                             }
                         },
@@ -124,12 +127,12 @@ class LoginViewModel(
                                 // 「用户正拿着手机等扫码」的场景，没考虑「登录页已不可见/无人扫码」。
                                 // 上限 = 10 轮 ≈ 20 分钟，足够正常人扫码；用户主动 retry() 会清零重开。
                                 if (++autoRestarts >= MAX_AUTO_RESTARTS) {
-                                    _uiState.value = LoginUiState.Failed(R.string.login_qr_expired)
+                                    _uiState.value = LoginUiState.Failed(Res.string.login_qr_expired)
                                     return@launch
                                 }
                                 continue
                             }
-                            _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
+                            _uiState.value = LoginUiState.Failed(Res.string.login_failed_generic)
                             return@launch
                         }
                     }
@@ -137,7 +140,7 @@ class LoginViewModel(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
+                _uiState.value = LoginUiState.Failed(Res.string.login_failed_generic)
             }
         }
     }
@@ -192,8 +195,8 @@ class LoginViewModel(
         }
     }
 
-    private fun saveFailedText(): String =
-        getApplication<Application>().getString(R.string.toast_save_failed)
+    // 🔴 W4：文案入 CMP ⇒ 取文本改走 suspend 的 compose.resources.getString（非组合上下文）。
+    private suspend fun saveFailedText(): String = getString(Res.string.toast_save_failed)
 
     fun encodeQrBitmap(payload: String, size: Int = QR_SIZE): Bitmap {
         val matrix = try {

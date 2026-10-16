@@ -5,7 +5,6 @@
 package com.gimw.arco.ui.screens.detail
 
 import android.app.Application
-import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,8 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -61,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
-import com.gimw.arco.R
 import com.gimw.arco.data.detail.StageComment
 import com.gimw.arco.data.detail.StageDetailInfo
 import com.gimw.arco.data.detail.UpdateEntry
@@ -69,6 +65,11 @@ import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.tabularNumbers
 import java.util.Locale
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.painterResource
 
 private val CommentAvatarSize = 36.dp
 private val SubReplyAvatarSize = 24.dp
@@ -128,7 +129,7 @@ private fun StageDetailContent(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back),
+                    contentDescription = stringResource(Res.string.action_back),
                 )
             }
         }
@@ -138,7 +139,7 @@ private fun StageDetailContent(
         // ② 简介：levelIntro 优先、空则退 desc；两者都空 ⇒ 整区不渲染（不留空标题）
         val intro = state.detail?.introTextOrDesc()
         if (intro != null) {
-            item(key = "intro") { SectionCard(R.string.detail_section_intro) { Text(intro, style = MaterialTheme.typography.bodyMedium) } }
+            item(key = "intro") { SectionCard(Res.string.detail_section_intro) { Text(intro, style = MaterialTheme.typography.bodyMedium) } }
         }
 
         // ③ 更新日志：官方没给日志 ⇒ 整区不渲染
@@ -156,12 +157,12 @@ private fun StageDetailContent(
 
             // 🔴 失败与空互斥：失败只说 detail_error_comments，绝不冒充「这个奇域还没有评论」
             CommentListState.Error -> item(key = "comments_error") {
-                InlineHint(stringResource(R.string.detail_error_comments), error = true)
+                InlineHint(stringResource(Res.string.detail_error_comments), error = true)
             }
 
             CommentListState.Empty -> {
                 item(key = "comments_empty") {
-                    InlineHint(stringResource(R.string.detail_empty_comments), error = false)
+                    InlineHint(stringResource(Res.string.detail_empty_comments), error = false)
                 }
                 item(key = "comments_note") { SortNote() }
             }
@@ -182,9 +183,9 @@ private fun StageDetailContent(
                     item(key = "comments_more") {
                         when {
                             // 已有内容时翻页失败：只说失败，已加载的部分照常留着
-                            state.loadedMoreFailed -> InlineHint(stringResource(R.string.detail_error_comments), error = true)
+                            state.loadedMoreFailed -> InlineHint(stringResource(Res.string.detail_error_comments), error = true)
                             state.loadingMore -> InlineLoading()
-                            else -> InlineHint(stringResource(R.string.detail_comment_partial), error = false)
+                            else -> InlineHint(stringResource(Res.string.detail_comment_partial), error = false)
                         }
                     }
                 }
@@ -194,7 +195,7 @@ private fun StageDetailContent(
 
         // ⑤ 页面底部：热度性质脚注（诚实性关键项，不得因「占地方」省略）
         item(key = "heat_note") {
-            InlineHint(stringResource(R.string.about_data_heat), error = false)
+            InlineHint(stringResource(Res.string.about_data_heat), error = false)
         }
     }
 }
@@ -207,7 +208,7 @@ private fun HeaderCard(state: StageDetailUiState) {
         Column(Modifier.padding(ArcoSpacing.lg), verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
             if (state.detailLoading) InlineLoading()
             if (state.detailFailed && detail == null) {
-                InlineHint(stringResource(R.string.heat_load_failed), error = true)
+                InlineHint(stringResource(Res.string.heat_load_failed), error = true)
             }
 
             val cover = detail?.coverImgUrl
@@ -268,17 +269,17 @@ private fun playLimitText(detail: StageDetailInfo?): String? {
 
 @Composable
 private fun HeatRow(state: StageDetailUiState) {
-    val noData = stringResource(R.string.heat_note_no_data)
-    val failed = stringResource(R.string.heat_load_failed)
+    val noData = stringResource(Res.string.heat_note_no_data)
+    val failed = stringResource(Res.string.heat_load_failed)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
         HeatStat(
             Modifier.weight(1f),
-            stringResource(R.string.heat_current_label),
+            stringResource(Res.string.heat_current_label),
             if (state.heatFailed) failed else state.hotScore?.toString() ?: noData,
         )
         HeatStat(
             Modifier.weight(1f),
-            stringResource(R.string.heat_good_rate_label),
+            stringResource(Res.string.heat_good_rate_label),
             if (state.heatFailed) failed else state.goodRatePct?.let(::formatGoodRate) ?: noData,
         )
     }
@@ -313,7 +314,7 @@ private fun StageDetailInfo.introTextOrDesc(): String? =
 
 @Composable
 private fun ChangelogCard(updates: List<UpdateEntry>) {
-    SectionCard(R.string.detail_section_changelog) {
+    SectionCard(Res.string.detail_section_changelog) {
         Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm)) {
             updates.forEachIndexed { index, entry ->
                 Column {
@@ -345,28 +346,28 @@ private fun CommentsHeader(
         Column(Modifier.padding(ArcoSpacing.lg), verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(R.string.detail_section_comments),
+                    stringResource(Res.string.detail_section_comments),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                SortOption(R.string.detail_comment_sort_time, sort == CommentSort.Time) { onSort(CommentSort.Time) }
+                SortOption(Res.string.detail_comment_sort_time, sort == CommentSort.Time) { onSort(CommentSort.Time) }
                 Spacer(Modifier.width(ArcoSpacing.xs))
-                SortOption(R.string.detail_comment_sort_hot, sort == CommentSort.Hot) { onSort(CommentSort.Hot) }
+                SortOption(Res.string.detail_comment_sort_hot, sort == CommentSort.Hot) { onSort(CommentSort.Hot) }
             }
             Text(
-                stringResource(R.string.detail_comment_total, total?.toString() ?: "--"),
+                stringResource(Res.string.detail_comment_total, total?.toString() ?: "--"),
                 style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (showPartial) {
-                InlineHint(stringResource(R.string.detail_comment_partial), error = false)
+                InlineHint(stringResource(Res.string.detail_comment_partial), error = false)
             }
         }
     }
 }
 
 @Composable
-private fun SortOption(@StringRes titleRes: Int, selected: Boolean, onClick: () -> Unit) {
+private fun SortOption(titleRes: StringResource, selected: Boolean, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
         modifier = Modifier.semantics {
@@ -432,7 +433,7 @@ private fun CommentRow(comment: StageComment, expanded: Boolean, onToggle: () ->
                     )
                 }
                 Text(
-                    "${stringResource(R.string.detail_reply)} ${countText(comment.replyCount)}",
+                    "${stringResource(Res.string.detail_reply)} ${countText(comment.replyCount)}",
                     style = MaterialTheme.typography.labelMedium.tabularNumbers(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -441,7 +442,7 @@ private fun CommentRow(comment: StageComment, expanded: Boolean, onToggle: () ->
                 val officialReplyCount = comment.replyCount
                 if (officialReplyCount != null && officialReplyCount > 0) {
                     TextButton(onClick = onToggle) {
-                        Text(stringResource(R.string.detail_comment_view_replies, officialReplyCount))
+                        Text(stringResource(Res.string.detail_comment_view_replies, officialReplyCount))
                     }
                 }
             }
@@ -449,7 +450,7 @@ private fun CommentRow(comment: StageComment, expanded: Boolean, onToggle: () ->
             if (expanded) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 // 🔴 subReplies 是官方内嵌预览（实测首条只给 2 条）⇒ 展开必须声明非全量
-                InlineHint(stringResource(R.string.detail_comment_partial), error = false)
+                InlineHint(stringResource(Res.string.detail_comment_partial), error = false)
                 comment.subReplies.orEmpty().forEach { sub -> SubReplyRow(sub) }
             }
         }
@@ -484,7 +485,7 @@ private fun SubReplyRow(comment: StageComment) {
  */
 @Composable
 private fun CommentAvatar(avatarUrl: String?, size: Dp = CommentAvatarSize) {
-    val placeholder = painterResource(R.drawable.avatar_placeholder_default)
+    val placeholder = painterResource(Res.drawable.avatar_placeholder_default)
     Box(
         Modifier
             .size(size)
@@ -513,7 +514,7 @@ private fun CommentAvatar(avatarUrl: String?, size: Dp = CommentAvatarSize) {
 
 // ── 壳件 ─────────────────────────────────────────────────────────
 @Composable
-private fun SectionCard(@StringRes titleRes: Int, content: @Composable ColumnScope.() -> Unit) {
+private fun SectionCard(titleRes: StringResource, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(ArcoShapes.card)) {
         Column(Modifier.padding(ArcoSpacing.lg)) {
             Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium)
@@ -526,7 +527,7 @@ private fun SectionCard(@StringRes titleRes: Int, content: @Composable ColumnSco
 /** 🔴 排序脚注：固定放在评论区内、常显（诚实性关键项）。 */
 @Composable
 private fun SortNote() {
-    InlineHint(stringResource(R.string.detail_comment_sort_note), error = false)
+    InlineHint(stringResource(Res.string.detail_comment_sort_note), error = false)
 }
 
 @Composable

@@ -30,11 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gimw.arco.BuildConfig
-import com.gimw.arco.R
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.update.LocalUpdateActions
@@ -51,7 +52,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val noBrowser = stringResource(R.string.about_no_browser)
+    val noBrowser = stringResource(Res.string.about_no_browser)
     val updateActions = LocalUpdateActions.current
     val updateState = LocalUpdateState.current
 
@@ -96,12 +97,12 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             ) {
                 Column {
                     Text(
-                        stringResource(R.string.about_author),
+                        stringResource(Res.string.about_author),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        stringResource(R.string.about_dexphase),
+                        stringResource(Res.string.about_dexphase),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -116,7 +117,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             ) {
                 Column {
                     Text(
-                        stringResource(R.string.about_check_update),
+                        stringResource(Res.string.about_check_update),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -126,14 +127,14 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            stringResource(R.string.about_version_only, BuildConfig.VERSION_NAME),
+                            stringResource(Res.string.about_version_only, BuildConfig.VERSION_NAME),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
                             text = if (updateState is UpdateUiState.Checking) {
-                                stringResource(R.string.about_checking_update)
+                                stringResource(Res.string.about_checking_update)
                             } else {
                                 ""
                             },
@@ -154,12 +155,12 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             ) {
                 Column {
                     Text(
-                        stringResource(R.string.about_rank_note_title),
+                        stringResource(Res.string.about_rank_note_title),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        stringResource(R.string.about_rank_note_body),
+                        stringResource(Res.string.about_rank_note_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -173,12 +174,12 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             ) {
                 Column {
                     Text(
-                        stringResource(R.string.about_cloud_note_title),
+                        stringResource(Res.string.about_cloud_note_title),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        stringResource(R.string.about_cloud_note_body),
+                        stringResource(Res.string.about_cloud_note_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -38,13 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.annotation.StringRes
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
@@ -55,7 +53,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.gimw.arco.R
 import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
@@ -91,6 +88,11 @@ import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 private val MyAccountAvatarSize = 48.dp
 
@@ -114,7 +116,7 @@ fun MyScreen(
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
             item(key = "accounts") {
-                SectionCard(title = stringResource(R.string.my_section_account)) {
+                SectionCard(title = stringResource(Res.string.my_section_account)) {
                     accounts.forEach { account ->
                         AccountRow(
                             account = account,
@@ -134,14 +136,14 @@ fun MyScreen(
                 val scope = rememberCoroutineScope()
                 val prefs = remember(context) { SettingsPreferences(context) }
                 val boundaryHour by prefs.dayBoundaryHour.collectAsStateWithLifecycle(initialValue = 4)
-                SectionCard(title = stringResource(R.string.my_section_general)) {
+                SectionCard(title = stringResource(Res.string.my_section_general)) {
                     Column(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
                     ) {
-                        Text(stringResource(R.string.my_boundary_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(Res.string.my_boundary_title), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            stringResource(R.string.my_boundary_subtitle),
+                            stringResource(Res.string.my_boundary_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -149,7 +151,7 @@ fun MyScreen(
                         SingleChoiceSegmentedButtonRow(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         ) {
-                            val options = listOf(0 to R.string.my_boundary_0, 4 to R.string.my_boundary_4)
+                            val options = listOf(0 to Res.string.my_boundary_0, 4 to Res.string.my_boundary_4)
                             options.forEachIndexed { index, (hour, labelRes) ->
                                 SegmentedButton(
                                     selected = boundaryHour == hour,
@@ -178,11 +180,11 @@ fun MyScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                stringResource(R.string.my_ignore_finished_title),
+                                stringResource(Res.string.my_ignore_finished_title),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                stringResource(R.string.my_ignore_finished_subtitle),
+                                stringResource(Res.string.my_ignore_finished_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -218,19 +220,19 @@ fun MyScreen(
     if (logoutConfirmOpen && current != null) {
         AlertDialog(
             onDismissRequest = { logoutConfirmOpen = false },
-            title = { Text(stringResource(R.string.logout_confirm_title)) },
-            text = { Text(stringResource(R.string.logout_confirm_message)) },
+            title = { Text(stringResource(Res.string.logout_confirm_title)) },
+            text = { Text(stringResource(Res.string.logout_confirm_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     logoutConfirmOpen = false
                     actions.logout(current.gameUid)
                 }) {
-                    Text(stringResource(R.string.logout_confirm_ok))
+                    Text(stringResource(Res.string.logout_confirm_ok))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { logoutConfirmOpen = false }) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(stringResource(Res.string.action_cancel))
                 }
             },
         )
@@ -271,14 +273,14 @@ private fun CloudSyncCard(currentUid: String?) {
         if (atMs != null) lastLocalAtMs.value = atMs
     }
 
-    SectionCard(title = stringResource(R.string.my_section_cloud_sync)) {
+    SectionCard(title = stringResource(Res.string.my_section_cloud_sync)) {
         Column(
             Modifier.fillMaxWidth()
                 .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
         ) {
-            Text(stringResource(R.string.my_cloud_sync_title), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(Res.string.my_cloud_sync_title), style = MaterialTheme.typography.bodyLarge)
             Text(
-                stringResource(R.string.my_cloud_sync_subtitle),
+                stringResource(Res.string.my_cloud_sync_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -287,10 +289,10 @@ private fun CloudSyncCard(currentUid: String?) {
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) {
                 val options = listOf(
-                    CloudSyncInterval.THREE_DAYS to R.string.my_cloud_sync_3d,
-                    CloudSyncInterval.SEVEN_DAYS to R.string.my_cloud_sync_7d,
-                    CloudSyncInterval.TWENTY_DAYS to R.string.my_cloud_sync_20d,
-                    CloudSyncInterval.NEVER to R.string.my_cloud_sync_never,
+                    CloudSyncInterval.THREE_DAYS to Res.string.my_cloud_sync_3d,
+                    CloudSyncInterval.SEVEN_DAYS to Res.string.my_cloud_sync_7d,
+                    CloudSyncInterval.TWENTY_DAYS to Res.string.my_cloud_sync_20d,
+                    CloudSyncInterval.NEVER to Res.string.my_cloud_sync_never,
                 )
                 options.forEachIndexed { index, (days, labelRes) ->
                     SegmentedButton(
@@ -314,14 +316,14 @@ private fun CloudSyncCard(currentUid: String?) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    stringResource(R.string.my_cloud_sync_never_hint),
+                    stringResource(Res.string.my_cloud_sync_never_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
-            SyncTimeRow(R.string.my_cloud_sync_last_local, lastLocalAtMs.value)
-            SyncTimeRow(R.string.my_cloud_sync_last_cloud, lastCloudAtMs)
+            SyncTimeRow(Res.string.my_cloud_sync_last_local, lastLocalAtMs.value)
+            SyncTimeRow(Res.string.my_cloud_sync_last_cloud, lastCloudAtMs)
             HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
             val isSyncing = syncState is SyncUiState.Running
             // 限流判据取自 DataStore 持久化的 lastCloudSyncAtMs ⇒ 重启后仍为 disabled；
@@ -339,7 +341,7 @@ private fun CloudSyncCard(currentUid: String?) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    stringResource(R.string.my_cloud_sync_now),
+                    stringResource(Res.string.my_cloud_sync_now),
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (enabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
@@ -359,7 +361,7 @@ private fun CloudSyncCard(currentUid: String?) {
 
 /** 左标签、右时刻一行：时刻为空 ⇒ 走既有「从未」口径。 */
 @Composable
-private fun SyncTimeRow(@StringRes labelRes: Int, atMs: Long?) {
+private fun SyncTimeRow(labelRes: StringResource, atMs: Long?) {
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = ArcoSpacing.lg, vertical = 8.dp),
@@ -375,7 +377,7 @@ private fun SyncTimeRow(@StringRes labelRes: Int, atMs: Long?) {
             atMs?.let { millis ->
                 ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis), ArcoConstants.ZONE)
                     .format(cloudSyncTimeFormatter)
-            } ?: stringResource(R.string.my_cloud_sync_never_synced),
+            } ?: stringResource(Res.string.my_cloud_sync_never_synced),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -407,12 +409,12 @@ private fun copyToCacheForShare(context: Context, resolver: ContentResolver, uri
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
     }.getOrNull()
 
-private fun shareBackup(context: Context, uri: Uri) {
+private fun shareBackup(context: Context, uri: Uri, chooserTitle: String) {
     val intent = Intent(Intent.ACTION_SEND)
         .setType(BACKUP_MIME)
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.my_share)))
+    context.startActivity(Intent.createChooser(intent, chooserTitle))
 }
 
 /**
@@ -439,11 +441,12 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                     context, context.contentResolver, uri, backupFileName,
                 )
             }.onSuccess { (summary, cacheUri) ->
-                val actionLabel = context.getString(R.string.my_share)
+                // 🔴 W4：文案入 CMP ⇒ 非组合的协程上下文用 suspend 的 compose.resources.getString。
+                val actionLabel = getString(Res.string.my_share)
                 // 🔴 带 actionLabel 时 M3 的 duration 默认值 = Indefinite（永不自动消失），必须显式传 Long。
                 val result = snackbarHostState.showSnackbar(
-                    message = context.getString(
-                        R.string.my_export_success,
+                    message = getString(
+                        Res.string.my_export_success,
                         summary.accountCount,
                         summary.matchCount,
                     ),
@@ -451,13 +454,13 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                     withDismissAction = false,
                     duration = SnackbarDuration.Long,
                 )
-                if (result == SnackbarResult.ActionPerformed) shareBackup(context, cacheUri ?: uri)
+                if (result == SnackbarResult.ActionPerformed) shareBackup(context, cacheUri ?: uri, actionLabel)
             }.onFailure { e ->
                 snackbarHostState.showSnackbar(
                     if (e is IOException && e.message == BACKUP_NO_DATA_MESSAGE) {
-                        context.getString(R.string.my_export_no_data)
+                        getString(Res.string.my_export_no_data)
                     } else {
-                        context.getString(R.string.my_export_failed, e.message ?: e.javaClass.simpleName)
+                        getString(Res.string.my_export_failed, e.message ?: e.javaClass.simpleName)
                     },
                     duration = SnackbarDuration.Short,
                 )
@@ -474,14 +477,14 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                 .onSuccess { pendingImport = it }
                 .onFailure { e ->
                     snackbarHostState.showSnackbar(
-                        context.getString(R.string.my_import_failed, e.message ?: e.javaClass.simpleName),
+                        getString(Res.string.my_import_failed, e.message ?: e.javaClass.simpleName),
                         duration = SnackbarDuration.Short,
                     )
                 }
         }
     }
 
-    SectionCard(title = stringResource(R.string.my_section_data)) {
+    SectionCard(title = stringResource(Res.string.my_section_data)) {
         Row(
             Modifier.fillMaxWidth()
                 .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
@@ -494,22 +497,22 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                     exportLauncher.launch(fileName)
                 },
                 modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.my_export_action)) }
+            ) { Text(stringResource(Res.string.my_export_action)) }
             OutlinedButton(
                 onClick = { importLauncher.launch(arrayOf(BACKUP_MIME, "*/*")) },
                 modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.my_import_action)) }
+            ) { Text(stringResource(Res.string.my_import_action)) }
         }
     }
 
     pendingImport?.let { (payload, summary) ->
         AlertDialog(
             onDismissRequest = { pendingImport = null },
-            title = { Text(stringResource(R.string.my_import_confirm_title)) },
+            title = { Text(stringResource(Res.string.my_import_confirm_title)) },
             text = {
                 Text(
                     stringResource(
-                        R.string.my_import_summary_body,
+                        Res.string.my_import_summary_body,
                         summary.accountCount,
                         summary.matchCount,
                         formatBackupDay(summary.earliestPlayAt),
@@ -524,8 +527,8 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                         runCatching { repo.merge(payload) }
                             .onSuccess { merged ->
                                 snackbarHostState.showSnackbar(
-                                    context.getString(
-                                        R.string.my_import_success,
+                                    getString(
+                                        Res.string.my_import_success,
                                         merged.insertedMatches,
                                         merged.insertedProfiles,
                                     ),
@@ -534,16 +537,16 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                             }
                             .onFailure { e ->
                                 snackbarHostState.showSnackbar(
-                                    context.getString(R.string.my_import_failed, e.message ?: e.javaClass.simpleName),
+                                    getString(Res.string.my_import_failed, e.message ?: e.javaClass.simpleName),
                                     duration = SnackbarDuration.Short,
                                 )
                             }
                     }
-                }) { Text(stringResource(R.string.my_import_confirm)) }
+                }) { Text(stringResource(Res.string.my_import_confirm)) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingImport = null }) {
-                    Text(stringResource(R.string.my_import_cancel))
+                    Text(stringResource(Res.string.my_import_cancel))
                 }
             },
         )
@@ -596,7 +599,7 @@ private fun AccountRow(
                 )
             }
             Text(
-                stringResource(R.string.account_uid, account.gameUid),
+                stringResource(Res.string.account_uid, account.gameUid),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -604,7 +607,7 @@ private fun AccountRow(
         if (isCurrent) {
             Icon(
                 imageVector = Icons.Outlined.Check,
-                contentDescription = stringResource(R.string.account_current),
+                contentDescription = stringResource(Res.string.account_current),
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
@@ -626,7 +629,7 @@ private fun AddAccountRow(onClick: () -> Unit) {
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            stringResource(R.string.account_add),
+            stringResource(Res.string.account_add),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(start = 12.dp),
         )
@@ -648,7 +651,7 @@ private fun LogoutRow(onClick: () -> Unit) {
             tint = MaterialTheme.colorScheme.error,
         )
         Text(
-            stringResource(R.string.account_menu_logout),
+            stringResource(Res.string.account_menu_logout),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(start = 12.dp),
@@ -664,7 +667,7 @@ private fun AboutEntryRow(onAbout: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(ArcoSpacing.lg)) {
             Text(
-                stringResource(R.string.my_about_title),
+                stringResource(Res.string.my_about_title),
                 style = MaterialTheme.typography.titleMedium,
             )
         }

@@ -13,24 +13,24 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.Dp
-import com.gimw.arco.R
 import com.gimw.arco.domain.rank.RankTables
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.imageResource
 
 private const val EM_DASH = "—"
 
 /** 档位 → 徽章图（144×144 重制版，见文件头说明）；tier 由 [com.gimw.arco.domain.rank.locate] 产出（0..6 全覆盖，越界退回初程）。 */
-fun rankBadgeResOf(tier: Int): Int = when (RankTables.TIER_KEY_EN.getOrNull(tier)) {
-    "nova" -> R.drawable.rank_badge_nova
-    "backbone" -> R.drawable.rank_badge_backbone
-    "elite" -> R.drawable.rank_badge_elite
-    "grandmaster" -> R.drawable.rank_badge_grandmaster
-    "master" -> R.drawable.rank_badge_master
-    "legend" -> R.drawable.rank_badge_legend
-    else -> R.drawable.rank_badge_rookie
+fun rankBadgeResOf(tier: Int): DrawableResource = when (RankTables.TIER_KEY_EN.getOrNull(tier)) {
+    "nova" -> Res.drawable.rank_badge_nova
+    "backbone" -> Res.drawable.rank_badge_backbone
+    "elite" -> Res.drawable.rank_badge_elite
+    "grandmaster" -> Res.drawable.rank_badge_grandmaster
+    "master" -> Res.drawable.rank_badge_master
+    "legend" -> Res.drawable.rank_badge_legend
+    else -> Res.drawable.rank_badge_rookie
 }
 
 /** 档位 → 官方中文名（[RankTables.TIER_NAME]，数据文档 §3.1 逐字表）；越界落「—」。 */
@@ -38,12 +38,11 @@ fun tierNameOf(tier: Int): String = RankTables.TIER_NAME.getOrNull(tier) ?: EM_D
 
 @Composable
 fun RankBadge(tier: Int, size: Dp, modifier: Modifier = Modifier) {
-    // 走 bitmap 重载而非 painterResource：只有 bitmap 版支持 filterQuality
-    // （144px 源降到 36dp 用高质量滤波，边缘更干净）。
+    // 🔴 W4：imageResource 换 org.jetbrains.compose.resources 版（资源已入 CMP，AndroidX 通路无此资源）。
+    //    原显式 filterQuality=High 与 Image() 的默认值一致 ⇒ 删除该实参不改变渲染结果。
     Image(
-        bitmap = ImageBitmap.imageResource(rankBadgeResOf(tier)),
+        bitmap = imageResource(rankBadgeResOf(tier)),
         contentDescription = null,
-        filterQuality = FilterQuality.High,
         modifier = modifier.size(size),
     )
 }

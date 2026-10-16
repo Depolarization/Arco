@@ -10,7 +10,6 @@
 // 后人若图省事把 startDestination 改回实时变量，等于把这个 bug 原样放回。
 package com.gimw.arco.ui.navigation
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -44,7 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -57,7 +57,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.gimw.arco.R
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.login.LocalAccounts
@@ -84,15 +85,15 @@ private const val ROUTE_ABOUT = "about"
 private data class ArcoDestination(
     val route: String,
     val icon: ImageVector,
-    @StringRes val labelRes: Int,
+    val labelRes: StringResource,
 )
 
 // 🔴 拓展位：destination 列表驱动，加页只改这一处（规格 §8.1）
 private val destinations = listOf(
-    ArcoDestination(ROUTE_HOME, Icons.Outlined.QueryStats, R.string.nav_home),
-    ArcoDestination(ROUTE_RECORDS, Icons.Outlined.ReceiptLong, R.string.nav_records),
-    ArcoDestination(ROUTE_RANK, Icons.Outlined.WorkspacePremium, R.string.nav_rank),
-    ArcoDestination(ROUTE_MY, Icons.Outlined.Person, R.string.nav_my),
+    ArcoDestination(ROUTE_HOME, Icons.Outlined.QueryStats, Res.string.nav_home),
+    ArcoDestination(ROUTE_RECORDS, Icons.Outlined.ReceiptLong, Res.string.nav_records),
+    ArcoDestination(ROUTE_RANK, Icons.Outlined.WorkspacePremium, Res.string.nav_rank),
+    ArcoDestination(ROUTE_MY, Icons.Outlined.Person, Res.string.nav_my),
 )
 
 private val RAIL_BREAKPOINT = 840.dp
@@ -138,12 +139,12 @@ fun ArcoNavHost() {
                     CenterAlignedTopAppBar(
                         title = {
                             val labelRes = when (baseRoute) {
-                                ROUTE_SEASONS -> R.string.season_screen_title
-                                ROUTE_ABOUT -> R.string.about_screen_title
+                                ROUTE_SEASONS -> Res.string.season_screen_title
+                                ROUTE_ABOUT -> Res.string.about_screen_title
                                 else -> destinations.firstOrNull { it.route == baseRoute }?.labelRes
                             }
                             Text(
-                                stringResource(labelRes ?: R.string.app_name),
+                                stringResource(labelRes ?: Res.string.app_name),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -153,7 +154,7 @@ fun ArcoNavHost() {
                                 IconButton(onClick = { navController.popBackStack() }) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(R.string.action_back),
+                                        contentDescription = stringResource(Res.string.action_back),
                                     )
                                 }
                             }

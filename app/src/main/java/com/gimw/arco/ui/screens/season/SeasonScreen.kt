@@ -29,12 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gimw.arco.R
 import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoShapes
@@ -45,6 +43,10 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 private val seasonDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.US)
 
@@ -100,7 +102,7 @@ private fun SeasonContent(vm: SeasonViewModel, onBack: () -> Unit) {
                 onClick = onBack,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(R.string.action_back))
+                Text(stringResource(Res.string.action_back))
             }
         }
     }
@@ -124,17 +126,17 @@ private fun RetrySection(phase: CapturePhase, onRetry: () -> Unit) {
                     modifier = Modifier.size(16.dp),
                 )
             }
-            Text(stringResource(R.string.season_retry))
+            Text(stringResource(Res.string.season_retry))
         }
         when (phase) {
             CapturePhase.Running -> Text(
-                stringResource(R.string.season_capturing),
+                stringResource(Res.string.season_capturing),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             CapturePhase.Failed -> Text(
-                stringResource(R.string.season_capture_failed),
+                stringResource(Res.string.season_capture_failed),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -152,18 +154,18 @@ private fun EmptySection(lastSuccessAtMs: Long?, onRetry: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
         ) {
             Text(
-                stringResource(R.string.season_empty_title),
+                stringResource(Res.string.season_empty_title),
                 style = MaterialTheme.typography.titleMedium,
             )
             lastSuccessAtMs?.let {
                 Text(
-                    stringResource(R.string.season_empty_last_success, formatMillis(it)),
+                    stringResource(Res.string.season_empty_last_success, formatMillis(it)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.season_retry_again))
+                Text(stringResource(Res.string.season_retry_again))
             }
         }
     }
@@ -187,20 +189,20 @@ private fun SeasonCard(season: SeasonEntity) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Badge { Text(stringResource(R.string.season_badge_official)) }
+                Badge { Text(stringResource(Res.string.season_badge_official)) }
             }
             Text(
-                stringResource(R.string.season_version, season.versionLabel ?: EM_DASH),
+                stringResource(Res.string.season_version, season.versionLabel ?: EM_DASH),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            ScheduleLine(R.string.season_field_prep, season.prepStart, season.prepEnd)
-            ScheduleLine(R.string.season_field_play, season.playStart, season.playEnd)
-            ScheduleLine(R.string.season_field_show, season.showStart, season.showEnd)
+            ScheduleLine(Res.string.season_field_prep, season.prepStart, season.prepEnd)
+            ScheduleLine(Res.string.season_field_play, season.playStart, season.playEnd)
+            ScheduleLine(Res.string.season_field_show, season.showStart, season.showEnd)
             val annId = season.annId
             if (annId != null) {
                 Text(
-                    stringResource(R.string.season_ann_id, annId),
+                    stringResource(Res.string.season_ann_id, annId),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -210,7 +212,7 @@ private fun SeasonCard(season: SeasonEntity) {
 }
 
 @Composable
-private fun ScheduleLine(labelRes: Int, start: Long?, end: Long?) {
+private fun ScheduleLine(labelRes: StringResource, start: Long?, end: Long?) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),

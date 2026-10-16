@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -59,7 +58,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gimw.arco.R
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.stats.MatchResults
@@ -73,6 +71,9 @@ import com.gimw.arco.ui.theme.LocalSemanticColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun RecordsScreen() {
@@ -187,12 +188,12 @@ private fun RecordsDockTitleBar(
         IconButton(onClick = onPrev, enabled = canPrev) {
             Icon(
                 Icons.Outlined.ChevronLeft,
-                contentDescription = stringResource(R.string.records_prev_day),
+                contentDescription = stringResource(Res.string.records_prev_day),
             )
         }
         Text(
             text = selectedDay?.let {
-                stringResource(R.string.records_dock_date, it.monthValue, it.dayOfMonth)
+                stringResource(Res.string.records_dock_date, it.monthValue, it.dayOfMonth)
             } ?: "",
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
@@ -201,7 +202,7 @@ private fun RecordsDockTitleBar(
         IconButton(onClick = onNext, enabled = canNext) {
             Icon(
                 Icons.Outlined.ChevronRight,
-                contentDescription = stringResource(R.string.records_next_day),
+                contentDescription = stringResource(Res.string.records_next_day),
             )
         }
     }
@@ -236,7 +237,7 @@ private fun RecordsPalette(
             ) {
                 Text(
                     stringResource(
-                        R.string.records_palette_day,
+                        Res.string.records_palette_day,
                         entry.day.year,
                         entry.day.monthValue,
                         entry.day.dayOfMonth,
@@ -244,7 +245,7 @@ private fun RecordsPalette(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    stringResource(R.string.records_palette_sub, weekdayLabel(entry.day), entry.count),
+                    stringResource(Res.string.records_palette_sub, weekdayLabel(entry.day), entry.count),
                     style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -298,7 +299,7 @@ private fun RecordsLoading(modifier: Modifier = Modifier) {
         ) {
             CircularProgressIndicator()
             Text(
-                stringResource(R.string.home_loading_local),
+                stringResource(Res.string.home_loading_local),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -326,12 +327,12 @@ private fun RecordsEmpty(modifier: Modifier = Modifier) {
                 tint = MaterialTheme.colorScheme.primary,
             )
             Text(
-                stringResource(R.string.home_empty_never_title),
+                stringResource(Res.string.home_empty_never_title),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )
             Text(
-                stringResource(R.string.home_empty_never_body),
+                stringResource(Res.string.home_empty_never_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -399,12 +400,12 @@ private fun RecordsTableHeader() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 双侧色条均已删 ⇒ 无左右占位；表头与数据行都从 16dp 页面边距起排、到 16dp 收尾。
-        HeaderCell(stringResource(R.string.records_col_time), Modifier.weight(m.timeColumnWeight))
-        HeaderCell(stringResource(R.string.records_col_result), Modifier.width(m.resultWidth))
-        HeaderCell(stringResource(R.string.records_col_score), Modifier.width(m.scoreWidth))
-        HeaderCell(stringResource(R.string.records_col_k), Modifier.width(m.kdaWidth))
-        HeaderCell(stringResource(R.string.records_col_d), Modifier.width(m.kdaWidth))
-        HeaderCell(stringResource(R.string.records_col_a), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(Res.string.records_col_time), Modifier.weight(m.timeColumnWeight))
+        HeaderCell(stringResource(Res.string.records_col_result), Modifier.width(m.resultWidth))
+        HeaderCell(stringResource(Res.string.records_col_score), Modifier.width(m.scoreWidth))
+        HeaderCell(stringResource(Res.string.records_col_k), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(Res.string.records_col_d), Modifier.width(m.kdaWidth))
+        HeaderCell(stringResource(Res.string.records_col_a), Modifier.width(m.kdaWidth))
     }
 }
 
@@ -463,10 +464,10 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
             maxLines = 1,
         )
         when (tone) {
-            GameCardTone.Win -> DataCell(stringResource(R.string.result_win), Modifier.width(m.resultWidth), semantic.win)
-            GameCardTone.Lose -> DataCell(stringResource(R.string.result_lose), Modifier.width(m.resultWidth), semantic.lose)
-            GameCardTone.Finished, GameCardTone.Unknown -> DataCell(stringResource(R.string.result_finished), Modifier.width(m.resultWidth), neutral)
-            GameCardTone.Unfinished -> DataCell(stringResource(R.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
+            GameCardTone.Win -> DataCell(stringResource(Res.string.result_win), Modifier.width(m.resultWidth), semantic.win)
+            GameCardTone.Lose -> DataCell(stringResource(Res.string.result_lose), Modifier.width(m.resultWidth), semantic.lose)
+            GameCardTone.Finished, GameCardTone.Unknown -> DataCell(stringResource(Res.string.result_finished), Modifier.width(m.resultWidth), neutral)
+            GameCardTone.Unfinished -> DataCell(stringResource(Res.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
         }
         DataCell(scoreCell(group.scoreAfter), Modifier.width(m.scoreWidth))
         DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth))
@@ -498,7 +499,7 @@ private fun KdaLine(own: MatchEntity, secondary: Color = Color.Unspecified) {
     if (own.kill == null && own.death == null && own.assist == null) return
     Text(
         stringResource(
-            R.string.records_match_kda,
+            Res.string.records_match_kda,
             own.kill?.toString() ?: "—",
             own.death?.toString() ?: "—",
             own.assist?.toString() ?: "—",
@@ -512,10 +513,10 @@ private fun KdaLine(own: MatchEntity, secondary: Color = Color.Unspecified) {
 @Composable
 private fun ResultTagForResult(result: String?) {
     val labelRes = when (result) {
-        "WIN" -> R.string.result_win
-        "LOSE" -> R.string.result_lose
-        "FINISHED" -> R.string.result_finished
-        "UNFINISHED" -> R.string.result_unfinished
+        "WIN" -> Res.string.result_win
+        "LOSE" -> Res.string.result_lose
+        "FINISHED" -> Res.string.result_finished
+        "UNFINISHED" -> Res.string.result_unfinished
         else -> null
     }
     if (labelRes != null) {
@@ -544,7 +545,7 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
             Text(
-                stringResource(R.string.records_detail_title, at.monthValue, at.dayOfMonth, formatClock(group.playAt)),
+                stringResource(Res.string.records_detail_title, at.monthValue, at.dayOfMonth, formatClock(group.playAt)),
                 style = MaterialTheme.typography.titleMedium,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -574,7 +575,7 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
                 horizontalArrangement = Arrangement.End,
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.records_close))
+                    Text(stringResource(Res.string.records_close))
                 }
             }
         }

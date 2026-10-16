@@ -48,15 +48,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gimw.arco.R
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.ArcoSnackbarHost
 import kotlinx.coroutines.launch
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,10 +72,9 @@ fun LoginScreen(
     val saving by viewModel.qrSaving.collectAsStateWithLifecycle()
 
     // 保存二维码的反馈走本页 Scaffold 的 Snackbar；stringResource 是 @Composable，
-    // 协程内拿不到，经 LocalContext 在回调里取格式化文案。
+    // 🔴 W4：协程里改用 suspend 的 compose.resources.getString（原经 LocalContext.getString 的 Android 通路已随迁入 CMP 消失）。
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     // 首登墙没有上一级，不接管返回键（保持系统默认=退出应用）；叠加层返回=取消添加
     BackHandler(enabled = addAccount) { onCancel?.invoke() }
@@ -85,7 +86,7 @@ fun LoginScreen(
                     Text(
                         stringResource(
                             // F2 项3.4：非加号态顶栏显示「Arco」（原为「扫码登录」，两文本互换）
-                            if (addAccount) R.string.account_add else R.string.login_title
+                            if (addAccount) Res.string.account_add else Res.string.login_title
                         )
                     )
                 },
@@ -94,7 +95,7 @@ fun LoginScreen(
                         IconButton(onClick = { onCancel?.invoke() }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
+                                contentDescription = stringResource(Res.string.action_back),
                             )
                         }
                     }
@@ -115,7 +116,7 @@ fun LoginScreen(
             if (!addAccount) {
                 Text(
                     // F2 项3.4：与顶栏互换，卡上方显示「扫码登录」
-                    stringResource(R.string.login_qr_title),
+                    stringResource(Res.string.login_qr_title),
                     style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                 )
@@ -123,7 +124,7 @@ fun LoginScreen(
 
             if (expired) {
                 Text(
-                    stringResource(R.string.login_expired_notice),
+                    stringResource(Res.string.login_expired_notice),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
@@ -173,8 +174,8 @@ fun LoginScreen(
                         scope.launch {
                             val message = when (val outcome = viewModel.saveQrToAlbum()) {
                                 is QrSaveOutcome.Success ->
-                                    context.getString(
-                                        R.string.toast_saved_to_album_path,
+                                    getString(
+                                        Res.string.toast_saved_to_album_path,
                                         outcome.albumPath,
                                     )
                                 is QrSaveOutcome.Failure -> outcome.message
@@ -191,7 +192,7 @@ fun LoginScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(stringResource(R.string.login_qr_save))
+                    Text(stringResource(Res.string.login_qr_save))
                 }
 
                 // 右：刷新二维码（F2 项3.2：删左侧图标，仅文本「刷新」），enabled 规则与现状一致
@@ -201,7 +202,7 @@ fun LoginScreen(
                     // 二维码待扫 / 失败（含过期）态都允许点；已扫待确认、Checking/Finalizing 时禁用。
                     enabled = (qr != null && !qr.scanned) || failed != null,
                 ) {
-                    Text(stringResource(R.string.action_regenerate))
+                    Text(stringResource(Res.string.action_regenerate))
                 }
             }
 
@@ -228,7 +229,7 @@ private fun QrFace(qr: LoginUiState.Qr, viewModel: LoginViewModel) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Image(
             bitmap = bitmap.asImageBitmap(),
-            contentDescription = stringResource(R.string.login_qr_image_desc),
+            contentDescription = stringResource(Res.string.login_qr_image_desc),
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Fit,
         )
@@ -250,11 +251,11 @@ private fun QrFace(qr: LoginUiState.Qr, viewModel: LoginViewModel) {
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        stringResource(R.string.login_qr_scanned_badge),
+                        stringResource(Res.string.login_qr_scanned_badge),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        stringResource(R.string.login_qr_scanned_confirm),
+                        stringResource(Res.string.login_qr_scanned_confirm),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -268,12 +269,12 @@ private fun QrFace(qr: LoginUiState.Qr, viewModel: LoginViewModel) {
 @Composable
 private fun statusBlockText(state: LoginUiState): String {
     val status = when (state) {
-        LoginUiState.Checking -> stringResource(R.string.login_status_generating)
+        LoginUiState.Checking -> stringResource(Res.string.login_status_generating)
         is LoginUiState.Qr -> stringResource(
-            if (state.scanned) R.string.login_status_scanned else R.string.login_status_waiting
+            if (state.scanned) Res.string.login_status_scanned else Res.string.login_status_waiting
         )
-        LoginUiState.Finalizing -> stringResource(R.string.login_status_finalizing)
-        is LoginUiState.LoggedIn -> stringResource(R.string.login_status_success)
+        LoginUiState.Finalizing -> stringResource(Res.string.login_status_finalizing)
+        is LoginUiState.LoggedIn -> stringResource(Res.string.login_status_success)
         is LoginUiState.Failed -> stringResource(state.messageRes)
     }
     return status

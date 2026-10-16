@@ -37,7 +37,6 @@ import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
-import com.gimw.arco.R
 import com.gimw.arco.ui.navigation.ArcoNavHost
 import com.gimw.arco.ui.sync.CloudRestore
 import com.gimw.arco.ui.sync.CloudStatus
@@ -61,6 +60,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 class GateViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -356,7 +359,13 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             if (target) {
                 KeepAliveSchedule.schedule(getApplication())
                 if (!openAutostartSettings(getApplication())) {
-                    Toast.makeText(getApplication(), R.string.autostart_on_toast, Toast.LENGTH_SHORT).show()
+                    // 🔴 W4：Toast 在 viewModelScope 协程（非组合）里，文案用 suspend 的
+                    //    compose.resources.getString 取；原「Toast(int resid)」这条框架通路已随文案迁入 CMP 而消失。
+                    Toast.makeText(
+                        getApplication(),
+                        getString(Res.string.autostart_on_toast),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
         }

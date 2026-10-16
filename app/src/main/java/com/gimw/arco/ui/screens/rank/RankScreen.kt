@@ -36,14 +36,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gimw.arco.R
 import com.gimw.arco.domain.rank.RankTables
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
@@ -55,6 +52,11 @@ import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 import com.gimw.arco.ui.theme.LocalSemanticColors
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.DrawableResource
 
 private const val EM_DASH = "—"
 private const val SECONDS_PER_HOUR = 3600L
@@ -160,19 +162,19 @@ private fun HeroCard(hero: RankHero?) {
         ) {
             rank?.let {
                 Image(
-                    painter = painterResource(id = heroBadgeResOf(it.tier)),
+                    painter = painterResource(heroBadgeResOf(it.tier)),
                     contentDescription = null,
                     modifier = Modifier.size(HeroBadgeSize),
                 )
             }
             Text(
-                text = rank?.let { stringResource(R.string.rank_hero_tier_star, tierNameOf(it.tier), it.star) } ?: EM_DASH,
+                text = rank?.let { stringResource(Res.string.rank_hero_tier_star, tierNameOf(it.tier), it.star) } ?: EM_DASH,
                 style = MaterialTheme.typography.titleLarge,
                 color = rank?.let { tierColorOf(it.tier) } ?: Color.Unspecified,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = hero?.score?.let { stringResource(R.string.rank_hero_score, it) } ?: EM_DASH,
+                text = hero?.score?.let { stringResource(Res.string.rank_hero_score, it) } ?: EM_DASH,
                 style = MaterialTheme.typography.headlineMedium.tabularNumbers(),
             )
             heroMetaText(hero)?.let { meta ->
@@ -193,7 +195,7 @@ private fun heroMetaText(hero: RankHero?): String? {
     val parts = buildList {
         hero?.seasonName?.let { add(it) }
         hero?.versionLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
-        hero?.seasonLeftSeconds?.let { add(stringResource(R.string.rank_season_left, seasonLeftValueText(it))) }
+        hero?.seasonLeftSeconds?.let { add(stringResource(Res.string.rank_season_left, seasonLeftValueText(it))) }
     }
     return if (parts.isEmpty()) null else parts.joinToString(separator = " · ")
 }
@@ -203,9 +205,9 @@ private fun heroMetaText(hero: RankHero?): String? {
 private fun seasonLeftValueText(leftSeconds: Long): String {
     val seconds = leftSeconds.coerceAtLeast(0L)
     return if (seconds >= SECONDS_PER_DAY) {
-        stringResource(R.string.rank_season_left_days, seconds / SECONDS_PER_DAY)
+        stringResource(Res.string.rank_season_left_days, seconds / SECONDS_PER_DAY)
     } else {
-        stringResource(R.string.rank_season_left_hours, seconds / SECONDS_PER_HOUR)
+        stringResource(Res.string.rank_season_left_hours, seconds / SECONDS_PER_HOUR)
     }
 }
 
@@ -219,7 +221,7 @@ private fun NextStarCard(next: RankNextStar) {
         ) {
             if (next.atCap) {
                 Text(
-                    text = stringResource(R.string.rank_cap_reached),
+                    text = stringResource(Res.string.rank_cap_reached),
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
@@ -236,7 +238,7 @@ private fun NextStarCard(next: RankNextStar) {
                 val remaining = next.remainingScore
                 Text(
                     text = if (target != null && remaining != null) {
-                        stringResource(R.string.rank_next_star, tierNameOf(target.tier), target.star, remaining)
+                        stringResource(Res.string.rank_next_star, tierNameOf(target.tier), target.star, remaining)
                     } else {
                         EM_DASH
                     },
@@ -260,18 +262,18 @@ private fun MetricsRow(state: RankUiState) {
         horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
         MetricTile(
-            label = stringResource(R.string.rank_metric_best),
-            value = best?.let { stringResource(R.string.rank_hero_tier_star, tierNameOf(it.tier), it.star) } ?: EM_DASH,
+            label = stringResource(Res.string.rank_metric_best),
+            value = best?.let { stringResource(Res.string.rank_hero_tier_star, tierNameOf(it.tier), it.star) } ?: EM_DASH,
             valueColor = scheme.onSurface,
             modifier = Modifier.weight(1f),
         )
         MetricTile(
-            label = stringResource(R.string.rank_metric_delta),
+            label = stringResource(Res.string.rank_metric_delta),
             value = when {
                 delta == null -> EM_DASH
-                delta > 0 -> stringResource(R.string.rank_delta_up, delta)
-                delta < 0 -> stringResource(R.string.rank_delta_down, -delta)
-                else -> stringResource(R.string.rank_delta_flat, delta)
+                delta > 0 -> stringResource(Res.string.rank_delta_up, delta)
+                delta < 0 -> stringResource(Res.string.rank_delta_down, -delta)
+                else -> stringResource(Res.string.rank_delta_flat, delta)
             },
             valueColor = when {
                 delta == null || delta == 0L -> scheme.onSurface
@@ -322,7 +324,7 @@ private fun HistoryCard(history: List<RankHistoryEntry>) {
             modifier = Modifier.fillMaxWidth().padding(ArcoSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
-            Text(stringResource(R.string.rank_history_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(Res.string.rank_history_title), style = MaterialTheme.typography.titleMedium)
             history.forEach { entry -> HistoryRow(entry) }
         }
     }
@@ -347,13 +349,13 @@ private fun HistoryRow(entry: RankHistoryEntry) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = stringResource(R.string.rank_hero_tier_star, tierNameOf(entry.rank.tier), entry.rank.star),
+            text = stringResource(Res.string.rank_hero_tier_star, tierNameOf(entry.rank.tier), entry.rank.star),
             style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
             color = tierColorOf(entry.rank.tier),
             maxLines = 1,
         )
         Text(
-            text = stringResource(R.string.rank_history_score, entry.endScore),
+            text = stringResource(Res.string.rank_history_score, entry.endScore),
             style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -376,7 +378,7 @@ private fun EmptyBody() {
             modifier = Modifier.size(48.dp),
         )
         Text(
-            text = stringResource(R.string.rank_empty_no_record),
+            text = stringResource(Res.string.rank_empty_no_record),
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
@@ -392,7 +394,7 @@ private fun LoadingBody() {
     ) {
         CircularProgressIndicator()
         Text(
-            text = stringResource(R.string.home_loading_local),
+            text = stringResource(Res.string.home_loading_local),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -400,14 +402,14 @@ private fun LoadingBody() {
 }
 
 // ── 徽章资源映射：英雄区用大卡图（历届行与首页共用 ui/components/RankBadge）──
-private fun heroBadgeResOf(tier: Int): Int = when (RankTables.TIER_KEY_EN.getOrNull(tier)) {
-    "nova" -> R.drawable.rank_card_nova
-    "backbone" -> R.drawable.rank_card_backbone
-    "elite" -> R.drawable.rank_card_elite
-    "grandmaster" -> R.drawable.rank_card_grandmaster
-    "master" -> R.drawable.rank_card_master
-    "legend" -> R.drawable.rank_card_legend
-    else -> R.drawable.rank_card_rookie
+private fun heroBadgeResOf(tier: Int): DrawableResource = when (RankTables.TIER_KEY_EN.getOrNull(tier)) {
+    "nova" -> Res.drawable.rank_card_nova
+    "backbone" -> Res.drawable.rank_card_backbone
+    "elite" -> Res.drawable.rank_card_elite
+    "grandmaster" -> Res.drawable.rank_card_grandmaster
+    "master" -> Res.drawable.rank_card_master
+    "legend" -> Res.drawable.rank_card_legend
+    else -> Res.drawable.rank_card_rookie
 }
 
 /** 宽屏（≥600dp）把内容宽度夹到 600dp，窄页满宽（与其他页一致）。 */

@@ -16,7 +16,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.gimw.arco.R
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -25,6 +24,9 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.gimw.arco.shared.generated.Res
+import com.gimw.arco.shared.generated.*
+import org.jetbrains.compose.resources.getString
 
 /** 相册子目录名：应用自有命名（非系统目录，父目录走 Environment 常量），Arco 仅中文不做 i18n */
 const val ARCO_ALBUM_NAME: String = "Arco"
@@ -58,29 +60,35 @@ class QrImageSaver(private val context: Context) {
      *
      * @return Q+ 为 MediaStore 条目 uri（登录成功后靠它删除，R-08）；API 24-28 恒返回 null
      */
-    suspend fun saveBitmap(bitmap: Bitmap, baseName: String): Uri? = withContext(Dispatchers.IO) {
-        val bytes = ByteArrayOutputStream().use { out ->
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                throw IOException(context.getString(R.string.toast_save_failed))
+    suspend fun saveBitmap(bitmap: Bitmap, baseName: String): Uri? {
+        // 🔴 W4：文案入 CMP ⇒ 失败文案用 suspend 的 compose.resources.getString 取，
+        //    且必须在切进 Dispatchers.IO **之前**取（它要 CompositionLocal 里的 ResourceReader），
+        //    再作为实参传给下面的非 suspend 落盘私有方法 ⇒ 这些方法的签名与异常语义不变。
+        val failureText = getString(Res.string.toast_save_failed)
+        return withContext(Dispatchers.IO) {
+            val bytes = ByteArrayOutputStream().use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    throw IOException(failureText)
+                }
+                out.toByteArray()
             }
-            out.toByteArray()
+            persist(bytes, "$baseName.png", failureText)
         }
-        persist(bytes, "$baseName.png")
     }
 
     /** 两条落盘路径共用：Q+ 走 MediaStore 代理写入，API 24-28 走公共目录 + MediaScanner */
-    private fun persist(bytes: ByteArray, fileName: String): Uri? =
+    private fun persist(bytes: ByteArray, fileName: String, failureText: String): Uri? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveScoped(bytes, fileName)
+            saveScoped(bytes, fileName, failureText)
         } else {
-            savePublicDirectory(bytes, fileName)
+            savePublicDirectory(bytes, fileName, failureText)
         }
 
     /**
      * Q+：IS_PENDING 建条目 → 写流 → 转正；任何异常回滚删条目，不留半张图。
      * 返回条目 uri —— 登录成功后要靠它 delete。
      */
-    private fun saveScoped(bytes: ByteArray, fileName: String): Uri? {
+    private fun saveScoped(bytes: ByteArray, fileName: String, failureText: String): Uri? {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
@@ -89,10 +97,10 @@ class QrImageSaver(private val context: Context) {
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IOException(context.getString(R.string.toast_save_failed))
+            ?: throw IOException(failureText)
         try {
             val output = resolver.openOutputStream(uri)
-                ?: throw IOException(context.getString(R.string.toast_save_failed))
+                ?: throw IOException(failureText)
             output.use { it.write(bytes) }
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -108,17 +116,17 @@ class QrImageSaver(private val context: Context) {
      * API 24-28：File + MediaScanner 落盘，没有可返回的 MediaStore uri，恒返回 null。
      * 先校验 WRITE_EXTERNAL_STORAGE 已授予（Manifest 已用 maxSdkVersion=28 限定）。
      */
-    private fun savePublicDirectory(bytes: ByteArray, fileName: String): Uri? {
+    private fun savePublicDirectory(bytes: ByteArray, fileName: String, failureText: String): Uri? {
         if (context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            throw IOException(context.getString(R.string.toast_save_failed))
+            throw IOException(failureText)
         }
         @Suppress("DEPRECATION")
         val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
         val dir = File(pictures, "$ARCO_ALBUM_NAME/$QR_SUBDIR_NAME")
         if (!dir.exists() && !dir.mkdirs()) {
-            throw IOException(context.getString(R.string.toast_save_failed))
+            throw IOException(failureText)
         }
         val file = File(dir, fileName)
         file.writeBytes(bytes)
