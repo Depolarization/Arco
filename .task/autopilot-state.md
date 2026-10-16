@@ -8,10 +8,12 @@
 > 🔴 **用户 2026-10-16 20:41 明确裁决：按 A 继续推进到 W9**（口径：主要重写平台适配部分代码）。
 > 且要求：**W7 新开发部分开工前先出设计草案给用户过目**。汇报一律用「搬迁/重构/新开发」三分账。
 
-- 当前：**W6-APP-SHELL ✅ 已由主代理验证完成**（无需子代理：壳已极薄）；下一单 = **W7（新开发）**
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7（待用户 4 点裁决；未回则按推荐值执行并标「默认生效」）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W7a-DESKTOP-ADAPTERS 进行中**（后台 task `faoGsV`；桌面平台适配器 8 项：PlatformEnv / DPAPI 凭据 / device_id / SyncOrchestrator / PeerRepository / DB 路径 / ArcoLog / 二维码）
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7a 🔄 → W7b（桌面 IO+图片）→ W7c（桌面壳）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：无进行中任务（W7 未派）
+- 守候登记：已 `--wait-done W7a-DESKTOP-ADAPTERS`（丢失则重登记）
+- 🔴 **W7 四点裁决按推荐值「默认生效」**（用户裁决 A 继续推进，未逐条回复）：① `%APPDATA%\Arco` ② 不引 Coil 3（OkHttp+Skia）③ 复用 Android versionName ④ QR 登录同 Android
+- 🔴 **W7 已实测可用的依赖版本**：JNA `5.19.1` · zxing `3.5.3`
 - 🔴 **W6 验证实测**：`:app:lintDebug` **0 error** · `:app:assembleRelease` **4.31 MB**（spec 要求 4–6 MB）· 竖屏锁保留 · 云盐 0 · `:app` 收敛为 **17 文件**（壳 2 + 不移植清单 15）
 - 🔴 **W6 spec 描述已更正**：原写「`:app` 保留 android actual 实现」与三模块架构矛盾（actual 属 `:shared/androidMain`，实测 20 文件）
 - 🔴 **「干完不收工」已出现 2 次**（W4、W5b）⇒ 判据 = 探针已写「判定」+ 工作区干净 + 无新 commit ⇒ 主代理 `Stop-Process`。
