@@ -79,3 +79,9 @@ private object Keys {
     /** 动态键：每个 gameUid 一条上次云端同步时刻。 */
     fun cloudSyncAt(gameUid: String) = longPreferencesKey("cloud_sync_at_$gameUid")
 }
+
+/**
+ * 🔴 W5b：`Any?` 容错工厂（照 `ArcoDatabase.getInstance` 先例，语义同 [com.gimw.arco.data.window.WindowPreferences]）：
+ * androidMain actual 传 Context 就用它、传平台无关句柄则回退已装 application Context；desktopMain actual 忽略参数。
+ */
+expect fun SettingsPreferences(context: Any? = null): SettingsPreferences

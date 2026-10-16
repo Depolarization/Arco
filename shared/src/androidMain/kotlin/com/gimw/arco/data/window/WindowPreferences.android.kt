@@ -4,8 +4,9 @@ package com.gimw.arco.data.window
 import android.content.Context
 import com.gimw.arco.platform.AndroidPlatformEnv
 import com.gimw.arco.platform.ArcoRuntime
+import com.gimw.arco.platform.appContextOf
 
-fun WindowPreferences(context: Context): WindowPreferences {
-    ArcoRuntime.install(AndroidPlatformEnv(context))
+actual fun WindowPreferences(context: Any?): WindowPreferences {
+    if (context is Context) ArcoRuntime.install(AndroidPlatformEnv(context))
     return WindowPreferences()
 }

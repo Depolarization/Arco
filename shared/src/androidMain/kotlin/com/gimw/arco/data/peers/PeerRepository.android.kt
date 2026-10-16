@@ -11,11 +11,13 @@ import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.domain.sync.CloudSyncInterval
+import com.gimw.arco.platform.appContextOf
 import kotlinx.coroutines.flow.first
 
 // ------------------------------------------------------------------ Android 接线
-// 🔴 W3c：PeerRepository 类 + 映射纯函数已迁 :shared(jvmSharedMain)；本接线块依赖 SyncOrchestrator
-//    （org.json 解析链，暂留 :app）与 Context 建库/取设置，故随 SyncOrchestrator 一并留在 :app。
+// 🔴 W5b：本接线块由 :app 迁入 :shared/androidMain——它依赖的 SyncOrchestrator / CloudAccess /
+//    CloudBaseGateway / ArcoDatabase / SettingsPreferences 都已在 shared，records 屏（jvmSharedMain）
+//    也要能装配它。装配逻辑与迁移前逐行一致，仅 Context 来源改为 [appContextOf]（Any? 容错）。
 
 private class RoomPeerStore(context: Context) : PeerStore {
 
@@ -33,8 +35,8 @@ private class RoomPeerStore(context: Context) : PeerStore {
         database.profileDao().uidsWithData().toSet()
 }
 
-fun createPeerRepository(context: Context): PeerRepository {
-    val app = context.applicationContext
+actual fun createPeerRepository(context: Any?): PeerRepository {
+    val app = appContextOf(context)
     val settings = SettingsPreferences(app)
     val gateway: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl())
     return PeerRepository(

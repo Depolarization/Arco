@@ -125,3 +125,10 @@ internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long)
         fetchedAt = nowSec,
     )
 }
+
+/**
+ * 🔴 W5b：同玩拉取的组件装配工厂，从 `:app` 提升为 expect（共享 records 屏 ViewModel 要在 desktop 侧可见）：
+ *  • androidMain actual = 原 `:app` 接线逐行照搬（Room 落库 + 云通道判据 + 复用同步链路的 home_info）；
+ *  • desktopMain actual = 占位（桌面同玩链路 W7 实装），只求可编译。
+ */
+expect fun createPeerRepository(context: Any? = null): PeerRepository

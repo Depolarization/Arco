@@ -16,6 +16,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import com.gimw.arco.platform.appContextOf
 
 /**
  * 凭据加密存储：Android Keystore 内的 AES-256-GCM 对称密钥 + SharedPreferences 密文。
@@ -446,9 +447,11 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
 }
 
 /**
- * `CredentialStore(app)` 调用点入口（AppGate / RecordsViewModel / SyncOrchestrator / PeerRepository 均禁改或留 :app）。
- * 类名 + 同名工厂函数并存 ⇒ 跨源集 `import com.gimw.arco.data.auth.CredentialStore` 同时带入接口与本函数，
- * `CredentialStore(context)` 解析到此工厂（接口无构造器），返回 [CredentialStore]（实际 [AndroidCredentialStore]）。
- * 先例：W3a `LocalRepository(context)`。
+ * `CredentialStore(app)` 调用点入口（AppGate / SyncOrchestrator / 共享 records 屏 ViewModel）。
+ * 接口 + 同名工厂函数并存 ⇒ `import com.gimw.arco.data.auth.CredentialStore` 同时带入接口与本函数，
+ * `CredentialStore(context)` 解析到此工厂（接口无构造器）。
+ *
+ * 🔴 W5b：参数放宽为 `Any?`（expect 契约在 jvmSharedMain）——:app 传 `Application`（本身是 Context）行为逐字不变；
+ * 共享 UI 传平台无关句柄时回退到 [com.gimw.arco.platform.appContextOf]（AndroidPlatformEnv 安装的 application Context）。
  */
-fun CredentialStore(context: Context): CredentialStore = AndroidCredentialStore(context)
+actual fun CredentialStore(context: Any?): CredentialStore = AndroidCredentialStore(appContextOf(context))

@@ -142,3 +142,12 @@ fun seasonCoversToday(wholeStart: Long?, wholeEnd: Long?, today: LocalDate, boun
     val to = gameDay(end, boundaryHour)
     return !today.isBefore(from) && !today.isAfter(to)
 }
+
+/**
+ * 🔴 W5b：`Any?` 容错工厂（照 `ArcoDatabase.getInstance` / `createSyncOrchestrator` 先例）。
+ *  • androidMain actual：传 Context 就用它（`Application` 也是 Context，:app 既有 `WindowPreferences(app)` 零改动）；
+ *    传平台无关句柄（共享 UI 只能给 `ArcoRuntime.platform`）则回退到已装的 application Context。
+ *  • desktopMain actual：忽略参数，先确保 [com.gimw.arco.platform.ArcoRuntime] 装了 DesktopPlatformEnv。
+ */
+expect fun WindowPreferences(context: Any? = null): WindowPreferences
+

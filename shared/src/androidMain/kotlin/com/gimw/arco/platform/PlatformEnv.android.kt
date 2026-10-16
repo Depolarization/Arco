@@ -8,6 +8,25 @@ import android.widget.Toast
 import androidx.datastore.preferences.preferencesDataStoreFile
 
 /**
+ * 🔴 W5b：androidMain 各 `Any?` 容错工厂共用的「取应用 Context」口径。
+ *
+ * 共享 UI（jvmSharedMain）没有 `LocalContext`，只能把平台无关句柄（[PlatformEnv]，甚至 null）传给
+ * 同名工厂 ⇒ 工厂必须能从别处拿到真正的 Context。[AndroidPlatformEnv] 在 `ArcoRuntime.install` 的唯一入口
+ * 记下 applicationContext（其内部本就是它），工厂据此兜底；兜底也取不到 = 壳还没装就构造依赖 ⇒ fail-fast。
+ */
+@Volatile
+private var appContextHolder: Context? = null
+
+internal fun appContextOf(context: Any?): Context =
+    if (context is Context) {
+        context.applicationContext.also { appContextHolder = it }
+    } else {
+        requireNotNull(appContextHolder) {
+            "Android 侧工厂未拿到 Context 且 PlatformEnv 尚未安装：请先在壳侧用 Context 构造任一依赖"
+        }
+    }
+
+/**
  * Android 平台环境 actual。持 applicationContext，路径/版本/openUrl/toast 全部由它派生。
  *
  * 🔴 [dataStorePath] 直接复用 AndroidX `preferencesDataStore(name=...)` 委托同一份 `preferencesDataStoreFile`，
@@ -15,7 +34,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
  */
 class AndroidPlatformEnv(context: Context) : PlatformEnv {
 
-    private val app = context.applicationContext
+    private val app = context.applicationContext.also { appContextHolder = it }
 
     override val platformName: String = "android"
 

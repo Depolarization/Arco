@@ -6,8 +6,9 @@ package com.gimw.arco.data.settings
 import android.content.Context
 import com.gimw.arco.platform.AndroidPlatformEnv
 import com.gimw.arco.platform.ArcoRuntime
+import com.gimw.arco.platform.appContextOf
 
-fun SettingsPreferences(context: Context): SettingsPreferences {
-    ArcoRuntime.install(AndroidPlatformEnv(context))
+actual fun SettingsPreferences(context: Any?): SettingsPreferences {
+    if (context is Context) ArcoRuntime.install(AndroidPlatformEnv(context))
     return SettingsPreferences()
 }

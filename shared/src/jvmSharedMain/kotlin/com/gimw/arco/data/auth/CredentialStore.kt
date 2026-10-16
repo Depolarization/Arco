@@ -42,3 +42,12 @@ interface CredentialStore {
     /** 清除指定账户（默认活跃账户）的密文与密钥；若为活跃账户一并清活跃键。 */
     suspend fun clear(accountKey: String? = null)
 }
+
+/**
+ * 🔴 W5b：`Any?` 容错工厂（原 androidMain `CredentialStore(context: Context)` 提升为 expect，照 `ArcoDatabase.getInstance` 先例）。
+ *
+ * 共享 UI（records 屏）只能传平台无关句柄 ⇒
+ *  • androidMain actual：传 Context 就用它（:app 既有 `CredentialStore(app)` 零改动），否则回退已装 application Context；
+ *  • desktopMain actual：占位实现，保证可编译；真存取（DPAPI/文件）留 W7。
+ */
+expect fun CredentialStore(context: Any? = null): CredentialStore

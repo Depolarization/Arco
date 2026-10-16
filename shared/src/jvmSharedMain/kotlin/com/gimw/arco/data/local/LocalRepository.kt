@@ -169,3 +169,10 @@ class LocalRepository(private val database: ArcoDatabase) {
             database.matchDao().pendingCloud(gameUid)
         }
 }
+
+/**
+ * 🔴 W5b：`Any?` 容错工厂（原 androidMain `LocalRepository(context: Context)` 提升为 expect，
+ * 语义同 [com.gimw.arco.data.window.WindowPreferences]）：androidMain actual 传 Context 就用它、
+ * 传平台无关句柄则回退已装 application Context；desktopMain actual 用桌面端 ArcoDatabase 单例。
+ */
+expect fun LocalRepository(context: Any? = null): LocalRepository
