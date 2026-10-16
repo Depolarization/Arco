@@ -1,6 +1,6 @@
 package com.gimw.arco.data.gateway
 
-import android.util.Log
+import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -92,17 +92,17 @@ class LevelFullInfoClient(
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    Log.w(TAG, "full/info HTTP ${response.code}")
+                    ArcoLog.w(TAG, "full/info HTTP ${response.code}")
                     return@use null
                 }
                 val text = response.body?.string()
                 if (text.isNullOrEmpty()) {
-                    Log.w(TAG, "full/info 空响应")
+                    ArcoLog.w(TAG, "full/info 空响应")
                     return@use null
                 }
                 val root = JSONObject(text)
                 if (root.optInt("retcode", -1) != RET_OK) {
-                    Log.w(TAG, "full/info retcode=${root.opt("retcode")}")
+                    ArcoLog.w(TAG, "full/info retcode=${root.opt("retcode")}")
                     return@use null
                 }
                 // 真实信封（2026-10-10 探针 probe_menggong_tier.py 实证）：
@@ -112,16 +112,16 @@ class LevelFullInfoClient(
                     ?.optJSONObject("resp_map")
                     ?.optJSONObject("game_record")
                 if (envelope == null) {
-                    Log.w(TAG, "full/info 缺 data.resp_map.game_record")
+                    ArcoLog.w(TAG, "full/info 缺 data.resp_map.game_record")
                     null
                 } else if (envelope.optInt("retcode", -1) != RET_OK) {
-                    Log.w(TAG, "full/info inner retcode=${envelope.opt("retcode")}")
+                    ArcoLog.w(TAG, "full/info inner retcode=${envelope.opt("retcode")}")
                     null
                 } else {
                     val payload = envelope.optJSONObject("data")
                         ?.optJSONObject("get_game_record_response")
                     if (payload == null) {
-                        Log.w(TAG, "full/info 缺 get_game_record_response")
+                        ArcoLog.w(TAG, "full/info 缺 get_game_record_response")
                         null
                     } else {
                         FullInfo(
@@ -136,7 +136,7 @@ class LevelFullInfoClient(
             throw e
         } catch (e: Exception) {
             // 含 IOException / JSONException：best-effort 返回 null，不抛出打断主链路。
-            Log.w(TAG, "full/info 失败：${e.javaClass.simpleName}")
+            ArcoLog.w(TAG, "full/info 失败：${e.javaClass.simpleName}")
             null
         }
     }
