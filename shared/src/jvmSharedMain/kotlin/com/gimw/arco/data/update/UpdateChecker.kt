@@ -45,16 +45,33 @@ class UpdateChecker(
         }
     }
 
+    /**
+     * 当前平台名；**未安装平台环境时返回 null**（纯 JVM 单测不装 `ArcoRuntime`）。
+     * 🔴 调用方必须把 null 当「不知道平台 ⇒ 不过滤」处理，否则会在单测里 fail-fast。
+     */
+    private fun currentPlatformOrNull(): String? =
+        runCatching { com.gimw.arco.platform.ArcoRuntime.platform.platformName }.getOrNull()
+
     private fun evaluateMirrorResult(info: RemoteUpdateInfo, source: String): UpdateResult {
-        if (info.versionName.isNotEmpty()) {
-            return if (isNewerVersion(info.versionName, currentVersionName)) {
-                UpdateResult.Available(info, source)
+        // 🔴 P2-8 修正（与 evaluateReleaseResult 同一规则）：`update.json` 的 links 带 platform，
+        //    原先原样透出 ⇒ 桌面端会看到「安卓版下载」这类本平台用不了的条目。
+        //    规则：**本平台有专属链接 ⇒ 只出这些**；否则（含取不到平台名）⇒ 全部透出（绝不让人无路可走）。
+        val platform = currentPlatformOrNull()
+        val scoped = if (platform != null) {
+            val mine = info.links.filter { it.platform == platform }
+            if (mine.isNotEmpty()) info.copy(links = mine) else info
+        } else {
+            info
+        }
+        if (scoped.versionName.isNotEmpty()) {
+            return if (isNewerVersion(scoped.versionName, currentVersionName)) {
+                UpdateResult.Available(scoped, source)
             } else {
                 UpdateResult.UpToDate(currentVersionName)
             }
         }
-        return if (info.versionCode > currentVersionCode) {
-            UpdateResult.Available(info, source)
+        return if (scoped.versionCode > currentVersionCode) {
+            UpdateResult.Available(scoped, source)
         } else {
             UpdateResult.UpToDate(currentVersionName)
         }
@@ -67,10 +84,26 @@ class UpdateChecker(
             return UpdateResult.UpToDate(currentVersionName)
         }
         val htmlUrl = release.htmlUrl ?: UpdateMirror.RELEASES_URL
-        val links = listOf(
-            UpdateLink(platform = "android", label = "安卓版", url = htmlUrl),
-            UpdateLink(platform = "windows", label = "Windows 版", url = htmlUrl),
-        )
+        // 🔴 P2-8 修正：原实现**同时**给出 android + windows 两条链接，且 URL 都指向同一个
+        //    GitHub release 页 ⇒ 桌面端会看到「Windows 版」点进去却只放着 APK（误导）。
+        //    改为**只出本平台**的一条链接；取不到平台名（纯 JVM 单测未装 ArcoRuntime）时
+        //    保持原两条，避免在单测里 fail-fast。将来把绿色 ZIP 挂到同一 release 资产后，
+        //    桌面端点它即达对应产物（发布流程见 W9 探针 §7）。
+        val platform = currentPlatformOrNull()
+        val links = if (platform != null) {
+            listOf(
+                UpdateLink(
+                    platform = platform,
+                    label = if (platform == "windows") "Windows 版" else "安卓版",
+                    url = htmlUrl,
+                ),
+            )
+        } else {
+            listOf(
+                UpdateLink(platform = "android", label = "安卓版", url = htmlUrl),
+                UpdateLink(platform = "windows", label = "Windows 版", url = htmlUrl),
+            )
+        }
         val info = RemoteUpdateInfo(
             versionName = tag,
             versionCode = 0,
