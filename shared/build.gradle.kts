@@ -15,10 +15,17 @@ plugins {
 kotlin {
     // JVM 族两端对齐 :app 的 jvmTarget 17（不启 toolchain，本机只有 JDK 11/21）
     androidTarget {
-        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+            // expect/actual object（ArcoLog 等 W3b 平台契约）在 Kotlin 2.1 仍标 Beta，会刷 KT-61573 警告；显式放行。
+            freeCompilerArgs.add("-Xexpect-actual-classes")
+        }
     }
     jvm("desktop") {
-        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+            freeCompilerArgs.add("-Xexpect-actual-classes")
+        }
     }
 
     sourceSets {
@@ -32,6 +39,11 @@ kotlin {
         val jvmSharedTest by creating { dependsOn(commonTest) }
         val androidMain by getting {
             dependsOn(jvmSharedMain)
+            // Android 平台壳的 DataStore：平台环境用 `preferencesDataStoreFile` 复用既有委托的落点，
+            // 保证迁移到 preferences-core 后与老用户盘上 pb 文件逐字节同路径（设置不丢）。
+            dependencies {
+                implementation("androidx.datastore:datastore-preferences:1.1.1")
+            }
         }
         val desktopMain by getting {
             dependsOn(jvmSharedMain)
