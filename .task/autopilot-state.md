@@ -8,14 +8,13 @@
 > 🔴 **用户 2026-10-16 20:41 明确裁决：按 A 继续推进到 W9**（口径：主要重写平台适配部分代码）。
 > 且要求：**W7 新开发部分开工前先出设计草案给用户过目**。汇报一律用「搬迁/重构/新开发」三分账。
 
-- 当前：**W7a-DESKTOP-ADAPTERS 进行中**（后台 task `faoGsV`；桌面平台适配器 8 项：PlatformEnv / DPAPI 凭据 / device_id / SyncOrchestrator / PeerRepository / DB 路径 / ArcoLog / 二维码）
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7a 🔄 → W7b（桌面 IO+图片）→ W7c（桌面壳）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W7b-DESKTOP-IO 进行中**（后台 task `1qaiPm`；桌面文件对话框导出/导入 + 桌面图片加载）
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7a ✅** → **W7b 🔄 → W7c（桌面壳）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W7a-DESKTOP-ADAPTERS`（丢失则重登记）
-- 🔴 **W7 四点裁决：用户 2026-10-16 22:01 明确回复「1A 2乙 3复用 4同意」**（与派单推荐值完全一致，无需返工）：
-  ① 数据目录 = **`%APPDATA%\Arco`**（A）② 头像加载 = **不引 Coil 3**（乙，用 OkHttp+Skia）③ 版本号 = **复用 Android 的 versionName**（复用）④ QR 登录 = **同 Android**（同意，不做桌面特有手工登录）
-  ⇒ 状态从「默认生效」升格为「**用户明确裁决**」。
-- 🔴 **W7 已实测可用的依赖版本**：JNA `5.19.1` · zxing `3.5.3`
+- 守候登记：已 `--wait-done W7b-DESKTOP-IO`（丢失则重登记）
+- 🔴 **W7a 终验实测**：桌面单测 **+9**（DPAPI 真跑 `skipped=0`、device_id 规则与 Android 一致、`%APPDATA%\Arco` 真实创建）；守恒 **357**；零平台泄漏；剩 3 处 `NotImplementedError` **全归 W7b**
+- 🔴 **人工复测项（本机无法自动化，不得假装验过）**：① DPAPI **跨 Windows 用户**解密失败（需两个账户）② `openUrl` 真跳浏览器 / toast 窗口内提示 ③ 二维码出图（skiko 原生库在纯单测 JVM 加载失败）
+- 🔴 **W7 四点裁决：用户明确回复「1A 2乙 3复用 4同意」**：`%APPDATA%\Arco` / 不引 Coil 3（OkHttp+Skia）/ 复用 Android versionName / QR 登录同 Android
 - 🔴 **W6 验证实测**：`:app:lintDebug` **0 error** · `:app:assembleRelease` **4.31 MB**（spec 要求 4–6 MB）· 竖屏锁保留 · 云盐 0 · `:app` 收敛为 **17 文件**（壳 2 + 不移植清单 15）
 - 🔴 **W6 spec 描述已更正**：原写「`:app` 保留 android actual 实现」与三模块架构矛盾（actual 属 `:shared/androidMain`，实测 20 文件）
 - 🔴 **「干完不收工」已出现 2 次**（W4、W5b）⇒ 判据 = 探针已写「判定」+ 工作区干净 + 无新 commit ⇒ 主代理 `Stop-Process`。
