@@ -47,6 +47,14 @@ fun main(args: Array<String>) {
         runScreenshotHarness(args.getOrElse(shotIdx + 1) { "W7c-screens" })
         return
     }
+    // 🔴 凭据直写注入（取证/复测专用）：`:desktop:run --args="--inject-credential <session.json>"`
+    //    用 stoken 驱动与扫码完全相同的 AuthManager.login()，用来在无法配合扫码时复现/分辨
+    //    「登录后 credential.bin 未落盘」这个 P0。不进运行期路径。
+    val injIdx = args.indexOf("--inject-credential")
+    if (injIdx >= 0) {
+        runCredentialInjector(args.getOrElse(injIdx + 1) { ".agent_work/kv_capture/session.json" })
+        return
+    }
     application {
         Window(
             onCloseRequest = ::exitApplication,
