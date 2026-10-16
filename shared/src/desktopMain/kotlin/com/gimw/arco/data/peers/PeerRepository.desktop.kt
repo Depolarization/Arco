@@ -1,8 +1,50 @@
+// W7a：桌面端同玩装配 actual，逐项对齐 `PeerRepository.android` 的接线（Room 落库 + 云通道判据 + 复用同步链路 home_info）。
+// 与 Android 唯一差异 = 无 Context：各工厂走桌面 actual（忽略入参），库句柄取桌面 ArcoDatabase 单例。
 package com.gimw.arco.data.peers
 
-/**
- * 桌面端同玩装配 actual（W5b）：占位保证 desktop 可编译，链路（凭据/云通道）W7 实装。
- * records 屏在桌面端仍可读本地 Room 流，只是同玩补源不可用。
- */
-actual fun createPeerRepository(context: Any?): PeerRepository =
-    throw NotImplementedError("W7: 桌面端同玩拉取")
+import com.gimw.arco.data.cloud.CloudAccess
+import com.gimw.arco.data.cloud.CloudBaseGateway
+import com.gimw.arco.data.cloud.CloudBaseHttpImpl
+import com.gimw.arco.data.cloud.CloudGateway
+import com.gimw.arco.data.local.arcoDatabaseInstance
+import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.ProfileEntity
+import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.data.sync.SyncOrchestrator
+import com.gimw.arco.domain.sync.CloudSyncInterval
+import com.gimw.arco.platform.ArcoRuntime
+import com.gimw.arco.platform.DesktopPlatformEnv
+import kotlinx.coroutines.flow.first
+
+private class DesktopPeerStore : PeerStore {
+
+    private val database = arcoDatabaseInstance(null)
+
+    override suspend fun saveMatches(rows: List<MatchEntity>) {
+        database.matchDao().insertAll(rows)
+    }
+
+    override suspend fun saveProfiles(rows: List<ProfileEntity>) {
+        database.profileDao().insertIgnore(rows)
+    }
+
+    override suspend fun knownProfileUids(): Set<String> =
+        database.profileDao().uidsWithData().toSet()
+}
+
+actual fun createPeerRepository(context: Any?): PeerRepository {
+    ArcoRuntime.install(DesktopPlatformEnv())
+    val settings = SettingsPreferences(null)
+    val gateway: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl())
+    return PeerRepository(
+        gateway,
+        DesktopPeerStore(),
+        // 判据 = 用户档位放行 ∧ 云通道可用（CloudAccess.probe 自带缓存）。
+        cloudEnabled = { selfGameUid ->
+            CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) &&
+                CloudAccess.Shared.probe(selfGameUid)
+        },
+        // 复用同步链路的同一个网关实例（同一条 token 缓存、同一份节流预算）。
+        homeInfo = { uid -> SyncOrchestrator.get(null).fetchHomeInfo(uid) },
+    )
+}
