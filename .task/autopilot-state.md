@@ -12,7 +12,9 @@
 - 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5（a/b/c/d/e）✅ → **W6 ✅** → **W7a 🔄 → W7b（桌面 IO+图片）→ W7c（桌面壳）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
 - 守候登记：已 `--wait-done W7a-DESKTOP-ADAPTERS`（丢失则重登记）
-- 🔴 **W7 四点裁决按推荐值「默认生效」**（用户裁决 A 继续推进，未逐条回复）：① `%APPDATA%\Arco` ② 不引 Coil 3（OkHttp+Skia）③ 复用 Android versionName ④ QR 登录同 Android
+- 🔴 **W7 四点裁决：用户 2026-10-16 22:01 明确回复「1A 2乙 3复用 4同意」**（与派单推荐值完全一致，无需返工）：
+  ① 数据目录 = **`%APPDATA%\Arco`**（A）② 头像加载 = **不引 Coil 3**（乙，用 OkHttp+Skia）③ 版本号 = **复用 Android 的 versionName**（复用）④ QR 登录 = **同 Android**（同意，不做桌面特有手工登录）
+  ⇒ 状态从「默认生效」升格为「**用户明确裁决**」。
 - 🔴 **W7 已实测可用的依赖版本**：JNA `5.19.1` · zxing `3.5.3`
 - 🔴 **W6 验证实测**：`:app:lintDebug` **0 error** · `:app:assembleRelease` **4.31 MB**（spec 要求 4–6 MB）· 竖屏锁保留 · 云盐 0 · `:app` 收敛为 **17 文件**（壳 2 + 不移植清单 15）
 - 🔴 **W6 spec 描述已更正**：原写「`:app` 保留 android actual 实现」与三模块架构矛盾（actual 属 `:shared/androidMain`，实测 20 文件）
