@@ -48,11 +48,12 @@ class DesktopPlatformEnv : PlatformEnv {
     }.getOrDefault(false)
 
     /**
-     * W7a 最小实现：落 [ArcoLog]。桌面没有 Toast，窗口内 Snackbar 提示归 W7c 接共享层
-     * （PlatformEnv.toast 契约已在，届时换成 UI 通路，本方法签名不变）。
+     * W7c 接线：桌面没有框架级 Toast ⇒ 落 [ArcoLog] 留痕（headless/单测仍可取证），
+     * 同时投递到 [DesktopToastSink]，由桌面壳用共享层 Snackbar 在窗口内呈现（签名不变，仍是同步非挂起）。
      */
     override fun toast(message: String) {
         ArcoLog.i(TOAST_TAG, message)
+        DesktopToastSink.post(message)
     }
 
     companion object {
