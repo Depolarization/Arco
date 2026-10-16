@@ -76,3 +76,27 @@ Room **2.8.5** · KSP **2.1.20-1.0.32** · androidx.sqlite/**sqlite-bundled 2.7.
 - ②：20 文件纯 `git mv`；`LevelStatEntity` 入 shared 后 `SyncOrchestrator.kt:419` 出现跨模块 smart-cast（同 W2 HomeScreen 那一类），按已授权口径提取本地量。
 - ③：ArcoDatabase KMP 化；踩坑 2 后双目标 KSP 均绿、app 编译绿、desktop 真建库测试绿。
 - ④：LocalRepository + schemas 收口；`--rerun-tasks` 复验增量 KSP 与 6.json 一致性，清理临时诊断脚本（build 目录内，未入库）。
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 16:2x，不采信自述）
+
+**复跑命令**：`./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`（删 test-results 强制重跑）
+
+| 门禁 | 主代理实测 |
+|---|---|
+| ① `:shared:compileKotlinDesktop` | ✅ BUILD SUCCESSFUL |
+| ② `:shared:compileDebugKotlinAndroid` | ✅ BUILD SUCCESSFUL |
+| ③ KSP 产物 | ✅ `shared/build/generated/ksp/{android/androidDebug,desktop/desktopMain}/.../ArcoDatabase_Impl.kt` 两份俱在 |
+| ④ `:app:assembleDebug` | ✅ BUILD SUCCESSFUL |
+| ⑤ `:app:testDebugUnitTest` | ✅ **257 / 0 / 0** |
+| ⑥ `:shared:desktopTest` / `:shared:testDebugUnitTest` | ✅ **101 / 0 / 0**（含 `ArcoDatabaseDesktopTest`）/ **100 / 0 / 0** |
+| ⑦ `import android.` in jvmSharedMain | ✅ **0**；`android.content.Context` 仅出现在 `androidMain/.../ArcoDatabase.android.kt` 与 `LocalRepository.android.kt` |
+| DDL 逐字性（主代理复核） | ✅ 与 `29dd965:app/schemas/...` 比对，**1–6.json 全部逐字节相同** |
+| 文件搬迁 | ✅ `app/data/local` = 0 文件；`shared/.../data/local` = **22 文件** |
+
+**主代理对子代理决策的裁定**：
+1. **依赖版本变更 `kotlinx-serialization 1.7.3→1.8.1`** —— 虽违反派单「不许改版本」，但**证据充分**：room-migration 2.8.5 的 schema bundle 序列化器按 1.8.1 生成，且与 KSP 处理类路径共用 parent-first classloader ⇒ 留 1.7.3 必 `AbstractMethodError`。构建脚本注释完整、`kspPluginClasspath` 钉版合理。**予以追认**。
+2. **门禁⑦口径** —— 子代理指出字面 `grep "import android"` 对含 Room 的代码**不可满足**（`androidx.room`/`androidx.sqlite` 是 KMP 公共件，命中 56）。**采纳其修正**：后续所有派单门禁改写作 `grep -rn "import android\."`。这是**真实的口径缺陷**（我原派单写错了），已修正 W3b/W3c 派单。
+
+**W3a 状态：done（主代理已终验）**

@@ -43,10 +43,10 @@
 [验收门槛]
   ① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
   ② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
-  ③ `./gradlew :app:testDebugUnitTest` ⇒ 与 W3a 后基线一致（0 failures / 0 errors）
-  ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿，且**用例数只增不减**（迁入的测试计入）
-  ⑤ `grep -rn "import android" shared/src/jvmSharedMain` ⇒ **0**
-  ⑥ `grep -rn "import android" shared/src/androidMain` ⇒ 允许（平台壳）
+  ③ `./gradlew :app:testDebugUnitTest` ⇒ **257 / 0 / 0**（= W3a 后基线，不得回归；若迁走了 app 侧测试则相应减少并说明）
+  ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿，且**用例数只增不减**（W3a 后基线：desktop **101** / android **100**；迁入的测试计入）
+  ⑤ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**（🔴 注意口径：用 `import android\.`，**不要**用 `import android`——后者会命中 `androidx.room`/`androidx.sqlite` 这类 KMP 公共件，不可满足）
+  ⑥ `grep -rn "import android\." shared/src/androidMain` ⇒ 允许（平台壳）
 
 [硬性禁止]
   - 不许动 data/heat、data/detail、data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}、ui/**、strings.xml。

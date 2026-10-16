@@ -36,7 +36,7 @@
   ③ `./gradlew :app:testDebugUnitTest` ⇒ **242 / 0 / 0**（= 257 − 15，GameRecordsAcceptanceTest 已迁走）
   ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿，用例数 = W3b 后基线 **+15**（GameRecordsAcceptanceTest）
   ⑤ **无测试丢失**：app(242) + shared(≥115) = ≥357（含 W1 的 HelloScaffold）
-  ⑥ `grep -rn "import android" shared/src/jvmSharedMain` ⇒ **0**
+  ⑥ `grep -rn "import android\." shared/src/jvmSharedMain` ⇒ **0**（🔴 口径：用 `import android\.`，勿用 `import android`——会命中 `androidx.*` KMP 公共件）
   ⑦ `grep -rln "LevelHeatClient\|CommentClient\|StageDetailClient" shared/` ⇒ **0**（不移植清单确未入 shared）
 
 [硬性禁止]
