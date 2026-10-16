@@ -1,18 +1,16 @@
 package com.gimw.arco.ui.login
 
-import android.app.Application
-import android.graphics.Bitmap
-import android.net.Uri
-import android.util.Log
-import androidx.lifecycle.AndroidViewModel
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.gimw.arco.data.auth.AuthErrorCode
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.LoginResult
 import com.gimw.arco.data.auth.QrState
-import java.io.IOException
+import com.gimw.arco.platform.ArcoLog
+import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,9 +41,8 @@ sealed interface QrSaveOutcome {
 }
 
 class LoginViewModel(
-    app: Application,
     private val auth: AuthManager,
-) : AndroidViewModel(app) {
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Checking)
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
@@ -70,7 +67,7 @@ class LoginViewModel(
     val qrSaving: StateFlow<Boolean> = _qrSaving.asStateFlow()
 
     /** 相册里最后保存的那张二维码的 uri：只在登录成功这一刻删（R-08），换码/取消不动 */
-    private var lastSavedQrUri: Uri? = null
+    private var lastSavedQrUri: Any? = null
 
     init {
         begin()
@@ -166,9 +163,9 @@ class LoginViewModel(
             return QrSaveOutcome.Failure(saveFailedText())
         }
         return try {
-            val bitmap = encodeQrBitmap(state.qrPayload)
+            val bitmap = encodeQrImage(state.qrPayload, QR_SIZE)
             val baseName = qrSaveBaseName(QR_FILE_PREFIX, qrDateText())
-            val uri = QrImageSaver(getApplication()).saveBitmap(bitmap, baseName)
+            val uri = saveQrImageToAlbum(bitmap, baseName)
             if (uri != null) lastSavedQrUri = uri
             QrSaveOutcome.Success(qrAlbumPath())
         } catch (cancel: CancellationException) {
@@ -188,9 +185,9 @@ class LoginViewModel(
         val uri = lastSavedQrUri ?: return
         lastSavedQrUri = null
         viewModelScope.launch(Dispatchers.IO) {
-            val deleted = QrImageSaver(getApplication()).deleteSaved(uri)
+            val deleted = deleteSavedQrImage(uri)
             if (!deleted) {
-                Log.w("ArcoQr", "删除已保存二维码失败：uri=$uri")
+                ArcoLog.w("ArcoQr", "删除已保存二维码失败：uri=$uri")
             }
         }
     }
@@ -198,27 +195,8 @@ class LoginViewModel(
     // 🔴 W4：文案入 CMP ⇒ 取文本改走 suspend 的 compose.resources.getString（非组合上下文）。
     private suspend fun saveFailedText(): String = getString(Res.string.toast_save_failed)
 
-    fun encodeQrBitmap(payload: String, size: Int = QR_SIZE): Bitmap {
-        val matrix = try {
-            com.google.zxing.qrcode.QRCodeWriter().encode(
-                payload,
-                com.google.zxing.BarcodeFormat.QR_CODE,
-                size,
-                size,
-                mapOf(com.google.zxing.EncodeHintType.MARGIN to 1),
-            )
-        } catch (e: Exception) {
-            throw IOException("二维码生成失败", e)
-        }
-        val pixels = IntArray(matrix.width * matrix.height)
-        var i = 0
-        for (y in 0 until matrix.height) {
-            for (x in 0 until matrix.width) {
-                pixels[i++] = if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
-            }
-        }
-        return Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
-    }
+    /** 二维码位图：编码本身归平台（见 QrAlbum.kt 的 expect），UI 只拿 ImageBitmap。 */
+    fun qrImage(payload: String, size: Int = QR_SIZE): ImageBitmap = encodeQrImage(payload, size)
 
     companion object {
         private const val QR_SIZE = 560
@@ -231,11 +209,11 @@ class LoginViewModel(
          */
         private const val MAX_AUTO_RESTARTS = 10
 
-        fun factory(app: Application, auth: AuthManager): ViewModelProvider.Factory =
-            object : ViewModelProvider.AndroidViewModelFactory(app) {
+        fun factory(auth: AuthManager): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    LoginViewModel(app, auth) as T
+                override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T =
+                    LoginViewModel(auth) as T
             }
     }
 }

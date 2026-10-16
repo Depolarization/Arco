@@ -8,7 +8,6 @@
 
 package com.gimw.arco.ui.login
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -72,12 +70,12 @@ fun LoginScreen(
     val saving by viewModel.qrSaving.collectAsStateWithLifecycle()
 
     // 保存二维码的反馈走本页 Scaffold 的 Snackbar；stringResource 是 @Composable，
-    // 🔴 W4：协程里改用 suspend 的 compose.resources.getString（原经 LocalContext.getString 的 Android 通路已随迁入 CMP 消失）。
+    // 🔴 W4：协程里改用 suspend 的 compose.resources.getString（原经 Android 侧资源入口取串的通路已随迁入 CMP 消失）。
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     // 首登墙没有上一级，不接管返回键（保持系统默认=退出应用）；叠加层返回=取消添加
-    BackHandler(enabled = addAccount) { onCancel?.invoke() }
+    OnSystemBack(enabled = addAccount) { onCancel?.invoke() }
 
     Scaffold(
         topBar = {
@@ -225,10 +223,10 @@ fun LoginScreen(
 @Composable
 private fun QrFace(qr: LoginUiState.Qr, viewModel: LoginViewModel) {
     // 位图按 payload 缓存：换码才重编码，scanned 翻转不重复跑 ZXing
-    val bitmap = remember(qr.qrPayload) { viewModel.encodeQrBitmap(qr.qrPayload) }
+    val bitmap = remember(qr.qrPayload) { viewModel.qrImage(qr.qrPayload) }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Image(
-            bitmap = bitmap.asImageBitmap(),
+            bitmap = bitmap,
             contentDescription = stringResource(Res.string.login_qr_image_desc),
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Fit,

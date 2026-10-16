@@ -1,7 +1,5 @@
 package com.gimw.arco.ui.login
 
-import android.app.Application
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,17 +11,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gimw.arco.BuildConfig
 import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
 import com.gimw.arco.data.keepalive.AutostartPreference
-import com.gimw.arco.data.keepalive.KeepAliveSchedule
+import com.gimw.arco.data.keepalive.cancelKeepAlive
+import com.gimw.arco.data.keepalive.scheduleKeepAlive
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
@@ -37,6 +35,7 @@ import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
+import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.ui.navigation.ArcoNavHost
 import com.gimw.arco.ui.sync.CloudRestore
 import com.gimw.arco.ui.sync.CloudStatus
@@ -65,17 +64,16 @@ import com.gimw.arco.shared.generated.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
-class GateViewModel(app: Application) : AndroidViewModel(app) {
+class GateViewModel : ViewModel() {
 
     val authManager: AuthManager = AuthManager(
-        app,
-        DeviceIdProvider(app),
-        CredentialStore(app),
-        AuthHttp(),
+        deviceIdProvider = DeviceIdProvider(),
+        credentialStore = CredentialStore(),
+        http = AuthHttp(),
     )
-    private val local = LocalRepository(app)
-    private val settings = SettingsPreferences(app)
-    private val orchestrator = SyncOrchestrator.get(app)
+    private val local = LocalRepository()
+    private val settings = SettingsPreferences()
+    private val orchestrator = SyncOrchestrator.get()
 
     private val _accounts = MutableStateFlow<List<ArcoAccount>>(emptyList())
     val accounts: StateFlow<List<ArcoAccount>> = _accounts.asStateFlow()
@@ -91,16 +89,16 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
     private val _syncState = MutableStateFlow<SyncUiState>(SyncUiState.Idle(null))
     val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
-    private val autostartPref = AutostartPreference(app)
+    private val autostartPref = AutostartPreference()
     private val _autostart = MutableStateFlow(false)
     val autostart: StateFlow<Boolean> = _autostart.asStateFlow()
 
-    private val versionRepository = AppVersionRepository(app)
+    private val versionRepository = AppVersionRepository()
     private val updateChecker = UpdateChecker(
         OkHttpClient(),
         Json { ignoreUnknownKeys = true },
-        BuildConfig.VERSION_NAME,
-        BuildConfig.VERSION_CODE,
+        ArcoRuntime.platform.versionName,
+        ArcoRuntime.platform.versionCode,
     )
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
@@ -118,7 +116,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             refreshAccounts()
             if (authManager.activeAccountKey() != null) {
                 _gateState.value = GateState.Main(false)
-                KeepAliveSchedule.schedule(getApplication())
+                scheduleKeepAlive()
                 reloadSyncIdle()
                 probeCloudChannel()
             } else {
@@ -126,7 +124,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            versionRepository.recordCurrent(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            versionRepository.recordCurrent(ArcoRuntime.platform.versionName, ArcoRuntime.platform.versionCode)
             runUpdateCheck(manual = false)
         }
         viewModelScope.launch {
@@ -207,7 +205,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             CloudAccess.Shared.invalidate(gameUid)
             refreshAccounts()
             if (authManager.activeAccountKey() == null) {
-                KeepAliveSchedule.cancel(getApplication())
+                cancelKeepAlive()
                 _gateState.value = GateState.Login
             } else if (wasActive) {
                 // 已自动切到剩余账号 ⇒ 按新账号重算通道 + 触发其两段式同步（与 switchAccount 同口径）。
@@ -229,7 +227,7 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
             reactivateUid = null
             refreshAccounts()
             _gateState.value = GateState.Main(false)
-            KeepAliveSchedule.schedule(getApplication())
+            scheduleKeepAlive()
             probeCloudChannel()
             // 首登即同步：本次进程内刚完成登录 ⇒ 走 forceCloud 通道放行一次云上行
             // （绕过节流与档位到期判定；「永不」档仍由 shouldSyncCloud 挡下）。
@@ -357,15 +355,12 @@ class GateViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             autostartPref.setEnabled(target)
             if (target) {
-                KeepAliveSchedule.schedule(getApplication())
-                if (!openAutostartSettings(getApplication())) {
-                    // 🔴 W4：Toast 在 viewModelScope 协程（非组合）里，文案用 suspend 的
+                scheduleKeepAlive()
+                if (!openAutostartSettings()) {
+                    // 🔴 W4：这条提示在 viewModelScope 协程（非组合）里，文案用 suspend 的
                     //    compose.resources.getString 取；原「Toast(int resid)」这条框架通路已随文案迁入 CMP 而消失。
-                    Toast.makeText(
-                        getApplication(),
-                        getString(Res.string.autostart_on_toast),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    // 🔴 W5d：Toast 本身收进 PlatformEnv.toast（桌面端无 Toast），行为仍是「找不到厂商入口就给可读提示」。
+                    ArcoRuntime.platform.toast(getString(Res.string.autostart_on_toast))
                 }
             }
         }
@@ -417,12 +412,11 @@ fun AppGate() {
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val autostart by vm.autostart.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
-    val app = vm.getApplication<Application>()
 
     // 云是否启用 = **运行期**用户选择（>0 天）∧ 云端通道可用。
     // 第二个操作数 = 换库后的判据「Edge Function 可达 ∧ JWT 获取成功」，读 [CloudAccess] 的缓存判定
     // （探测在 VM 触发，这里不发请求）。第一个操作数是根本判据：选「永不」⇒ 云端入口整体消失（用户裁决：等同解绑）。
-    val settings = remember(app) { SettingsPreferences(app) }
+    val settings = remember { SettingsPreferences() }
     val cloudIntervalDays by settings.cloudSyncIntervalDays
         .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
     val cloudChannelReady by vm.cloudReady.collectAsStateWithLifecycle()
@@ -436,7 +430,7 @@ fun AppGate() {
     LaunchedEffect(cloudIntervalDays, selfUidsAll) {
         if (cloudIntervalDays <= 0) vm.purgePeerRows(selfUidsAll)
     }
-    val cloudResultStore = remember { CloudResultStore(app) }
+    val cloudResultStore = remember { CloudResultStore() }
     val lastUpload = currentUid?.let { uid ->
         cloudResultStore.snapshot(uid)?.let {
             CloudLastUpload(it.ok, it.atMs, it.uploadedMatches, it.message)
@@ -476,7 +470,7 @@ fun AppGate() {
                 GateViewModel.GateState.Login -> {
                     val loginViewModel: LoginViewModel = viewModel(
                         key = "first_login",
-                        factory = LoginViewModel.factory(app, vm.authManager),
+                        factory = LoginViewModel.factory(vm.authManager),
                     )
                     val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
                     LoginScreen(viewModel = loginViewModel, addAccount = false)
@@ -497,7 +491,7 @@ fun AppGate() {
                         val isReactivate = overlayKey.startsWith("overlay_reactivate_")
                         val overlayViewModel: LoginViewModel = viewModel(
                             key = overlayKey,
-                            factory = LoginViewModel.factory(app, vm.authManager),
+                            factory = LoginViewModel.factory(vm.authManager),
                         )
                         val overlayState by overlayViewModel.uiState.collectAsStateWithLifecycle()
                         Box(
