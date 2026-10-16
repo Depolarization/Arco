@@ -1,0 +1,57 @@
+[角色] 你是 W3b-DATA-PLATFORM 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21。
+[必读] 探针 .task/progress/W3b-DATA-PLATFORM.md（开工 doing，每小步更新，收工 done）。
+[权威依据] .trae/specs/windows-port/spec.md + tasks.md **Task 3**（本单做「auth + 平台契约 + keepalive/settings/window/transfer/update」；cloud/gateway/season/sync/peers 留给 W3c）。
+
+[前置·主代理已实测]
+- W1 建 `:shared`（commonMain/androidMain/desktopMain/jvmSharedMain/jvmSharedTest）+ `:desktop`；W2 已迁 domain；W3a 已迁 `data/local/**` + Room KMP（KSP）。
+- 🔴 **本单核心 = 定义平台契约（expect/actual）**，因为下列包是 android 耦合最重的部分。
+
+[实测耦合面（主代理逐文件核过，照此做）]
+| 文件 | android 依赖 | 处置 |
+|---|---|---|
+| auth/ActiveRecordCache, AuthHttp, AuthModels, DsSigner | 纯 | 直接迁 jvmSharedMain |
+| auth/AuthManager | Context, SystemClock, Log | 迁 jvmSharedMain；Context→`PlatformEnv`，SystemClock→kotlin 时间，Log→`ArcoLog` |
+| auth/CredentialStore | Context, SharedPreferences, **Keystore** | 🔴 **改 expect/actual**：commonMain 定接口，androidMain actual = 现有 Keystore 实现（逻辑不变） |
+| auth/DeviceIdProvider | Context, SharedPreferences | 🔴 expect/actual（android: SharedPreferences；desktop: 文件） |
+| auth/QrLoginSession | Log | 迁 jvmSharedMain；Log→`ArcoLog` |
+| keepalive/KeepAliveRunner | 纯 | 迁 jvmSharedMain |
+| keepalive/AutostartPreference | Context + DataStore | expect/actual（或整体随 WorkManager 留 androidMain，见下） |
+| keepalive/KeepAliveSchedule, KeepAliveWorker | Context + **WorkManager** | 🔴 **整体留 `:shared` 的 androidMain**（WorkManager 是 Android 库）；desktop 侧不实现，改由 W7 的协程定时器承担 |
+| settings/SettingsPreferences | Context + DataStore | 🔴 改 DataStore **preferences-core**（`DataStoreFactory` + `PreferencesSerializer`），路径由 `PlatformEnv` 提供；**三个设置键语义不变** |
+| window/WindowPreferences | Context + DataStore | 同上（窗口选择键语义不变） |
+| window/WindowResolve | 纯 | 迁 jvmSharedMain |
+| transfer/BackupCodec, BackupModels | 纯 | 迁 jvmSharedMain |
+| transfer/BackupRepository | ContentResolver, Uri, room.withTransaction | 🔴 **改 expect/actual**：commonMain 定 `BackupFileIo`（导出/导入读写），androidMain actual = 现有 SAF 实现 |
+| update/AppVersionRepository | Context | 迁 jvmSharedMain；Context→`PlatformEnv` |
+| update/UpdateApi, UpdateChecker, UpdateMirror, UpdateModels, UpdateVersion | 纯 | 迁 jvmSharedMain |
+
+[要定义的 commonMain expect 契约（至少）]
+  1. `PlatformEnv`：versionName / versionCode / files 目录路径 / openUrl / toast / 平台标识。
+  2. `ArcoLog`：`d/w/e(tag, msg)`（🔴 android actual **必须**走 `android.util.Log`，冒烟测试靠 logcat 取证；desktop actual 用 println）。
+  3. `CredentialStore`（android actual = Keystore）。
+  4. `DeviceIdStore`（android actual = SharedPreferences）。
+  5. `BackupFileIo`（android actual = SAF/ContentResolver）。
+  - android actual 放 `:shared` 的 **androidMain**；desktop actual **本单只需能编译**（可给最小实现），W7 细化。
+  - 🔴 **`import android` 只允许出现在 androidMain**；jvmSharedMain 必须 0。
+
+[怎么做]
+  1. 先 `ls -R` 上述包，清单写进探针。
+  2. 先定契约（commonMain）→ 写 android actual（androidMain）→ 再 `git mv` 各包到 jvmSharedMain 并改引用。
+  3. 🔴 **业务语义零改动**：凭据存储格式、device_id 生成规则、设置键名与默认值、窗口选择键、导出容器格式（BackupCodec）一律不变。
+  4. 测试：`app/src/test` 下对应这些包的测试（如有）迁入 jvmSharedTest；🔴 不许删测试或改断言。
+
+[验收门槛]
+  ① `./gradlew :shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid` ⇒ BUILD SUCCESSFUL
+  ② `./gradlew :app:assembleDebug` ⇒ BUILD SUCCESSFUL
+  ③ `./gradlew :app:testDebugUnitTest` ⇒ 与 W3a 后基线一致（0 failures / 0 errors）
+  ④ `./gradlew :shared:desktopTest :shared:testDebugUnitTest` ⇒ 全绿，且**用例数只增不减**（迁入的测试计入）
+  ⑤ `grep -rn "import android" shared/src/jvmSharedMain` ⇒ **0**
+  ⑥ `grep -rn "import android" shared/src/androidMain` ⇒ 允许（平台壳）
+
+[硬性禁止]
+  - 不许动 data/heat、data/detail、data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}、ui/**、strings.xml。
+  - 不许改任何依赖版本（Room/KSP/OkHttp/serialization 沿用 W3a 定下的）；新增 DataStore preferences-core 与 androidx.work 用与 :app 现有一致版本。
+  - 除 `git add <本次搬迁路径 + 构建脚本>` + commit 外禁止 git 写操作；不许 `git add -A`。
+[改前闸门] git status --porcelain 对 shared/ 与 app/src/main/**/data/{auth,keepalive,settings,window,transfer,update} 若除 ?? 外有 M/D ⇒ 停手上报。
+[提交] 分步 commit（前缀 `feat(移植W3b):`）：① 契约 expect + android actual ② auth ③ settings/window ④ transfer/update ⑤ keepalive
+[收工] 探针 done + ≤300 字（结论 + commit hashes + 定义了哪些契约 + ①②③④⑤⑥ 实际结果 + 遇到的坑）
