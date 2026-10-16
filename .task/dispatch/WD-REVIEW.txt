@@ -1,0 +1,46 @@
+[角色] 你是 WD-REVIEW 子代理；工作目录 D:/AndroidStudioProjects/Arco；**只读审查，不改产品代码**。
+[必读] 探针 `.task/progress/WD-REVIEW.md`（开工 doing，收工 done）。
+[🔴 纪律] 先 Read 现状；**输出精炼**。**本单是静态审查**：只输出审查报告，不改业务代码；发现的问题写进探针分类（P0 必修 / P1 应修 / P2 可留），**由主代理决定是否修**。
+
+[权威依据] `.task/windows-port-plan.md` 的「收尾必做」第 1 条 + `.trae/specs/windows-port/spec.md` 的 AC-1~AC-9 与 NFR。
+
+[审查范围] W1 → W9 全部 diff。
+- 基线：`git log --oneline` 里从 Windows 移植第一个 commit（`8430f95` 之前的最后一个 Android 基线提交）到 HEAD。
+- 🔴 **先确定基线 commit**（`git log --oneline | tail` 找移植起点），把基线 hash 写进探针。
+
+[审查项]
+1. **架构健康度**
+   - 三模块职责边界：`:shared`（commonMain/jvmSharedMain/androidMain/desktopMain）、`:app`、`:desktop` 各自**只做本层的事**。
+   - 🔴 `:desktop` **零业务/UI 复制**（grep 举证）；🔴 `:app` 已收敛为壳 + 不移植清单（17 文件）。
+   - 平台契约数量是否最小（`expect` 面是否有冗余/可合并）。
+2. **平台泄漏**：`grep -rn "import android\." shared/src/{jvmSharedMain,commonMain}` ⇒ 0；反向：`jvmSharedMain` 有无被 androidMain/desktopMain 反向依赖的坏味道。
+3. **测试健康度**：`app + shared(android) = 357` 守恒；**有无被 `@Ignore`/删掉的用例**（对照基线 356）；有无为「好过」而弱化的断言。
+4. **安全**
+   - 云盐/口令派生残留：`ARCO_CLOUD_SALT|cloudSalt|Argon2|deriveKey|PBKDF2` ⇒ 只允许 `BackupCodec` 的本地备份 KDF（FR-10 允许项）。
+   - 凭据：Android Keystore / 桌面 DPAPI 两侧都**不得**落明文；`%APPDATA%\Arco` 下不得有明文 token 文件。
+   - R8：`:app:minifyReleaseWithR8` 可通过（release 混淆在役）。
+   - 🔴 `mapping.txt` 归档惯例是否仍保留（不得入库）。
+   - keystore / `session.json` / `device_id.txt` **未入库**（`git ls-files` 举证）。
+5. **不移植清单与死代码纪律**
+   - `data/heat` / `data/detail` / gateway 三 client / `ui/screens/detail/**` / `MyHeatCard` / `ROUTE_DETAIL` 注释**仍在且未被清理**。
+   - 🔴 不得出现「顺手删除未使用符号」的提交（逐 commit 看 `--stat`）。
+6. **规格符合度**：AC-1~AC-9 逐条给「已裁决 ✅ / 🟡 默认生效 / 🔴 待用户输入」三态结论。
+7. **日志与备注卫生**：探针/说明文档里的「追认」「留档」是否完整（本工程大量依赖这套留痕）。
+
+[产出]
+- 一张**审查结论表**（项 × 结论 × 证据）。
+- 一张**问题清单**（P0/P1/P2，各含：位置、为什么是问题、建议修法）。
+- 🔴 **不许粉饰**：没查的项写「未查」，不许写「已通过」。
+
+[验收门槛]
+① 审查范围覆盖 W1–W9 全部 diff（基线→HEAD）。
+② 三类问题清单齐备（P0/P1/P2），每条有位置与修法。
+③ AC-1~AC-9 三态结论表齐备。
+④ 探针含「**本单未查的项**」一节。
+⑤ 🔴 本单**不改产品代码** ⇒ `git status` 除探针外应为空（除非主代理另行指派修复）。
+
+[硬性禁止]
+- 不许改产品代码/构建脚本；不许 `git add -A`。
+- 不许把「未查」写成「已通过」。
+[提交] 1 个 commit（前缀 `docs(移植WD-REVIEW):`）。
+[收工] 探针 done + ≤350 字（审查结论摘要 + P0/P1/P2 各几条 + AC 三态摘要 + 未查项）
