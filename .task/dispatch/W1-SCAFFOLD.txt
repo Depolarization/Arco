@@ -1,0 +1,45 @@
+[角色] 你是 W1-SCAFFOLD 子代理；工作目录 D:/AndroidStudioProjects/Arco；Gradle 8.14.5 / Kotlin 2.1.20 / AGP 8.9.1 / JDK 21 构建。
+[必读] 探针 .task/progress/W1-SCAFFOLD.md（开工 doing，每小步更新，收工 done）。
+[权威依据] .trae/specs/windows-port/spec.md + tasks.md（已入库；⚠️ 其中「不移植清单」以最新 spec §「隐藏功能与本版发布范围」为准：`data/heat`、`data/detail`、`data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}`、`ui/screens/detail`、`MyHeatCard`、`DetailEntryRow` 不入 shared）。
+
+[本任务目标] 只做**多模块 Gradle 脚手架**，不搬任何业务代码。
+  1) settings.gradle.kts：include(":shared")、include(":desktop")。
+  2) 新建 :shared（kotlin multiplatform + android library）：
+     - androidTarget() + jvm("desktop")
+     - 源集：commonMain / androidMain / desktopMain，以及 **jvmSharedMain/jvmSharedTest 中间源集**，
+       让 androidMain 与 desktopMain 都 defaultSourceSet.dependsOn(jvmSharedMain)（测试同理 dependsOn jvmSharedTest）
+     - 依赖：compose（plugin org.jetbrains.kotlin.plugin.compose 2.1.20）、kotlinx-serialization-json 1.7.3、okhttp 4.12.0、junit 4.13.2
+     - 🔴 **本任务先不引入 Room/KSP**（Task 3 才做）；只保证 :shared 能编译出 jvm 与 android 两个目标
+     - 在 commonMain 放 1 个占位 object HelloScaffold { fun greeting(): String = "arco-shared" }，并在 jvmSharedTest 放 1 个断言其值为 "arco-shared" 的测试（证明 jvmShared 源集真的被两端共用）
+  3) 新建 :desktop：
+     - 插件 org.jetbrains.kotlin.jvm 2.1.20 + org.jetbrains.compose（**Compose Multiplatform Gradle plugin 版本必须兼容 Kotlin 2.1.20 ⇒ 用 1.8.2**）+ org.jetbrains.kotlin.plugin.compose
+     - application { mainClass = "com.gimw.arco.desktop.MainKt" }；compose.desktop { application { ... } }
+     - desktopMain 写一个最小窗口 main：Window(title="Arco", size=IntSize(420,900)) { Text("Arco scaffold") }（Compose Desktop API）
+     - dependsOn(project(":shared"))，并 dependsOn shared 的 **jvmShared** 产物（即 :shared 的 jvm(desktop) target，或用 "shared" 依赖让 CMP 自动解析）
+  4) 改造 :app 为依赖 :shared 的壳（本任务**只加依赖 + 保持现有源码不动**，验证接线）：
+     - app/build.gradle.kts 加 implementation(project(":shared"))
+     - 🔴 :app 与 :shared 同用 kotlin 2.1.20，**禁止升级 Kotlin**
+  5) 统一仓库镜像：settings.gradle.kts 的 pluginManagement / dependencyResolutionManagement **保持现有阿里云顺序不变**，
+     并为新插件（compose multiplatform / kotlin jvm）在 pluginManagement 补 **gradlePluginPortal()**（已有则不动）。
+  6) 根 build.gradle.kts：按需为新模块声明插件版本（`apply false`），**复用现有 Kotlin 2.1.20**。
+
+[验收门槛]
+  ① cd D:/AndroidStudioProjects/Arco && JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew :shared:compileDebugKotlinAndroid 或 :shared 的 android 目标编译任务名（以实际为准）⇒ BUILD SUCCESSFUL
+  ② ./gradlew :desktop:compileKotlin 或等价 ⇒ BUILD SUCCESSFUL
+  ③ ./gradlew :desktop:run 可启动空窗口（✅ 若环境无显示器则改跑 :desktop:test，并在报告说明；不许假报）
+  ④ ./gradlew :app:assembleDebug ⇒ BUILD SUCCESSFUL（证明 :app 依赖 :shared 接线没破坏现有构建）
+  ⑤ ./gradlew :app:testDebugUnitTest ⇒ **356 tests / 0 failures**（本任务不得引入回归）
+  ⑥ :shared 的 jvmSharedTest 那条占位测试**真的在两个目标都跑**（提供两条测试任务输出，证明源集共享生效）
+  ⑦ grep -rn "android" shared/src/commonMain 下源码 ⇒ **0 命中**（commonMain 不得有 android import）
+
+[硬性禁止]
+  - 🔴 **不许搬任何业务代码**（domain/data/ui 一律不动）。
+  - 不许升级 Kotlin / AGP / Gradle / compose-bom（Compose Multiplatform plugin 固定 1.8.2）。
+  - 不许引入 Room / KSP（Task 3 的活）。
+  - 不许碰 data/heat、data/detail、ui/screens/detail、MyHeatCard、DetailEntryRow 及已注释的 ROUTE_DETAIL。
+  - 不许改 strings.xml 与任何 UI 文案。
+  - 除 git add <本次新增/修改的构建脚本与占位文件> + commit 外**禁止任何 git 写操作**（不许 checkout/restore/reset/clean/stash）。
+  - 不许 git add -A（.agent_work、session 等不该进的别进）。
+[改前闸门] git status --porcelain，若除 ?? 外还有 M/D（非本次范围）⇒ 停手上报。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <settings.gradle.kts> <build.gradle.kts> <shared/**> <desktop/**> <app/build.gradle.kts 若改>
+[收工] 探针 done + ≤200 字（结论 + commit hash + ③/⑥ 怎么验的 + 有无环境限制）
