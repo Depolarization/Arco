@@ -68,8 +68,47 @@
 - 🔴 **2026-10-16 新增注意**：`data/heat/` 与 `data/detail/` 共 8 个文件**不含 android import**（纯 OkHttp + kotlinx.serialization + org.json 仅出现在 Android 运行路径）⇒ 可直接入 jvmSharedMain；
   但 `data/heat/HeatRepository.kt` 与 `data/detail/DetailRepository.kt` 里各有一个 `createXxxRepository(context)` 工厂（取 Room DAO / applicationContext）⇒ 需 expect/actual 化或改由共享 ServiceLocator 提供 DAO。
 
+### 🔴 新开发量清单（2026-10-16 补，此前缺失；按「搬迁/重构/新开发」三分账）
+
+> 起因：原文档只做了「文件计数」（80 个文件 import android.*），未量化**平台能力数**，
+> 导致工作量被系统性低估。见 `ARCO-Windows移植-工作量估算不一致性说明-2026-10-16.md`。
+
+**① 搬迁（文件挪位置 + 改引用，业务逻辑零改写）—— 已完成**
+`jvmSharedMain` 103 文件 / `androidMain` 15 文件（平台 actual）；domain 15 + data ~60 + 资源（209 文案 / 17 图）+ theme/components 11。
+单测 357 全绿守恒（自 356 起逐单校验）。
+
+**② 重构（必须改代码结构才能跨平台）—— 进行中**
+| 项 | 实测规模 |
+|---|---|
+| `AndroidViewModel` → `ViewModel` | **3 个**（`AppGate` / `LoginViewModel` / `SeasonViewModel`） |
+| `LocalContext` 收敛 | **7 个文件** |
+| androidMain 工厂签名 `Context`→`Any?` 容错 | **7 个工厂** |
+| `:app` 壳重组 | 约 150 行改动 |
+
+**③ 新开发（平台侧本来不存在的实现）—— 未开始（Task 7）**
+| 能力 | 现状 | 预估 |
+|---|---|---|
+| `CredentialStore`（DPAPI/JNA） | `NotImplementedError` 占位 | ~80 行 |
+| `DeviceIdStore`（文件） | 占位 | ~40 行 |
+| `PlatformEnv`（filesDir/dataStorePath/openUrl/toast/version） | 空实现占位 | ~80 行 |
+| `SyncOrchestrator`（桌面装配） | `NotImplementedError` 占位 | ~50 行 |
+| `PeerRepository`（桌面装配） | `NotImplementedError` 占位 | ~30 行 |
+| `ArcoAvatar` 图片加载（Coil 桌面替代） | 占位图 | ~50 行 |
+| `ArcoLog`（桌面日志） | stdout 占位 | ~10 行 |
+| `ArcoDatabase` 路径（接 PlatformEnv） | `~/.arco` 临时 | ~20 行 |
+| `:desktop` 壳（Window + NavigationRail + 30 分钟定时同步 + AWT FileDialog + ZXing 二维码） | 空窗口 | ~400–600 行 |
+| `data/transfer` 收口（SAF → 桌面文件对话框） | 留 `:app` | 3 文件 |
+
+⇒ **新开发合计约 1000–1300 行；重构改动约 400–500 行；业务逻辑零重写。**
+
 ### 版本选型依据（2026-10 核实，维持初稿结论）
-- CMP 1.8.2 要求 Kotlin ≥2.1.0，配套 Material3 1.3.2 / Lifecycle 2.9.0 / Navigation 2.9.0-beta03，与现有 compose-bom 同代，UI 零迁移；CMP 1.11+ 需 Kotlin 2.3.10，本期不升级 Kotlin。
+- CMP 1.8.2 要求 Kotlin ≥2.1.0，配套 Material3 1.3.2 / Lifecycle 2.9.0 / Navigation 2.9.0-beta03，与现有 compose-bom 同代
+  ⇒ **UI 不因「版本不兼容」而被迫改写**（W5a 已实测：CMP 1.8.2 × bom 2025.09.00 零冲突，material3 两边同钉 1.3.2，runtime/foundation/ui 抬到 1.9.1）；
+  CMP 1.11+ 需 Kotlin 2.3.10，本期不升级 Kotlin。
+- 🔴 **2026-10-16 作废声明**：本行原写「UI 零迁移」，是**越界表述**——把「版本兼容性结论」写成了「工作量结论」。
+  实际 UI 层仍需 **3 个 ViewModel 去 `AndroidViewModel`**（`AppGate`/`LoginViewModel`/`SeasonViewModel`）+
+  **7 处 `LocalContext` 收敛** + **7 个 androidMain 工厂签名容错化（`Context`→`Any?`）**。
+  详见 `ARCO-Windows移植-工作量估算不一致性说明-2026-10-16.md`。
 - Room 经典 API 稳定线 2.8.5（2026-09）支持 KMP，androidx.sqlite 2.7.x bundled 驱动；无需迁 room3 新包。
 
 ## Functional Requirements
