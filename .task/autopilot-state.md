@@ -8,10 +8,10 @@
 > 🔴 **用户 2026-10-16 20:41 明确裁决：按 A 继续推进到 W9**（口径：主要重写平台适配部分代码）。
 > 且要求：**W7 新开发部分开工前先出设计草案给用户过目**。汇报一律用「搬迁/重构/新开发」三分账。
 
-- 当前：**W5c-UI-REST 进行中**（后台 task `hxH7Ke`；season/sync/update/about 7 文件）
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5a ✅ → W5b ✅ → **W5c 🔄 → W5d** → W6 → **W7（先出设计草案，已备 `ARCO-W7-桌面壳设计草案-2026-10-16.md`，待用户裁决 4 点）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W5d-LOGIN 进行中**（后台 task `6ZEfzx`；login+nav+QrImageSaver/Autostart expect 化）
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5a ✅ → W5b ✅ → W5c ✅ → **W5d 🔄 → W5e** → W6 → **W7（设计草案已备，待用户裁决 4 点）** → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W5c-UI-REST`（丢失则重登记）
+- 守候登记：已 `--wait-done W5d-LOGIN`（丢失则重登记）
 - 🔴 **「干完不收工」已出现 2 次**（W4、W5b）⇒ 判据 = 探针已写「判定」+ 工作区干净 + 无新 commit ⇒ 主代理 `Stop-Process`。
 - 🔴 **W5 最大风险已解除（W5a 实证）**：CMP 1.8.2 × androidx bom 2025.09.00 **直接共存**，`:app` 零改动、零 `resolutionStrategy`；material3 两边同钉 **1.3.2**，runtime/foundation/ui 抬到 **1.9.1**。
 
