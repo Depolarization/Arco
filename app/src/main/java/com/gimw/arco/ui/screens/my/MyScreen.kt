@@ -194,9 +194,16 @@ fun MyScreen(
             item(key = "cloud_sync") {
                 CloudSyncCard(currentUid = current?.gameUid)
             }
-            item(key = "heat") {
-                MyHeatCard()
-            }
+            // 🔴 2026-10-16 用户裁决：**暂时隐藏「奇域热度」卡片**（与奇域详情入口同批隐藏，
+            //    均不在本版本更新内容内，未来可能再加回）。
+            //    ⇒ 只注释掉这一处 item 调用；MyHeatCard()、data/heat/ 数据层、arity_heat 云表
+            //       与 heat-sample.yml 每日采样 workflow **全部保留不删**。
+            // 🔴 死代码纪律：后续任何「未使用符号」清理，**不得移除 MyHeatCard / data.heat /
+            //    createHeatRepository / arco_level_heat / heat-sample.yml 相关内容**——
+            //    隐藏 ≠ 废弃。恢复方法 = 取消下面两行注释。
+            // item(key = "heat") {
+            //     MyHeatCard()
+            // }
             item(key = "data") {
                 DataCard(snackbarHostState = snackbarHostState)
             }

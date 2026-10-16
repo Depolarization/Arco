@@ -52,6 +52,15 @@ class LoginViewModel(
     /** F2 项3.3（照 GIGI generation 口径）：代际号，begin/cancel/retry 都推进，迟到的旧轮回调按代作废。 */
     private var generation = 0
 
+    /**
+     * P1 修复（2026-10-16）：「过期自动重开」的连续轮次计数。
+     *
+     * 原实现「不限次数」⇒ 登录页已不可见（已登录用户冷启动一闪而过）或根本没人扫码时，
+     * 二维码循环仍以 ~2 分钟/轮无限空转（真机实测持续 41 分钟、22 次 createQRLogin、0 次扫码）。
+     * [begin] 每次被调用（含用户主动 [retry]）都清零 ⇒ 「有人交互就重新计时」，不影响正常登录。
+     */
+    private var autoRestarts = 0
+
     private val _qrSaving = MutableStateFlow(false)
 
     /** 保存进行中：UI 据此禁用按钮并显示进度环 */
@@ -67,6 +76,7 @@ class LoginViewModel(
     fun begin() {
         flowJob?.cancel()
         val gen = ++generation
+        autoRestarts = 0 // 有人（重新）发起 ⇒ 自动重开预算重置
         flowJob = viewModelScope.launch {
             try {
                 // F2 项3.3 过期自动轮换：状态驱动（非 UI 定时器）——会话以 EXPIRED 终态返回时
@@ -105,7 +115,20 @@ class LoginViewModel(
                             return@launch
                         }
                         is LoginResult.Failure -> {
-                            if (result.code == AuthErrorCode.EXPIRED) continue
+                            if (result.code == AuthErrorCode.EXPIRED) {
+                                // 🔴 P1 修复（2026-10-16）：自动重开必须有上限。
+                                // 真机冒烟实测：已登录用户冷启动时登录页一闪而过，但 VM 的二维码循环
+                                // 仍以 ~2 分钟/轮「终态→重开」持续空转 41 分钟（logcat ArcoQr 22 次
+                                // create / 20 次终态、扫码成功 0 次）——白白消耗请求与电量。
+                                // 原设计「不限次数」（F2 项3.3，照 GIGI restart()）只考虑了
+                                // 「用户正拿着手机等扫码」的场景，没考虑「登录页已不可见/无人扫码」。
+                                // 上限 = 10 轮 ≈ 20 分钟，足够正常人扫码；用户主动 retry() 会清零重开。
+                                if (++autoRestarts >= MAX_AUTO_RESTARTS) {
+                                    _uiState.value = LoginUiState.Failed(R.string.login_qr_expired)
+                                    return@launch
+                                }
+                                continue
+                            }
                             _uiState.value = LoginUiState.Failed(R.string.login_failed_generic)
                             return@launch
                         }
@@ -196,6 +219,14 @@ class LoginViewModel(
 
     companion object {
         private const val QR_SIZE = 560
+
+        /**
+         * P1 修复：连续「过期自动重开」的上限轮次。
+         * 每轮 ≈ 二维码有效期（实测 ~122 秒）⇒ 10 轮 ≈ 20 分钟。
+         * 选 20 分钟的理由：远超正常人扫码耗时（扫一下几秒），又能把「无人扫码」的空转
+         * 从无限次压到有限次；需要更久扫码的用户点「重试」即清零重开。
+         */
+        private const val MAX_AUTO_RESTARTS = 10
 
         fun factory(app: Application, auth: AuthManager): ViewModelProvider.Factory =
             object : ViewModelProvider.AndroidViewModelFactory(app) {

@@ -170,9 +170,16 @@ private fun HomeContent(vm: HomeViewModel, onOpenDetail: () -> Unit) {
             }
 
             // T5：奇域详情页入口（二级页，走 NavHost 路由；本页只给一行入口，不取任何详情数据）
-            item(key = "detail_entry") {
-                DetailEntryRow(onClick = onOpenDetail)
-            }
+            //
+            // 🔴 2026-10-16 用户裁决：**暂时隐藏该入口**（不在本版本更新内容内，未来可能再加回）。
+            //    ⇒ 只注释掉这一处 item 调用；DetailEntryRow()、NavHost 的 detail/{levelId} 路由、
+            //       data/detail/ 数据层与 ui/screens/detail/ 全部**保留不删**。
+            // 🔴 死代码纪律：后续任何「未使用符号」清理，**不得移除下述 DetailEntryRow /
+            //      ROUTE_DETAIL / data.detail / ui.screens.detail 相关内容**——它们是本功能的
+            //      完整实现，隐藏 ≠ 废弃。恢复方法 = 取消下面两行注释。
+            // item(key = "detail_entry") {
+            //     DetailEntryRow(onClick = onOpenDetail)
+            // }
 
             if (showStale) {
                 item(key = "stale_sync") {
