@@ -5,11 +5,12 @@
 
 ## state: `running`
 
-- 当前：**W5a-UI-LEAF 进行中**（后台 task `MYsHZu`；`ui/theme`(3) + `ui/components`(8) 入 shared —— **W5 的探针单**，目的是尽早暴露 Compose 版本对齐问题）
-- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → **W5a 🔄 → W5b → W5c** → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W5b-SCREENS 进行中**（后台 task `K4B6V6`；home/rank/records 三屏 + ViewModel 去 `AndroidViewModel`）
+- 派单顺序：W1 ✅ → W2 ✅ → W3（a/b/c/d1/d2）✅ → W4 ✅ → W5a ✅ → **W5b 🔄 → W5c → W5d** → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W5a-UI-LEAF`（丢失则重登记）
+- 守候登记：已 `--wait-done W5b-SCREENS`（丢失则重登记）
 - 🔴 **W4 子代理空转已处置**：工作已全部提交（3 commit）但进程仍跑 `TaskUpdate` 循环 30 分钟 ⇒ 主代理确认工作完成后 `Stop-Process` 停掉。**教训：子代理「干完不收工」是新失败模式，判据 = 探针已写「判定」+ 工作区干净 + 无新 commit。**
+- 🔴 **W5 最大风险已解除（W5a 实证）**：CMP 1.8.2 × androidx bom 2025.09.00 **直接共存**，`:app` 零改动、零 `resolutionStrategy`；material3 两边同钉 **1.3.2**，runtime/foundation/ui 抬到 **1.9.1**（shared 按 1.8.2 编译、跑 1.9.1，前向兼容）。
 
 ## 已完成（本次自主推进）
 1. `8430f95` 移植范围正交化
