@@ -1,9 +1,5 @@
 package com.gimw.arco.ui.update
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,15 +17,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import com.gimw.arco.BuildConfig
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
 import com.gimw.arco.data.update.UpdateLink
 import com.gimw.arco.data.update.UpdateMirror
+import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import kotlinx.coroutines.launch
 
@@ -42,7 +37,6 @@ internal fun downloadUrlFor(links: List<UpdateLink>): String =
 // 🔴 SnackbarHost 不能随弹窗卸载：onClose() 之后 showSnackbar 才刚开始挂起，提前 return 会让 host 与 scope 同帧销毁。
 @Composable
 fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val available = state as? UpdateUiState.Available
@@ -50,7 +44,7 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (available != null) {
             val openDownload: () -> Unit = {
-                if (!openBrowser(context, downloadUrlFor(available.links))) {
+                if (!ArcoRuntime.platform.openUrl(downloadUrlFor(available.links))) {
                     scope.launch {
                         snackbarHostState.showSnackbar(
                             // 🔴 W4：文案入 CMP 后，协程（非组合）上下文用 suspend 的 stringResourceCompat，
@@ -84,7 +78,7 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                             Text(
                                 text = stringResource(
                                     Res.string.update_dialog_versions,
-                                    BuildConfig.VERSION_NAME,
+                                    ArcoRuntime.platform.versionName,
                                     available.versionName,
                                 ),
                                 style = MaterialTheme.typography.titleSmall,
@@ -145,15 +139,4 @@ fun UpdateResultDialog(state: UpdateUiState, onClose: () -> Unit) {
         )
         else -> Unit
     }
-}
-
-private fun openBrowser(context: Context, url: String): Boolean = try {
-    context.startActivity(
-        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        },
-    )
-    true
-} catch (_: ActivityNotFoundException) {
-    false
 }

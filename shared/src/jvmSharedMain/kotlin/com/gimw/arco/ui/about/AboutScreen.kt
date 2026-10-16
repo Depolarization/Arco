@@ -1,9 +1,5 @@
 package com.gimw.arco.ui.about
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +25,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.gimw.arco.BuildConfig
+import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
 import com.gimw.arco.ui.components.ArcoSpacing
@@ -49,7 +44,6 @@ private const val ARCO_FEEDBACK_URL = "https://space.bilibili.com/560719483"
 
 @Composable
 fun AboutScreen(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val noBrowser = stringResource(Res.string.about_no_browser)
@@ -87,7 +81,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        if (!openBrowser(context, ARCO_FEEDBACK_URL)) {
+                        if (!ArcoRuntime.platform.openUrl(ARCO_FEEDBACK_URL)) {
                             scope.launch {
                                 snackbarHostState.showSnackbar(noBrowser, duration = SnackbarDuration.Short)
                             }
@@ -127,7 +121,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            stringResource(Res.string.about_version_only, BuildConfig.VERSION_NAME),
+                            stringResource(Res.string.about_version_only, ArcoRuntime.platform.versionName),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -193,15 +187,4 @@ fun AboutScreen(modifier: Modifier = Modifier) {
             UpdateResultDialog(state = state, onClose = { pendingResult = null })
         }
     }
-}
-
-private fun openBrowser(context: Context, url: String): Boolean = try {
-    context.startActivity(
-        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        },
-    )
-    true
-} catch (_: ActivityNotFoundException) {
-    false
 }
