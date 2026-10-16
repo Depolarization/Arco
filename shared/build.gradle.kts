@@ -60,7 +60,13 @@ android {
     }
 
     compileOptions {
+        // domain 用 java.time，minSdk=24 ⇒ android 侧需 core library desugaring（与 :app 同版本 2.1.5）
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
