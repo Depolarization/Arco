@@ -676,9 +676,12 @@ private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean)
     SectionCard(R.string.home_section_overview) {
         Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
             // T9 §3：8 格 2 列；最长连胜/连败、当前连胜由节奏区迁入
+            // W2 移植：MatchStatsSummary 迁入 :shared 后成「跨模块 public 属性」，原对
+            // summary.currentStreak 的 smart-cast 失效 ⇒ 提取本地量（语义零变更）。
+            val currentStreak = summary.currentStreak
             val currentStreakLabel = when {
-                summary.currentStreak == null -> R.string.home_streak_current_none
-                summary.currentStreak > 0 -> R.string.home_streak_current_win
+                currentStreak == null -> R.string.home_streak_current_none
+                currentStreak > 0 -> R.string.home_streak_current_win
                 else -> R.string.home_streak_current_lose
             }
             val kpis = listOf(
