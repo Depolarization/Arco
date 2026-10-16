@@ -5,10 +5,10 @@
 
 ## state: `running`
 
-- 当前：**W3d1-GATEWAY 进行中**（后台 task `uEMfi8`；`OwnRecordsClient` + `LevelFullInfoClient` 去 Android 耦合后迁入 shared）
-- 派单顺序：W1 ✅ → W2 ✅ → W3a ✅ → W3b ✅ → W3c ✅ → **W3d1 🔄 → W3d2** → W4 → W5 → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
+- 当前：**W3d2-SYNC 进行中**（后台 task `VVdZNL`；`SyncOrchestrator` 走 ArcoDatabase 式 Context 穿线入 shared + keepalive 入 androidMain）
+- 派单顺序：W1 ✅ → W2 ✅ → W3a ✅ → W3b ✅ → W3c ✅ → W3d1 ✅ → **W3d2 🔄** → W4 → W5 → W6∥W7 → W8 → W9 → **WD-REVIEW** → **WT-SMOKE** → **最终报告**
 - 派单计划与依赖图：`.task/windows-port-plan.md`
-- 守候登记：已 `--wait-done W3d1-GATEWAY`（丢失则重登记）
+- 守候登记：已 `--wait-done W3d2-SYNC`（丢失则重登记）
 
 ## 已完成（本次自主推进）
 1. `8430f95` 移植范围正交化
@@ -18,13 +18,13 @@
 5. **`ed92b1b` W3b-DATA-PLATFORM ✅**（auth/settings/window/update 入 shared；契约 `platform/{PlatformEnv,ArcoRuntime,ArcoLog}` + `CredentialStore`/`DeviceIdStore`/`BackupFileIo`）
 6. **W3c-DATA-NET ✅**（cloud/gateway纯/season/sync纯/peers/keepalive 共 22 文件 + 139 @Test 入 shared；守恒 357）
 7. **W3d（第一版）❌ 采样事故**：子代理输出退化（44.6KB 无意义重复）、零改动零提交 ⇒ 主代理拆小重派
+8. **W3d1-GATEWAY ✅**（`OwnRecordsClient` + `LevelFullInfoClient` 入 shared；`Log`→`ArcoLog`、`android.util.Base64`→`java.util.Base64`；守恒 357；jvmSharedMain 零 `import android.`）
 
 ## 🔴 org.json 裁决的**推翻与更正**（重要）
 - 先前裁决「不引 org.json 依赖、改 kotlinx.serialization 重写」——**已被实证推翻**。
 - 主代理实测：把 `org.json:json:20240303` 加进 `jvmSharedMain.dependencies` 后，
   `:app:assembleDebug` + `:app:checkDebugDuplicateClasses` + **`:app:minifyReleaseWithR8`（R8 混淆）全部 BUILD SUCCESSFUL、零重类错误**。
-- ⇒ 结论：**保留 org.json**（JSON 行为零变化，只改 `Log`→`ArcoLog`、`android.util.Base64`→`java.util.Base64`），
-  远比重写 JSON 序列化低风险。**实证优先于理论担忧**。已提交（含在 W3d 首个 commit）。
+- ⇒ 结论：**保留 org.json**（JSON 行为零变化），只改 `Log`/`Base64`。**实证优先于理论担忧**。
 
 ## 当前基线（供后续派单引用）
 - `:app:testDebugUnitTest` = **88 / 0 / 0**
@@ -35,7 +35,8 @@
 ## 🔴 遗留项登记（后续单必须收口）
 | 项 | 收口单 |
 |---|---|
-| `data/sync/SyncOrchestrator`（`create(Context)` 需 androidMain 工厂）+ `keepalive/{KeepAliveSchedule,KeepAliveWorker}` | **W3d2** |
+| `data/sync/SyncOrchestrator` + `keepalive/{KeepAliveSchedule,KeepAliveWorker}` | **W3d2**（进行中） |
+| desktop `createSyncOrchestrator` 实装（本单只给可编译占位） | **W7** |
 | `data/transfer/{BackupCodec,BackupModels,BackupRepository}` 仍留 :app | **W5** |
 | desktop `CredentialStore`/`DeviceIdStore`/`PlatformEnv` 仅「可编译」 | **W7** |
 | desktop `arcoDatabaseInstance` 单例与 `~/.arco` 路径为临时 | **W7** |
@@ -49,7 +50,8 @@
 - 🔴 所有 W* 单都改 `shared/build.gradle.kts` ⇒ **严格串行**
 - 🔴 qoder 参数是 `--permission-mode`（连字符）
 - 🔴 平台泄漏门禁口径一律用 `import android\.`
-- 🔴 **子代理会输出退化**（W3d 实例）⇒ 派单要**小**、要短；退化后**拆更小重派**或主代理自己做
+- 🔴 **子代理会输出退化**（W3d 实例）⇒ 派单要**小**、要**短**；退化后**拆更小重派**或主代理自己做
+- 🔴 **Context 穿线范式**（照抄 `ArcoDatabase`）：jvmSharedMain 伴生成员 `fun get(c: Any? = null) = expectFn(c)` + `expect fun` + androidMain actual（`require(c is Context)`）+ desktopMain actual
 
-## 下次唤醒若发现 W3d1 已结束
-→ 读 `.agent_work/W3d1-GATEWAY.log` 与探针 → **独立验收**（两目标编译 + `:app:assembleDebug` + 0 failures + `app + shared(android) = 357` 守恒 + `import android.`=0 + `android.util.Log/Base64` 在 jvmSharedMain=0）→ 派 **W3d2** → 更新本文件。
+## 下次唤醒若发现 W3d2 已结束
+→ 读 `.agent_work/W3d2-SYNC.log` 与探针 → **独立验收**（两目标编译 + `:app:assembleDebug` + 0 failures + `app + shared(android) = 357` 守恒 + `import android.`=0 + `android.util.Log/Base64`=0 + app 下 sync/keepalive 已空）→ 派 **W4**（派单已备 `.task/dispatch/W4-RES.txt`）→ 更新本文件。
