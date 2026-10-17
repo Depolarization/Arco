@@ -153,7 +153,6 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
                         canNext = canNext,
                         onPrev = { vm.prevDay() },
                         onNext = { vm.nextDay() },
-                        onOpenPalette = { /* §6.1 红线:档位由用户手势独占,不编程式 expand;palette 由上拖展开 */ },
                         onSwitchView = vm::setViewMode,
                     )
                     if (state.viewMode == RecordsViewMode.TIME) {
@@ -214,7 +213,6 @@ private fun RecordsDockTitleBar(
     canNext: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onOpenPalette: () -> Unit,
     onSwitchView: (RecordsViewMode) -> Unit,
 ) {
     Row(
@@ -245,14 +243,13 @@ private fun RecordsDockTitleBar(
                 )
             }
         } else {
-            // RANK:不显示翻日箭头;标题点击是「打开设置面板」的可见暗示。
+            // RANK:不显示翻日箭头。排序设置面板与时间视图的天列表走**同一手势**（上拖 palette 展开）,
+            // 此处不做编程式 expand —— 档位由用户手势独占（§6.1 红线）,也就不做「可点但无反应」的假 affordance。
             Text(
                 text = stringResource(Res.string.records_rank_title, rankRangeLabel(rankRange)),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onOpenPalette),
+                modifier = Modifier.weight(1f),
             )
         }
         ViewSwitchButton(current = viewMode, onSwitchView = onSwitchView)
@@ -372,7 +369,8 @@ private fun RecordsRankSettings(
                 RankSettingsOption(
                     label = sortDirectionLabel(dir),
                     isSelected = dir == sortDirection,
-                    onClick = onToggleDirection,
+                    // 🔴 点已选中项不得翻转（toggle 只能由「点另一个方向」触发）。
+                    onClick = { if (dir != sortDirection) onToggleDirection() },
                 )
             }
         }
@@ -557,8 +555,8 @@ private fun RecordsRankHeader() {
         HeaderCell(stringResource(Res.string.records_rank_col_rank), Modifier.width(m.rankWidth))
         HeaderCell(stringResource(Res.string.records_rank_col_time), Modifier.weight(m.timeColumnWeight))
         HeaderCell(stringResource(Res.string.records_col_result), Modifier.width(m.resultWidth))
-        HeaderCell("K/D/A", Modifier.width(m.kdaTripleWidth))
-        HeaderCell("KDA", Modifier.width(m.kdaValueWidth))
+        HeaderCell(stringResource(Res.string.records_rank_col_kda_triple), Modifier.width(m.kdaTripleWidth))
+        HeaderCell(stringResource(Res.string.records_rank_col_kda_value), Modifier.width(m.kdaValueWidth))
     }
 }
 

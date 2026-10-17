@@ -185,6 +185,8 @@
     <string name="records_rank_settings_title">排序设置</string>
     <string name="records_rank_col_rank">#</string>
     <string name="records_rank_col_time">时间</string>
+    <string name="records_rank_col_kda_triple">K/D/A</string>
+    <string name="records_rank_col_kda_value">KDA</string>
     <string name="records_rank_empty">该范围内没有可分名的对局</string>
     <string name="records_rank_missing_note">其中 %1$d 局无 K/D/A(完成/未完成局),已排在末尾</string>
     <string name="records_sort_metric_kill">击杀</string>
