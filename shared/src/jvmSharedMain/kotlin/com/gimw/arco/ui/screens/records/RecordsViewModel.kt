@@ -1,6 +1,7 @@
 // 逐局记录 ViewModel（T9 §6.1/§6.3）： observeAllMatches + dayBoundaryHour → 天列表 / 当天分组。
 // 🔴 计算全交 RecordsContract 纯函数；同玩拉取 best-effort（失败静默，绝不弹错、绝不进统计口径）。
-// 🔴 profileOf 不能是 suspend：state 组装前一次 listProfiles() 预取，内存里查，禁止 runBlocking。
+// 🔴 profileOf 不能是 suspend:资料由 observeAllProfiles() 这一路 Flow 提供成内存表,查内存在内存里做,
+//    禁止 runBlocking。🔴 且该 Flow 必须在 combine 依赖里(见下方 rowsAndMeta),否则补源不回流。
 package com.gimw.arco.ui.screens.records
 
 import androidx.lifecycle.ViewModel
@@ -17,6 +18,7 @@ import com.gimw.arco.domain.rank.MatchInput
 import com.gimw.arco.domain.rank.SeasonInput
 import com.gimw.arco.domain.rank.scoreAfterEachMatch
 import com.gimw.arco.domain.time.dayBoundsEpoch
+import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,26 +57,39 @@ class RecordsViewModel(
      */
     private val selfUids = MutableStateFlow<Set<String>>(setOf(selfGameUid))
 
+    /**
+     * 同玩资料诊断去重:只在 (选中天, 同玩人数, 缺资料人数) 三元组变化时留一条日志。
+     * 用途——peer 资料是**异步补源**的,首帧「缺 N 人」属正常(下一帧随 profiles Flow 回流补上);
+     * 若长期停在「缺 N 人」⇒ 补源失败(云档位 / 云通道 / 网关),据此定位,不再静默。
+     */
+    private var lastPeerDiag: Triple<LocalDate?, Int, Int>? = null
+
     val uiState: StateFlow<RecordsUiState> = run {
         // 分数列需要 seasons + 全量 own 局：先把两路 Room Flow 合成一路（combine typed 上限 5，嵌套绕开）。
-        val rowsAndSeasons = combine(
+        // 🔴 profiles 必须是第 3 路 Flow 源(不能是块内一次性 listProfiles() 快照):
+        //    peer 资料由 PeerRepository.fetchAndStore 异步补源(先落 matches 云视图行,再补
+        //    creator/home_info 落 profiles)。快照式读法有两处致命:
+        //    1. 快照在补源完成前取的 ⇒ 该帧昵称为 null;
+        //    2. profiles 表不进 combine 依赖 ⇒ 补源落库后 combine 不重算 ⇒ 昵称永久停在 uid 兜底。
+        //    实测「总有一些玩家信息不显示」= 此机制(DB 里这些 uid 的资料其实是齐的)。
+        val rowsAndMeta = combine(
             localRepo.observeAllMatches(),
             localRepo.observeSeasons(),
-        ) { rows, seasons -> rows to seasons }
+            localRepo.observeAllProfiles(),
+        ) { rows, seasons, profiles -> Triple(rows, seasons, profiles) }
 
         combine(
-            rowsAndSeasons,
+            rowsAndMeta,
             settings.dayBoundaryHour,
             heldDay,
             settings.ignoreFinished,
             selfUids,
-        ) { (rows, seasons), boundary, held, ignoreFinished, allSelfUids ->
+        ) { (rows, seasons, profiles), boundary, held, ignoreFinished, allSelfUids ->
             val visibleRows = filterVisibleRows(rows, allSelfUids, ignoreFinished)
             val own = visibleRows.filter { it.gameUid == selfGameUid }
             val days = dayEntries(own, boundary)
             val selected = held?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
-            val profiles = localRepo.listProfiles()
-            // 逐局分数游标：账号全部 own 局（不限选中天、不受 ignoreFinished 影响 FINISHED 的 delta=0）
+            // 逐局分数游标:账号全部 own 局(不限选中天、不受 ignoreFinished 影响 FINISHED 的 delta=0)
             // 按 playAt 升序累加，得 playAt -> 结算后分（自研口径，见 ScoreAfterMatch）。
             val ownForScore = rows.filter { it.gameUid == selfGameUid }
             val scoreAfter = scoreAfterEachMatch(
@@ -86,6 +101,15 @@ class RecordsViewModel(
                     profiles.firstOrNull { it.gameUid == uid }
                 }.orEmpty().map { it.copy(scoreAfter = scoreAfter[it.playAt]) }
             }.orEmpty()
+            // 同玩资料诊断(去重留痕):同玩人数 / 其中缺资料人数。
+            val peerTotal = groups.sumOf { g -> g.peers.size }
+            val peerMissing = groups.sumOf { g -> g.peers.count { it.nickname == null } }
+            Triple(selected, peerTotal, peerMissing).let { diag ->
+                if (peerTotal > 0 && diag != lastPeerDiag) {
+                    lastPeerDiag = diag
+                    ArcoLog.i(TAG, "同玩资料:选中天=$selected 同玩=$peerTotal 缺资料=$peerMissing")
+                }
+            }
             RecordsUiState(
                 ready = true,
                 days = days,
@@ -147,6 +171,7 @@ class RecordsViewModel(
     }
 
     companion object {
+        private const val TAG = "RecordsVM"
         private const val STOP_TIMEOUT_MS = 5_000L
 
         fun factory(gameUid: String): ViewModelProvider.Factory =

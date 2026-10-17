@@ -311,3 +311,67 @@ C:\Users\oscur\Desktop\Arco-1.0.0-windows-x64\Arco.exe     ← 双击即用（�
 - 🔴 节流语义：距上次云上行成功 **1 小时内**，云端「立即同步」为禁用态（文字变灰、点击无效），
   期间只做本地刷新——这是既有设计（CloudSyncPolicy §4），不是 bug；但灰态无任何提示文案，
   已记为待改进项（本轮未动，等你裁决要不要加）。
+
+---
+
+# 🔴 附录 D(2026-10-17 15:30 追加):第四轮用户实测 —— 逐局记录「总有一些玩家信息不显示」
+
+## D.1 结论(一句话)
+
+**不是数据缺失,是 UI 订阅依赖缺失。** 本地库里 221 条 peer 行的资料 **100% 齐备(缺失 0 条)**,
+而界面仍把昵称渲染成 uid——坏在 `RecordsViewModel` 的 `combine` **输入里没有 profiles 这一路 Flow**:
+`profiles` 是在 combine 块内用 `listProfiles()`(suspend 一次性)**取快照**,而
+`PeerRepository.fetchAndStore` 的补源是**异步**的(先落 matches、再补 `creator/home_info` 落 profiles)
+⇒ 补源落库时 profiles 表变化**不在依赖里** ⇒ combine 不重算 ⇒ 昵称永久停在
+`Text(nickname ?: gameUid)` 的 uid 兜底。
+
+## D.2 证据链
+
+1. **Ground truth(DB)**:`matches LEFT JOIN profiles` ⇒ 缺失 **0 / 221**;
+   截图那一局(2026-10-15 23:48:48)的 peer uid = `213279646`,其资料**就在库里**
+   (`爱一个困一个`,2026-10-17 14:09 已补)。⇒ 排除「数据没拉到」。
+2. **代码路径**:`RecordsContract.groupGames(profileOf=…)` 的回调来自 ViewModel 里
+   `val profiles = localRepo.listProfiles()`;而该 `combine` 的 5 路输入是
+   `rowsAndSeasons / dayBoundaryHour / heldDay / ignoreFinished / selfUids`——**没有 profiles**。
+3. **反事实验证(删行 → 观察回流)**:备份 DB → 删掉 `161220382`/`213279646` 的 profiles 行
+   → 用新包装机启动 → 进逐局记录页,日志实测:
+   ```
+   15:11:44.882 I/RecordsVM: 同玩资料:选中天=2026-10-16 同玩=28 缺资料=14
+   15:11:45.762 I/RecordsVM: 同玩资料:选中天=2026-10-16 同玩=28 缺资料=0
+   ```
+   间隔 **0.88 秒、期间零用户操作**;DB 侧 `161220382.fetchedAt = 2026-10-17 15:11:45`
+   与第二条日志严丝合缝 ⇒ **是 profiles 落库触发了 combine 重算**(旧代码不会重算)。
+4. **同源排查(是否别处也踩)**:`HomeViewModel` 走 `observeProfile()` **Flow**(响应式 ✅);
+   `AppGate.refreshAccounts()` 在**同步 outcome 之后**调用(自资料已落库 ✅)。
+   ⇒ **逐局记录页是唯一的快照式读法**,修复范围刚好。
+
+## D.3 修复清单
+
+| 文件 | 变更 |
+|---|---|
+| `ProfileDao.kt` | 新增 `observeAll(): Flow<List<ProfileEntity>>`(带「为何必须 Flow」的机制注释) |
+| `LocalRepository.kt` | 新增 `observeAllProfiles()` |
+| `RecordsViewModel.kt` | profiles 升为 `combine` **第 3 路 Flow 源**(`rowsAndMeta`,嵌套绕开 typed 上限 5);删掉块内 `listProfiles()` 快照;新增**去重诊断日志**(`同玩资料:选中天=… 同玩=N 缺资料=M`) |
+
+诊断日志的意义:补源首帧「缺 N 人」属正常(下一帧回流补上);若**长期停在缺 N 人**即补源失败
+(云档位/云通道/网关),从此不再静默。
+
+## D.4 验证
+
+- 全量回归:**686 测试 / 0 失败**(app 51 · 桌面 329 · android 306)。
+- E2E:见 D.2.3(缺资料 14 → 0,0.88s,零操作)。
+- 桌面成品已重打包部署;Android release 包同步重打(本附录所属提交)。
+
+## D.5 安卓端「立即同步」修复是否覆盖(用户提问)
+
+**覆盖,且是同一份实现。** 依据:
+
+- `SyncOrchestrator.kt` 位于 **`jvmSharedMain`**,而 `shared/build.gradle.kts` 里
+  `androidMain { dependsOn(jvmSharedMain) }` ⇒ 桌面与 Android **编译进同一份** `sync()`;
+  第三轮加的 `withContext(Dispatchers.IO)` 对 Android **自动生效**。
+- Android 只有两条同步触发路径,都调**同一个** `sync()`:
+  1. UI:`LocalSyncActions` → `AppGate.launchSync` → `orchestrator.sync()`;
+  2. 后台:`androidMain/KeepAliveWorker` → `SyncOrchestrator.get(ctx).sync(force=false)`。
+  ⇒ 没有绕过 IO 修复的旁路。
+- `:shared:testDebugUnitTest`(编译 androidMain + 跑 306 用例)在修复后全绿 ⇒ Android 变体确实编译通过了这次改动。
+- 🔴 口径:**本次为「代码级覆盖 + Android 变体编译/单测通过」**,真机手测仍归用户(需装新 APK)。

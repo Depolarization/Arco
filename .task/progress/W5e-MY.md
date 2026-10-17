@@ -69,3 +69,48 @@ internal expect fun copyBackupForShare(handle: Any?, fileName: String): Any?  //
 - [x] C. BackupRepository 去 SAF + 事务/游标两接缝
 - [x] D. MyScreen 去平台化 + SectionCard public
 - [x] E. 删槽三处 + 门槛①–⑧ 全过（见上表）
+
+---
+
+## ✅ 主代理独立终验（2026-10-16 21:1x）
+
+**复跑**：`:shared:compileKotlinDesktop :shared:compileDebugKotlinAndroid :app:assembleDebug :app:testDebugUnitTest :shared:desktopTest :shared:testDebugUnitTest`
+
+| 门槛 | 主代理实测 |
+|---|---|
+| ①② | ✅ BUILD SUCCESSFUL |
+| ③ 三套测试 | ✅ app **51/0/0**、shared desktop **307/0/0**、shared android **306/0/0**；**守恒 51+306 = 357** |
+| ④ `import android.` in jvmSharedMain | ✅ **0** |
+| ⑤ `LocalContext`/`FileProvider`/`ContentResolver` | ✅ **0** |
+| ⑥ app `ui/screens/my/` | ✅ 仅剩 `MyHeatCard.kt`；`data/transfer/` 已消失 |
+| ⑦ `LocalMyScreen` 残留 | ✅ **0**（槽位删净） |
+| ⑧ 导出/导入三行为 | ✅ 净 diff 取证在探针，逐字保留 |
+
+**主代理裁定**：
+1. 🔴 **追认「Room jvm 变体无 `withTransaction`/`openHelper`」——并确认我派单写错了**。子代理实测 `javap room-runtime-jvm 2.8.5`：`RoomDatabase` 无 `getOpenHelper`，`withTransaction` 只在 `room-runtime-android`。
+   ⇒ 我派单写的「`room.withTransaction` 是 KMP 可用的 ⇒ 只有 SAF 要抽 expect」**不成立**；子代理正确地补了**两处额外 expect 接缝**（`inBackupTransaction` 事务 + `readAllLevelStatsRows` 游标）。
+   **这是本轮第 2 次「子代理用实测纠正我的假设」**（第 1 次是 W3b 的 `SystemClock`）。
+2. ✅ **追认** `SectionCard` `internal`→`public`（MyHeatCard 留 :app 却调用它，W5a 坑五度再现；同包名跨模块可见，MyHeatCard.kt 零改动）。
+3. ✅ **追认** `BackupRepository` 同名 `Any?` 工厂（照 W5b `CredentialStore` / W3a `getInstance` 先例）。
+4. ✅ **追认** `BackupFileIo` 契约形态（含把 SAF **选择器**一并 expect 化——因 `activity-compose` 无桌面变体，W5d 坑 1 再现）。
+
+**🎯 W5e 状态：done（主代理已终验）**
+
+---
+
+## 🎯 W5（Task 5 · UI 共享层迁入）收官判定
+
+| 项 | 结果 |
+|---|---|
+| 迁入 shared 的 UI | `theme`(3) + `components`(8) + `screens/{home,rank,records,season,my}` + `login`(5) + `navigation` + `about` + `sync` + `update` |
+| 落 `:shared` androidMain 的 Android-only | `QrImageSaver` / `AutostartRouting` / `keepalive` 等 |
+| `:app` 剩余 | **17 文件** = 壳 2 + **不移植清单 15**（detail 8 / heat 3 / gateway 3 / MyHeatCard 1） |
+| 单测 | **357 全绿守恒**（自 356 起逐单校验，从未破） |
+| `jvmSharedMain` 平台泄漏 | **0** |
+| R8 | ✅ 通过（W5d 复测） |
+
+**W5 的 4 个关键实测结论（供 W6/W7 复用）**：
+1. **CMP 1.8.2 × androidx bom 2025.09.00 零冲突**（material3 同钉 1.3.2）。
+2. **共享 UI 用的平台工厂必须是 `expect`**（只在 androidMain 放宽 `Any?` 对 jvmSharedMain 不可见）。
+3. **平台 CompositionLocal 不止 `LocalContext`**：还有 `LocalConfiguration`；`activity-compose` 的 `BackHandler` 无桌面变体。
+4. **Room jvm 变体无 `withTransaction`/`openHelper`** ⇒ 事务与游标必须开 expect 接缝。

@@ -75,3 +75,9 @@
 3. 🔴 **兼容性结论 ≠ 工作量结论**，不得混写在一句话里。
 4. 🔴 估算与汇报必须**分「搬迁 / 重构 / 新开发」三档**；任务含「平台侧本来不存在的实现」时必须先单独量化并前置告知用户。
 5. 文档里的乐观结论若被推翻，**必须显式作废并留痕**（含当时的错误推理）。
+
+## 九、桌面端两类打包坑（2026-10-17 第二轮用户实测定论）
+
+1. 🔴 **androidx `*-jvmstubs` 桩家族**（navigation-compose JVM 变体拖入 compose 1.7.2 全家桶）会以「同包同签名顶级函数」静默遮蔽 CMP 真实现（`Path_commonStubsKt` vs `SkiaBackedPath_skikoKt`），编译零告警 ⇒ 打包运行时 NoClassDefFoundError。已在 :shared 排除 `ui-graphics-jvmstubs` + `navigation-compose-jvmstubs`。**回归闸** `.agent_work/verify_no_stub_bindings.py`（包内任何 *_commonStubsKt 引用=exit 1）；与 `verify_runtime_modules.py` 双闸必须双绿才准发布。
+2. 🔴 **CMP 桌面窗口「dp」== AWT 单位 1:1**（反编译 Windows_desktopKt.setSizeImpl 实证：dp roundToInt 后裸喂 setSize；show 走 pack ⇒ frame=state+insets~37 单位）。**minimumSize 也同空间**（×density 会把窗宽撑大——已修）。窗口尺寸决策必须在 `rememberWindowState` **之前**定死：show 后改 state/setSize 都会被打回（实测×3），`setPosition` 例外会生效。修 = `clampedDefaultSize()` ≤ maximumWindowBounds×0.9。
+3. 打包命令固化：`./gradlew --offline :desktop:packageGreenZip -x :downloadWix -x :unzipWix`（--offline 下 downloadWix 连 onlyIf 都会炸，必须 -x）。

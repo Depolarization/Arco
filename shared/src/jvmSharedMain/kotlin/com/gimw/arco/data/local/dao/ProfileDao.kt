@@ -23,6 +23,17 @@ interface ProfileDao {
     @Query("SELECT * FROM profiles")
     suspend fun getAll(): List<ProfileEntity>
 
+    /**
+     * 🔴 逐局记录页同玩资料**必须走 Flow**,不能只靠一次性 [getAll]。
+     * peer 资料是**异步补源**的(`PeerRepository.fetchAndStore`:先落 matches 云视图行,
+     * 再逐个补 `creator/home_info` 落 profiles)。一次性快照有两处致命:
+     *  1. 快照在补源完成前取的 ⇒ 该帧拿不到昵称;
+     *  2. profiles 表不进 UI 订阅依赖 ⇒ 补源落库后界面**不重算** ⇒ 昵称永久停在 uid 兜底。
+     * 用户实测「总有一些玩家的信息不显示」= 正是此机制。
+     */
+    @Query("SELECT * FROM profiles")
+    fun observeAll(): Flow<List<ProfileEntity>>
+
     // peer 资料补源的判据：只要主键集合，别把整表资料读进内存。
     @Query("SELECT gameUid FROM profiles")
     suspend fun uidList(): List<String>

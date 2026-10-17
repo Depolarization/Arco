@@ -34,9 +34,14 @@ class LocalRepository(private val database: ArcoDatabase) {
     fun observeEarliest(gameUid: String): Flow<Long?> =
         database.matchDao().observeEarliest(gameUid)
 
-    // 逐局记录页：所有人的局（自己 + peer），Room Flow 自带线程调度
+    // 逐局记录页:所有人的局(自己 + peer),Room Flow 自带线程调度
     fun observeAllMatches(): Flow<List<MatchEntity>> =
         database.matchDao().observeAll()
+
+    // 逐局记录页同玩资料(与 observeAllMatches 配套,必须同帧订阅):
+    // profiles 表被 PeerRepository 异步补源写入 ⇒ 只有 Flow 才能让记录页在补源落库后自动刷新。
+    fun observeAllProfiles(): Flow<List<ProfileEntity>> =
+        database.profileDao().observeAll()
 
     // peer 数据一律 IGNORE：已有行（自己的完整战绩 / 自己的完整资料）绝不被动
     suspend fun appendPeerMatches(matches: List<MatchEntity>): List<Long> = withContext(Dispatchers.IO) {
