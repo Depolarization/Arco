@@ -1,0 +1,53 @@
+[角色] 你是 T-STATS-TOPN 子代理;工作目录 D:\AndroidStudioProjects\Arco;技术栈 Kotlin Multiplatform 共享层(jvmSharedMain),纯 Kotlin 无平台依赖。
+[必读] 开工前必读 .task/SUBAGENT_HANDBOOK.md(约 3 分钟)。你的探针:.task/progress/T-STATS-TOPN.md
+
+[独占文件] 只有这两个可动(其它一律不碰,尤其不许动 MatchStatsEdgeCasesTest.kt):
+  1 shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/stats/MatchStats.kt        (改)
+  2 shared/src/jvmSharedTest/kotlin/com/gimw/arco/domain/stats/MatchStatsTopNTest.kt (新建)
+
+[背景 · 已由主代理查证,不必再查]
+- MatchStats.kt 的 summarize() 已产出「单局最高击杀」maxSingleKill / maxSingleKillPlayAt:
+  声明在 data class MatchStatsSummary(第 61~66 行区),计算在第 132~149 行的 `for (match in withStats)` 循环里,
+  构造传参在第 171~172 行。口径 = 只在「有战绩局」withStats 中选;因 withStats 按 playAt 升序、且仅在**严格大于**时更新 ⇒ 并列取**最早**。
+- withStats = inWindow.filter { it.isDecided() }(第 98 行);Match.isDecided() = 胜 或 负(domain/stats/MatchStats.kt:22)。
+- 现在「周报/月报」需要「最少阵亡局 / 最高助攻局」的同构顶级字段(排序榜与战报要共用同一口径)。
+
+[要做什么]
+1) 在 data class MatchStatsSummary 中,紧跟 maxSingleKillPlayAt 之后新增 4 个字段(保持分组,注释写明口径):
+     val maxSingleDeath: Int?         // 最少阵亡局(并列取最早)
+     val maxSingleDeathPlayAt: Long?
+     val maxSingleAssist: Int?        // 最高助攻局(并列取最早)
+     val maxSingleAssistPlayAt: Long?
+2) 在 summarize() 里**复用既有的 maxKill 循环**(第 132~149 行那个 for,不要新开循环)内计算:
+   - death:取**最小**;仅当 `d < currentMin` 时更新(d = match.death)。
+   - assist:取**最大**;仅当 `a > currentMax` 时更新(a = match.assist)。
+   - 🔴 death / assist 可能为 null(有战绩局里某字段缺值按「有值汇总」处理):null 一律**跳过该字段的比较**,不得当成 0。
+   - 🔴 保持「严格比较 ⇒ 并列取最早」的既有语义;不要动 maxSingleKill 的既有行为。
+3) 在构造 MatchStatsSummary(...) 处按名传参填入这 4 个字段。
+4) 新建 MatchStatsTopNTest.kt,风格照抄 shared/src/jvmSharedTest/kotlin/com/gimw/arco/domain/stats/MatchStatsEdgeCasesTest.kt(JUnit4:org.junit.Test / org.junit.Assert;TimeWindow(LocalDate, LocalDate) 构造)。至少 5 例:
+   ① death 最小且并列取最早(两局同为 0 阵亡 ⇒ 取 playAt 更早那局)
+   ② assist 最大且并列取最早
+   ③ minDeath = 0 不被误判成「无数据」(结果必须是 0 而非 null)
+   ④ 有战绩局里 death 为 null 的局不参与比较、也不把结果污染成 null
+   ⑤ 空集 / 无战绩局 ⇒ 4 个字段全 null
+   同时补一例⑥:maxSingleDeath 与既有 maxSingleKill **互相独立**(最高击杀局 ≠ 最少阵亡局时两者 playAt 不同)。
+
+[改前闸门] 先跑 `git diff --quiet -- shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/stats/MatchStats.kt`;非 0 ⇒ 立刻停手,贴完整 diff、探针写 blocked、报主代理裁决,绝不覆盖。
+
+[硬性禁止] 顺手改其它文件 / 顺手重构 summarize / 改 maxSingleKill 既有行为 / 顺手加注释日志 / 动 MatchStatsEdgeCasesTest.kt / 改 strings.xml / 新建除上述测试外的文件。
+
+[验收门槛]
+- 🔴 本工程约定:**子代理不跑 gradlew**(构建与测试由主代理统一执行),因此不要调 gradle,也不要因「没能编译」而写 blocked。
+- 你的自检(必须做,写进探针):
+  ① `grep -n "maxSingleDeath\|maxSingleAssist" MatchStats.kt` ⇒ 每个名字至少出现 3 次(声明 / 计算处 / 构造传参),且声明为 `val ...: Int?` 与 `val ...PlayAt: Long?`。
+  ② 无新增 import(grep 确认用到的类型都已在 import 列表内)。
+  ③ 测试文件顶部为 `package com.gimw.arco.domain.stats`,`org.junit.*` import 齐全。
+
+[提交] 分步提交:`git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确文件路径>`。
+🔴 严禁 `git add -A`;🔴 严禁任何 git 写操作(checkout / restore / stash / reset / revert / clean)。
+
+[增量落盘] 探针开工写 `status: doing`;改完 MatchStats.kt 更新一次;测试文件落盘后更新一次;收工写 `status: done` 并填 files/evidence/summary。
+
+[收工] 探针 done + 报告 ≤200 字:`T-STATS-TOPN done。改动:<两文件>。验证:自检三条 全 0。commit <hash>。问题:<一行或"无">。`
+
+[停止] 达标即停。派单外的问题只在报告里登记一行,不动手。

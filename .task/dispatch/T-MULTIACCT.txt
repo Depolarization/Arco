@@ -1,0 +1,62 @@
+[角色] 你是 T-MULTIACCT 子代理;工作目录 D:\AndroidStudioProjects\Arco;技术栈 Kotlin Multiplatform + Compose Multiplatform(jvmSharedMain 两端共用)。
+[必读] 开工前必读 .task/SUBAGENT_HANDBOOK.md(约 3 分钟)。你的探针:.task/progress/T-MULTIACCT.md
+
+[独占文件] 只有这三个可动(其它一律不碰):
+  1 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/login/AccountContract.kt
+  2 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/login/AppGate.kt
+  3 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt
+  🔴 不许改 shared/src/commonMain/composeResources/values/strings.xml(文案已由主代理写入)。
+
+[背景 · 已由主代理查证,不必再查]
+- 多账号在本机**并存**,但同步只跑**当前活跃账号**:SyncOrchestrator.syncInternal 只解析 auth.activeAccountKey()(SyncOrchestrator.kt:132~135),非活跃账号不会被顺带刷新。
+  ⇒ 非活跃账号的数据停在它上次活跃时的状态,而 UI 无任何提示,用户会误以为「另一个号数据不对」。本任务就是补这一行提示(设计报告 §0.4 选项 2,用户 2026-10-17 已批准)。
+- 每个账号「上次同步成功时刻」已存在:LocalRepository.getSyncState(gameUid)?.lastSuccessAt(LocalRepository.kt:157;suspend;SyncStateEntity.kt:8,单位 = epoch **毫秒**,可空)。AppGate.reloadSyncIdle() 已用同一读法读当前账号(AppGate.kt:252)。
+- 账号列表:AppGate.kt:79~80 是 `MutableStateFlow<List<ArcoAccount>>`;refreshAccounts()(AppGate.kt:136~159)构造 ArcoAccount —— 🔴 **全工程只有这一个构造点**(grep `ArcoAccount(` 已确认)。
+- 渲染:MyScreen.kt:113~123 遍历 `accounts`(来自 LocalAccounts CompositionLocal,定义 AccountContract.kt:20),每行 `AccountRow(account, isCurrent, onSwitch)`;AccountRow 定义在 MyScreen.kt:559~600 区,isCurrent == true 时在 MyScreen.kt:591 显示「当前」徽标。
+- ArcoAccount 定义:AccountContract.kt:5~12(字段 gameUid / nickname / avatarType / avatarThumbKey / loggedIn / isCurrent)。
+- 已就绪的文案键(🔴 逐字使用,不要新增):account_last_sync(「上次同步:%1$s」)/ account_last_sync_never / account_last_sync_just_now / account_last_sync_minutes(%1$d 分钟前)/ account_last_sync_hours(%1$d 小时前)/ account_last_sync_days(%1$d 天前)。
+
+[要做什么]
+1) AccountContract.kt:
+   a) ArcoAccount 增加字段 `val lastSyncedAt: Long? = null`(🔴 必须给默认值 null —— 唯一构造点之外若有其它引用不会被打破)。注释写明:上次同步成功时刻,epoch 毫秒;null = 从未同步。
+   b) 新增**纯函数**(不许引 Compose / 资源 / 平台 API,必须可单测):
+        sealed interface SyncAge {
+            data object Never : SyncAge
+            data object JustNow : SyncAge
+            data class Minutes(val n: Int) : SyncAge
+            data class Hours(val n: Int) : SyncAge
+            data class Days(val n: Int) : SyncAge
+        }
+        fun syncAge(nowMs: Long, lastSuccessAtMs: Long?): SyncAge
+      分档:null ⇒ Never;差值 < 60_000 ⇒ JustNow;< 3_600_000 ⇒ Minutes(分钟数);< 86_400_000 ⇒ Hours(小时数);否则 Days(天数)。
+      🔴 未来时间(nowMs < lastSuccessAtMs)按 JustNow 处理,不产生负数。
+2) AppGate.kt:在 refreshAccounts() 构造 ArcoAccount 处补 `lastSyncedAt = local.getSyncState(uid)?.lastSuccessAt`。
+   refreshAccounts() 已是 suspend,且 `local` 已在类中(第 75 行),直接调用即可。
+   🔴 **不得改变账号列表既有过滤语义**(仅「持有凭据」的账号;见 AppGate.kt:143~146 注释)。🔴 不得新增网络请求、不得改同步逻辑。
+3) MyScreen.kt:在 AccountRow 内,**仅当 `!isCurrent`** 时显示一行同步时间提示(当前账号不显示):
+   - lastSyncedAt == null ⇒ `stringResource(Res.string.account_last_sync_never)`
+   - 否则 ⇒ `stringResource(Res.string.account_last_sync, 相对时间文案)`,其中相对时间文案由 syncAge(System.currentTimeMillis(), account.lastSyncedAt) 映射:
+       JustNow ⇒ account_last_sync_just_now;Minutes(n) ⇒ account_last_sync_minutes(n);Hours(n) ⇒ account_last_sync_hours(n);Days(n) ⇒ account_last_sync_days(n)
+   - 🔴 样式沿用该行既有副标题的排版风格(fontSize / 颜色只用既有 M3 角色,不新造颜色常量);等宽数字若既有副标题未用 tnum 则本行也不用。
+   - AccountRow 需要拿到 account.lastSyncedAt ⇒ 它已接收 account 参数,直接用。
+
+[改前闸门] 先跑 `git diff --quiet -- <上面三个文件>`;非 0 ⇒ 立刻停手,贴完整 diff、探针写 blocked、报主代理裁决,绝不覆盖。
+
+[硬性禁止] 改 strings.xml / 改同步逻辑 / 顺手重构 AppGate / 顺手改 HomeScreen/RankScreen/其他账号相关行为 / 加网络请求 / 顺手加注释日志 / 新建文件。
+
+[验收门槛]
+- 🔴 本工程约定:**子代理不跑 gradlew**(构建与测试由主代理统一执行),不要因「没能编译」写 blocked。
+- 你的自检(写进探针):
+  ① `grep -n "lastSyncedAt" <三个文件>` ⇒ 声明(AccountContract)+ 赋值(AppGate)+ 使用(MyScreen)三处都在。
+  ② `grep -n "androidx.compose" AccountContract.kt` ⇒ 只应有 compositionLocalOf 的既有 import,syncAge 相关代码无 Compose 依赖。
+  ③ `grep -n "R.string.account_last_sync" MyScreen.kt` ⇒ 6 个键名逐字正确(全在当前分支 account_last_sync 前缀下)。
+  ④ `grep -rn "ArcoAccount(" shared/src` ⇒ 仍只有 AppGate.kt:150 一处构造,且已补 lastSyncedAt。
+
+[提交] 分步提交:`git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确文件路径>`(建议 AccountContract 一处、AppGate+MyScreen 一处,或一次性三文件也可)。
+🔴 严禁 `git add -A`;🔴 严禁任何 git 写操作(checkout / restore / stash / reset / revert / clean)。
+
+[增量落盘] 探针开工写 `status: doing`;每完成一个文件更新一次;收工 `status: done`。
+
+[收工] 探针 done + 报告 ≤200 字:`T-MULTIACCT done。改动:<三文件>。验证:自检四条 全 0。commit <hash>。问题:<一行或"无">。`
+
+[停止] 达标即停。派单外的问题只在报告里登记一行,不动手。

@@ -1,0 +1,115 @@
+[角色] 你是 T-RECORDS-UI 子代理;工作目录 D:\AndroidStudioProjects\Arco;技术栈 Kotlin Multiplatform + Compose Multiplatform(共享层 jvmSharedMain,Android 与 Windows 桌面共用同一份 UI)。
+[必读] 开工前必读 .task/SUBAGENT_HANDBOOK.md(约 3 分钟)。你的探针:.task/progress/T-RECORDS-UI.md
+
+[独占文件] 只有这两个(其它一律不碰):
+  1 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/records/RecordsScreen.kt        (改,主战场)
+  2 shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/RecordsColumnMetricsTest.kt (只**追加**一条新用例,既有用例一个字都不许动)
+  🔴 严禁改:RecordsContract.kt / RecordsViewModel.kt / strings.xml / 任何其它文件。它们已由主代理写好并冻结。
+
+[背景 · 已由主代理查证与实现,不必再查]
+本页现有骨架(BottomSheetScaffold):dock(手柄 24 + 标题栏 56 = peek 80) + 展开 palette(天列表) + body(选定天的表格)。
+现在要**新增第二种视图模式「名次榜」**(设计报告方案 B,用户 2026-10-17 批准):跨天、按指标排序。
+🔴 **时间视图的所有既有行为逐字不变**(翻日、palette 天列表、sticky 表头、切天滚动归零、详情对话框、§6.1「切日绝不改 sheetState」纪律)。
+
+已冻结的契约(同包,直接调用,无需 import):
+```kotlin
+enum class RecordsViewMode { TIME, RANK }
+enum class SortMetric { KILL, DEATH, ASSIST, KDA }
+enum class SortDirection { DESC, ASC }
+enum class RankRange { DAY_7, DAY_30, ALL_LOCAL, CURRENT_DAY }
+fun defaultDirection(metric: SortMetric): SortDirection
+data class RankedRow(val rank: Int?, val playAt: Long, val result: String?, val kill: Int?, val death: Int?, val assist: Int?, val kda: Double?, val scoreAfter: Long? = null)
+data class RankedRows(val rows: List<RankedRow>, val rankedCount: Int, val missingCount: Int)
+data class PeerPlayer(val gameUid: String, val nickname: String?, val avatarType: Int?, val avatarThumbKey: String?, val result: String?)
+fun kdaCell(value: Int?): String          // null ⇒ "/"
+fun kdaValueCell(value: Double?): String  // null ⇒ "/";否则 1 位小数
+fun formatDayClock(epochSecond: Long): String  // "10/17 22:31"(跨天,带日期)
+fun cardToneFor(result: String?): GameCardTone  // 既有,五档
+```
+RecordsUiState 新增字段(已实现):`viewMode` / `sortMetric` / `sortDirection` / `rankRange` / `ranked: RankedRows`。
+ViewModel 新增方法(已实现):`setViewMode(RecordsViewMode)` / `selectMetric(SortMetric)` / `toggleDirection()` / `selectRange(RankRange)`。
+
+已就绪的文案键(🔴 逐字使用,**不许新增、不许改 strings.xml**):
+records_view_time(时间视图) / records_view_rank(名次榜) / records_view_switch(切换视图) /
+records_rank_title(「名次榜 · %1$s」) / records_rank_settings_title(排序设置) / records_rank_col_rank(#) / records_rank_col_time(时间) /
+records_rank_empty(该范围内没有可分名的对局) / records_rank_missing_note(「其中 %1$d 局无 K/D/A(完成/未完成局),已排在末尾」) /
+records_sort_metric_kill(击杀) / records_sort_metric_death(阵亡) / records_sort_metric_assist(助攻) / records_sort_metric_kda(KDA) /
+records_sort_dir_desc(从高到低) / records_sort_dir_asc(从低到高) /
+records_range_7d(近 7 天) / records_range_30d(近 30 天) / records_range_all_local(全部(本机存档)) / records_range_current_day(仅选中的一天)
+既有可复用:result_win / result_lose / result_finished / result_unfinished、records_col_result / records_col_k / records_col_d / records_col_a
+
+[要做什么 · 逐条]
+1) 视图切换控件(放在 dock 标题栏,不放 body —— body 已有 sticky 表头,再加一条会永久吃掉竖向空间):
+   - 标题栏 Row 末尾**始终**追加一个 TextButton,文字 = **目标视图**名:当前 TIME ⇒ 显示 `records_view_rank`;当前 RANK ⇒ 显示 `records_view_time`。onClick = vm.setViewMode(另一种)。contentDescription 用 records_view_switch。
+   - 🔴 不用图标(避免图标集依赖),只用文字 TextButton。
+2) 标题栏两形态:
+   - TIME(逐字不变):`IconButton(prev) | Text(records_dock_date, weight 1f, 居中) | IconButton(next) | TextButton(切换)`。
+   - RANK:`Text(records_rank_title, range 标签, weight 1f, 居中) | TextButton(切换)`。**不显示翻日箭头**;该 Text 可点击 ⇒ 展开 palette(设置面板)。range 标签由 rankRange 映射到 records_range_* 四键。
+3) palette 两形态:
+   - TIME:既有 RecordsPalette(天列表)逐字不变。
+   - RANK:新的 **RecordsRankSettings** 面板(替换天列表),三组,每组一行标题(用 records_rank_settings_title 作面板总标题,组内不再各自加标题):
+       组 1 指标:击杀 / 阵亡 / 助攻 / KDA(四选一,当前项高亮)
+       组 2 方向:从高到低 / 从低到高(二选一)
+       组 3 范围:近 7 天 / 近 30 天 / 全部(本机存档) / 仅选中的一天(四选一)
+     🔴 选中态样式**照抄本文件既有 RecordsPalette 的做法**(选中 ⇒ Modifier.background(MaterialTheme.colorScheme.secondaryContainer);点击 ⇒ Modifier.clickable;语义 ⇒ semantics { selected = …; role = Role.RadioButton })。**不要用 FilterChip / FlowRow 等可能不在依赖里的 API**,也不要新增颜色常量。
+     🔴 三组都用 LazyRow(横向可滚,内容自适应宽度),不要用等分 weight(「仅选中的一天」在 320dp 上会被截断)。
+     点击行为:指标 ⇒ vm.selectMetric(m)(方向会自动回到该指标默认值);方向 ⇒ vm.toggleDirection();范围 ⇒ vm.selectRange(r)。
+4) body 两形态(在 RecordsBody 里按 state.viewMode 分支):
+   - TIME:既有实现逐字不变(sticky 表头 + GameCard)。
+   - RANK:新的 LazyColumn,结构 = 固定表头一行 + items(state.ranked.rows) + 末尾脚注一条。
+     **行布局(单行,固定宽列,适配 320dp 最窄屏)**:
+       `[#名次]  [跨天时间 weight 1f]  [结果标签 48dp]  [K/D/A 合并 84dp]  [KDA 44dp]`
+       - 名次列宽 32dp:有值行显示 rank 数字;缺值行(rank == null)显示 `—`。
+       - 时间列:formatDayClock(row.playAt) + tabularNumbers(),maxLines = 1。
+       - 结果列:复用既有 `ResultTagForResult(row.result)`。
+       - K/D/A 合并列:文本形如 `18/2/9`,用 kdaCell() 逐项(kill/death/assist);tabularNumbers()。
+       - KDA 列:kdaValueCell(row.kda),tabularNumbers()。
+       - 行高 60dp、水平 padding = ArcoSpacing.lg、background = MaterialTheme.colorScheme.surface、Modifier.clickable —— 与既有 GameCard 的观感一致。
+       - 名次数字颜色:rank ≤ 3 ⇒ MaterialTheme.colorScheme.primary;其余与缺值行 ⇒ MaterialTheme.colorScheme.onSurfaceVariant。(只用 M3 角色,不新造颜色常量。)
+     **表头**:与行同列宽,列名 = records_rank_col_rank / records_rank_col_time / records_col_result / "K/D/A"(用三个既有键 records_col_k + records_col_d + records_col_a 拼成一行 `K/D/A` 文本,或直接用这三个键各占一列——**二选一,以与数据行对齐为准**;建议:表头 K/D/A 也做成 84dp 单格,文本 `K/D/A`) / KDA。
+     **脚注**:仅当 state.ranked.missingCount > 0 时,在列表末尾渲染一行 bodySmall + onSurfaceVariant 文本 = records_rank_missing_note(missingCount)。缺值行本身**仍要渲染**(它们在 ranked.rows 尾部,rank == null)。
+     **空态**:state.ranked.rows 为空 ⇒ 居中显示 records_rank_empty(不要复用首页的空态文案)。
+     🔴 滚动:进入 RANK 或切换 (sortMetric, sortDirection, rankRange) 时滚到顶:`LaunchedEffect(state.viewMode, state.sortMetric, state.sortDirection, state.rankRange) { listState.scrollToItem(0) }`(用 RANK 自己的 rememberLazyListState,与 TIME 的分开)。
+5) 行点击 ⇒ 打开**同一个详情对话框**。把现有 `GameDetailDialog(group: GameGroup, …)` 的签名**收窄**为不依赖 GameGroup 的重载:
+     ```kotlin
+     private fun GameDetailDialog(
+         playAt: Long, result: String?, kill: Int?, death: Int?, assist: Int?,
+         peers: List<PeerPlayer>, self: ArcoAccount, onDismiss: () -> Unit,
+     )
+     ```
+   - TIME 调用点:传 `group.playAt, group.own.result, group.own.kill, group.own.death, group.own.assist, group.peers` ⇒ **渲染结果必须与改前完全一致**。
+   - RANK 调用点:`peers = state.groups.firstOrNull { it.playAt == row.playAt }?.peers ?: emptyList()`(跨天行的同玩通常未加载,空列表即可,不许为此加网络请求)。
+   - 对话框内部的 `group.own.result` / `group.own.kill…` / `group.peers` 全部改用入参;`KdaLine(own: MatchEntity, …)` 改为接受 `kill/death/assist` 三个 Int?(因为 RankedRow 不是 MatchEntity)。
+6) RecordsColumnMetrics 追加三个常量(既有常量一个都不许改):
+     `val rankWidth = 32.dp` / `val kdaTripleWidth = 84.dp` / `val kdaValueWidth = 44.dp`
+   并在 RecordsColumnMetricsTest.kt **追加一条**新用例 `rankRowFitsNarrowestScreen`:
+     固定宽 = rankWidth + resultWidth + kdaTripleWidth + kdaValueWidth;断言 ≤ NARROWEST_SCREEN_DP − H_PADDING_TOTAL_DP − MIN_TIME_DP(即 244dp)。期望值 32+48+84+44 = 208,应通过。
+
+[改前闸门] `git diff --quiet -- shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/records/RecordsScreen.kt shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/RecordsColumnMetricsTest.kt`;非 0 ⇒ 停手贴 diff + 探针 blocked + 报主代理。
+
+[硬性禁止]
+- 改 TIME 视图任何既有行为(翻日 / palette / sticky 表头 / 滚动归零 / 列宽既有常量)。
+- 碰 dockState(rememberBottomSheetScaffoldState / sheetState)的 expand/partialExpand/animateTo —— 本文件顶部注释就是红线。
+- 改 strings.xml、RecordsContract.kt、RecordsViewModel.kt。
+- 新增颜色常量 / 用 TimeZone.getDefault() / 用非 tabularNumbers 的数字。
+- 顺手重构本文件其它部分、顺手加注释日志。
+- 用 FilterChip / FlowRow / 其它不确定是否在依赖里的 API。
+
+[验收门槛]
+- 🔴 本工程约定:**子代理不跑 gradlew**(构建与测试由主代理统一执行),不要因「没能编译」写 blocked。
+- 你的自检(逐条写进探针):
+  ① `grep -c "records_rank_\|records_sort_\|records_range_\|records_view_" RecordsScreen.kt` ≥ 15,且每个键名在 strings.xml 里真实存在(`grep -n "<string name=\"键名\"" shared/src/commonMain/composeResources/values/strings.xml` 逐条核对,输出必须每条都命中)。
+  ② `grep -n "sheetState\|expand()\|partialExpand\|animateTo" RecordsScreen.kt` ⇒ 与改前一致(不得新增)。
+  ③ `grep -n "group.own\|group.peers" RecordsScreen.kt` ⇒ 只允许出现在 TIME 调用点那一处传参里(对话框内部必须已改为入参)。
+  ④ `grep -n "FilterChip\|FlowRow" RecordsScreen.kt` ⇒ 0 处。
+  ⑤ `grep -n "records_rank_title\|records_rank_missing_note\|records_rank_empty" RecordsScreen.kt` ⇒ 三个都在。
+  ⑥ RecordsColumnMetricsTest.kt 的既有 7 个 @Test 名字逐字未变(改前先 `grep -n "fun .*(" ` 存档到探针,改后比对)。
+
+[提交] 分步提交:`git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确文件路径>`。
+🔴 严禁 `git add -A`;🔴 严禁任何 git 写操作(checkout / restore / stash / reset / revert / clean)。
+
+[增量落盘] 探针开工 `status: doing`;先落「列宽常量 + 测试用例」一次提交;再落「标题栏两形态」;再落「设置面板」;再落「名次榜 body + 对话框收窄」;每步更新探针;收工 `status: done`。
+
+[收工] 探针 done + 报告 ≤200 字:`T-RECORDS-UI done。改动:RecordsScreen.kt / RecordsColumnMetricsTest.kt(+1 例)。验证:自检六条。commit <hash…>。问题:<一行或"无">。`
+
+[停止] 达标即停。派单外的问题只在报告里登记一行,不动手。

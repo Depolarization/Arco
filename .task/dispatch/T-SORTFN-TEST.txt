@@ -1,0 +1,79 @@
+[角色] 你是 T-SORTFN-TEST 子代理;工作目录 D:\AndroidStudioProjects\Arco;技术栈 Kotlin Multiplatform 共享测试(jvmSharedTest),JUnit4。
+[必读] 开工前必读 .task/SUBAGENT_HANDBOOK.md(约 3 分钟)。你的探针:.task/progress/T-SORTFN-TEST.md
+
+[独占文件] 只有一个(新建):
+  shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/RankMatchesTest.kt
+  🔴 其它文件一律不碰 —— 尤其**不许改** RecordsContract.kt(那是被测实现,由主代理所有)。
+
+[背景]
+主代理刚在 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/records/RecordsContract.kt 追加了「排序视图」纯函数。
+你的任务 = 为它写**独立单测**。规格以本派单为准(下面逐条写死);允许你读实现核对签名,但**断言必须按规格推导**,不要照抄实现的表达式。
+
+[被测 API(签名逐字,已在实现中)]
+  enum class SortMetric { KILL, DEATH, ASSIST, KDA }
+  enum class SortDirection { DESC, ASC }
+  enum class RecordsViewMode { TIME, RANK }
+  enum class RankRange { DAY_7, DAY_30, ALL_LOCAL, CURRENT_DAY }
+  data class RankedRow(rank: Int?, playAt: Long, result: String?, kill: Int?, death: Int?, assist: Int?, kda: Double?, scoreAfter: Long? = null)
+  data class RankedRows(rows: List<RankedRow>, rankedCount: Int, missingCount: Int)
+  fun MatchEntity.hasStats(): Boolean                          // kill/death/assist 三字段全非 null
+  fun singleMatchKda(kill: Int, death: Int, assist: Int): Double  // (kill + assist) / max(death, 1)
+  fun rankMatches(rows: List<MatchEntity>, metric: SortMetric, direction: SortDirection): RankedRows
+  fun rangeBounds(range: RankRange, currentDay: LocalDate, boundaryHour: Int): LongRange?
+
+[必须钉死的语义(这是你要验的规格)]
+1) 「有值行」= kill/death/assist **三字段全非 null**(缺一即算缺值)。判据函数 = hasStats()。
+2) 有值行按 metric 排序:
+   KILL → kill;DEATH → death;ASSIST → assist;KDA → singleMatchKda(kill, death, assist)。
+   direction = DESC ⇒ 值大在前;ASC ⇒ 值小在前。
+3) 🔴 tie-break **恒为 playAt 大在前(新→旧)**,**不随 direction 翻转**(值相同时 DESC/ASC 两种方向都应得到相同顺序)。
+4) 名次:有值行按排序结果**依次编号 1..n**;缺值行 rank = **null**,全部排在**末尾**,彼此之间按 playAt 大在前。
+5) RankedRows.rows = 有值行 + 缺值行(缺值在后);rankedCount = 有值行数;missingCount = 缺值行数;两者之和 == rows.size。
+6) singleMatchKda:death = 0 时用 max(death,1) ⇒ **不是 Infinity**(例:singleMatchKda(5, 0, 0) == 5.0;singleMatchKda(0, 0, 0) == 0.0)。
+7) rangeBounds 用**游戏天边界** dayBoundsEpoch(day, boundaryHour):
+   CURRENT_DAY = 当日 [start, end];DAY_7 = 当日减 6 天的 start .. 当日 end;DAY_30 = 当日减 29 天的 start .. 当日 end;ALL_LOCAL = null。
+   端点取值请直接调用既有 com.gimw.arco.domain.time.dayBoundsEpoch(day, boundaryHour)(返回 Pair<Long, Long>)做期望值,**不要手算时区**。
+
+[构造测试数据]
+MatchEntity 字段(data class,room entity,包 com.gimw.arco.data.local.entity):
+  gameUid: String, playAt: Long, kill: Int?, death: Int?, assist: Int?, result: String?, resultRaw: Int?, rawKv: String, schemaVersion: Int, syncedAt: Long, cloudSynced: Boolean
+建议写一个私有 helper(例如 `fun row(playAt: Long, k: Int?, d: Int?, a: Int?, result: String? = "WIN"): MatchEntity`),减少样板。
+结果常量可用 com.gimw.arco.domain.stats.MatchResults.WIN / LOSE / FINISHED / UNFINISHED。
+
+[必须覆盖的用例(至少 12 例)]
+ A. KILL DESC:5 局固定 kill,断言名次顺序与 rank 编号 1..5。
+ B. KILL ASC:同一批数据,断言顺序反转,但**同值并列的先后仍按 playAt 新→旧**。
+ C. DEATH ASC(最少阵亡在前):断言 death 小者 rank 小。
+ D. ASSIST DESC。
+ E. KDA DESC + KDA ASC:含一局 death = 0(验 max(D,1) 生效、不被 Infinity 干扰排序)。
+ F. tie-break 确定性:三局 kill 相同、playAt 不同 ⇒ 断言顺序严格为 playAt 大→小,且 rank 依次 1/2/3。
+ G. tie-break 不随方向翻转:用 F 的数据跑 DESC 与 ASC,**断言两次结果顺序完全相同**。
+ H. 缺值行排末尾:混合 3 有值 + 2 缺值(其中一局 kill=null、一局 result=FINISHED 且三字段全 null),断言 rows 后两个 rank == null、且 rankedCount == 3、missingCount == 2。
+ I. 全为缺值:rankedCount == 0、missingCount == N、rows 全部 rank == null 且按 playAt 大→小。
+ J. 空输入:rows 为空、两个计数为 0,不抛异常。
+ K. 单局有值:rank == 1。
+ L. singleMatchKda 边界:death = 0 ⇒ 有限值;(0,0,0) ⇒ 0.0;常规值精确相等(用 assertEquals(expected, actual, 1e-9))。
+ M. rangeBounds 四档:ALL_LOCAL ⇒ null;其余三档 ⇒ 与 dayBoundsEpoch 算出的端点逐字相等(用 assertEquals(Long, Long))。
+ N. hasStats:三字段齐全 ⇒ true;任一为 null ⇒ false。
+
+[风格] 照抄 shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/GameCardToneTest.kt 与 domain/stats/MatchStatsEdgeCasesTest.kt 的风格:JUnit4(org.junit.Test / org.junit.Assert.*)、每个用例上方一行中文注释说明它钉的是哪条口径。
+
+[改前闸门] `git status --porcelain -- shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/` ⇒ 若 RankMatchesTest.kt 已存在(非 ?? 前缀)则停手报 blocked;新建文件属正常。
+
+[硬性禁止] 改 RecordsContract.kt / 改任何 jvmSharedMain 源码 / 在断言里留 TODO 或注释掉的用例 / 顺手改其它测试 / 新建除 RankMatchesTest.kt 外的文件。
+
+[验收门槛]
+- 🔴 本工程约定:**子代理不跑 gradlew**(构建与测试由主代理统一执行),不要因「没能编译」写 blocked。
+- 你的自检(写进探针):
+  ① 用例数 ≥ 12,逐个 @Test 计数(grep -c "@Test")。
+  ② `grep -n "RecordsContract" RankMatchesTest.kt` 无——测试同包(`package com.gimw.arco.ui.screens.records`),不需要 import 被测类;确认 package 行逐字为该包。
+  ③ 断言中出现的每个期望值都能从规格复算(例如 dayBoundsEpoch 直接调用,而非硬编码数字)。
+
+[提交] `git -c user.name=arco-agent -c user.email=arco-agent@local commit -- shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/RankMatchesTest.kt`
+🔴 严禁 `git add -A`;🔴 严禁任何 git 写操作(checkout / restore / stash / reset / revert / clean)。
+
+[增量落盘] 探针开工 `status: doing`;测试文件先写骨架(类 + helper + 前 4 例)落盘一次,再补齐其余用例落盘一次;收工 `status: done`。
+
+[收工] 探针 done + 报告 ≤200 字:`T-SORTFN-TEST done。改动:RankMatchesTest.kt(N 例)。验证:@Test 计数 N。commit <hash>。问题:<一行或"无">。`
+
+[停止] 达标即停。派单外的问题只在报告里登记一行,不动手。
