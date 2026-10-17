@@ -100,10 +100,11 @@ fun coverageOf(period: ReportPeriod, boundaryHour: Int, oldestMatchEpoch: Long?)
 
 /**
  * TOP-N：直接复用排序视图的 rankMatches（🔴 禁止另写一套排序）。
- * 缺值行（无 K/D/A）rank == null，天然被过滤掉，不会混进 TOP3。
+ * 2026-10-17 起 rankMatches **只返回有 K/D/A 的行**（无数据行整行不进榜），
+ * 所以这里不再需要过滤 rank == null。
  */
 fun topN(rows: List<MatchEntity>, metric: SortMetric, direction: SortDirection, n: Int = 3): List<RankedRow> =
-    rankMatches(rows, metric, direction).rows.filter { it.rank != null }.take(n)
+    rankMatches(rows, metric, direction).take(n)
 
 /** 战报固定三榜（最高击杀 / 最少阵亡 / 最高助攻），顺序即展示顺序。 */
 val REPORT_BOARDS: List<Pair<SortMetric, SortDirection>> = listOf(

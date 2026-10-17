@@ -111,8 +111,22 @@ class CloudSyncPolicyTest {
 
     @Test
     fun `16 interval options and default`() {
-        assertEquals(listOf(3, 7, 20, 0), CloudSyncInterval.OPTIONS)
+        // 2026-10-17 用户裁决：去掉 20 天档、新增 1 天档 ⇒ 顺序为 1 / 3 / 7 / 永不
+        assertEquals(listOf(1, 3, 7, 0), CloudSyncInterval.OPTIONS)
         assertEquals(7, CloudSyncInterval.DEFAULT)
+    }
+
+    /** 存量归一：已下线的 20 天（以及任何越界值）必须回落到默认档，否则分段控件会一个都不高亮。 */
+    @Test
+    fun `16b normalizeIntervalDays falls back for retired tiers`() {
+        assertEquals(1, CloudSyncInterval.normalizeIntervalDays(1))
+        assertEquals(3, CloudSyncInterval.normalizeIntervalDays(3))
+        assertEquals(7, CloudSyncInterval.normalizeIntervalDays(7))
+        assertEquals(0, CloudSyncInterval.normalizeIntervalDays(0))
+        @Suppress("DEPRECATION")
+        assertEquals(CloudSyncInterval.DEFAULT, CloudSyncInterval.normalizeIntervalDays(CloudSyncInterval.TWENTY_DAYS))
+        assertEquals(CloudSyncInterval.DEFAULT, CloudSyncInterval.normalizeIntervalDays(999))
+        assertEquals(CloudSyncInterval.DEFAULT, CloudSyncInterval.normalizeIntervalDays(-5))
     }
 
     @Test
