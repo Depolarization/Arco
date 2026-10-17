@@ -10,18 +10,32 @@ package com.gimw.arco.domain.sync
 /** 云端同步间隔（天）。[NEVER] = 0 = 永不（彻底禁用云端）。 */
 object CloudSyncInterval {
     const val NEVER = 0
+    const val ONE_DAY = 1
     const val THREE_DAYS = 3
     const val SEVEN_DAYS = 7
+
+    /**
+     * 🔴 已从 UI 移除（用户 2026-10-17 裁决：去掉 20 天档，改为 1 天档）。
+     * 常量保留**仅为读取存量偏好**（老用户可能存着 20），
+     * 读出来后必须经 [normalizeIntervalDays] 归一，否则分段控件会没有任何一项高亮。
+     */
+    @Deprecated("已从 UI 移除；存量值请用 normalizeIntervalDays 归一")
     const val TWENTY_DAYS = 20
 
     /** 默认档（用户裁决：7 天）。 */
     const val DEFAULT = SEVEN_DAYS
 
-    /** UI 四档的呈现顺序：3 天 / 7 天 / 20 天 / 永不。 */
-    val OPTIONS: List<Int> = listOf(THREE_DAYS, SEVEN_DAYS, TWENTY_DAYS, NEVER)
+    /** UI 四档的呈现顺序：1 天 / 3 天 / 7 天 / 永不。 */
+    val OPTIONS: List<Int> = listOf(ONE_DAY, THREE_DAYS, SEVEN_DAYS, NEVER)
 
     /** 是否开启云端；[NEVER] 下 UI 不再显示云入口（用户裁决：等同解绑）。 */
     fun isEnabled(intervalDays: Int): Boolean = intervalDays > 0
+
+    /**
+     * 存量偏好归一：不在 [OPTIONS] 里的旧值（如已下线的 20 天）一律回落到 [DEFAULT]。
+     * 🔴 不归一 ⇒ `SegmentedButton` 一个都不选中，用户会以为设置坏了。
+     */
+    fun normalizeIntervalDays(stored: Int): Int = if (stored in OPTIONS) stored else DEFAULT
 }
 
 /** 一天毫秒数；仅本文件与单测使用（天→毫秒换算的唯一出口）。 */

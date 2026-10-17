@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -104,6 +105,12 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
+
+/**
+ * 宽屏断点：与导航壳的 `RAIL_BREAKPOINT`（Android / 桌面两处）**同值 840dp**。
+ * 保持一致是为了避免「rail 已切宽屏、KPI 还是单列」的割裂观感。
+ */
+private val WIDE_BREAKPOINT = 840.dp
 
 private const val MILLIS_PER_DAY = 86_400_000L
 
@@ -702,18 +709,38 @@ private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean)
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-            // 总 K/D/A：仅计有战绩（胜负）局的 Σ
-            KpiTile(
-                label = stringResource(Res.string.home_kpi_total_kda),
-                value = "${summary.totalKill}/${summary.totalDeath}/${summary.totalAssist}",
-                modifier = Modifier.fillMaxWidth(),
-            )
-            // 场均 K/D/A
-            KpiTile(
-                label = stringResource(Res.string.home_kpi_avg_kda),
-                value = formatAvgKda(summary.avgKill, summary.avgDeath, summary.avgAssist),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 总 K/D/A：仅计有战绩（胜负）局的 Σ；场均 K/D/A。
+            // 🔴 2026-10-17 用户裁决：宽屏（≥840dp，与导航壳 RAIL_BREAKPOINT 同值）把这两块**并成一行两列**，
+            //    与上方 8 格网格同款；窄屏维持各占一整行（数字长，挤两列会截断）。
+            BoxWithConstraints {
+                if (maxWidth >= WIDE_BREAKPOINT) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+                        KpiTile(
+                            label = stringResource(Res.string.home_kpi_total_kda),
+                            value = "${summary.totalKill}/${summary.totalDeath}/${summary.totalAssist}",
+                            modifier = Modifier.weight(1f),
+                        )
+                        KpiTile(
+                            label = stringResource(Res.string.home_kpi_avg_kda),
+                            value = formatAvgKda(summary.avgKill, summary.avgDeath, summary.avgAssist),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+                        KpiTile(
+                            label = stringResource(Res.string.home_kpi_total_kda),
+                            value = "${summary.totalKill}/${summary.totalDeath}/${summary.totalAssist}",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        KpiTile(
+                            label = stringResource(Res.string.home_kpi_avg_kda),
+                            value = formatAvgKda(summary.avgKill, summary.avgDeath, summary.avgAssist),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
         }
         HorizontalDivider(Modifier.padding(vertical = ArcoSpacing.md))
         // R-06：忽略完成对局时，完成段传 0（条上不出现）；统计 summary 已是过滤后口径。

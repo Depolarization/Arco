@@ -1,0 +1,144 @@
+[角色] 你是 T-RECORDS-TABS 子代理;工作目录 D:\AndroidStudioProjects\Arco;Kotlin Multiplatform + Compose Multiplatform(共享层 jvmSharedMain,Android 与 Windows 桌面同一份 UI)。
+[必读] 开工前必读 .task/SUBAGENT_HANDBOOK.md(约 3 分钟)。你的探针:.task/progress/T-RECORDS-TABS.md
+
+[独占文件] 只有这 5 个(其它一律不碰,尤其不许改 strings.xml / RecordsScreen 之外任何 UI):
+  1 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/records/RecordsContract.kt      (改)
+  2 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/records/RecordsViewModel.kt     (改)
+  3 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/records/RecordsScreen.kt        (改,主战场)
+  4 shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/RankMatchesTest.kt      (重写)
+  5 shared/src/jvmSharedTest/kotlin/com/gimw/arco/ui/screens/records/RecordsColumnMetricsTest.kt (改断言)
+
+[背景 · 用户 2026-10-17 19:23 已裁决,不要再设计,按此实现]
+现状:逐局记录页用 `BottomSheetScaffold`(dock 翻日 + palette 天列表 + 当天表格),外加标题栏右侧一个「名次榜」TextButton 切到排序视图。
+用户判定该按钮不符合 M3,要求改成 **TabRow + 不可滑的 Pager**,两页:**按时间** / **排行榜**。
+
+## 一、页面结构(必须严格照此)
+```
+Column(Modifier.fillMaxSize()) {
+    TabRow(selectedTabIndex = if (TIME) 0 else 1) {
+        Tab(selected = …, onClick = { vm.setViewMode(TIME) }, text = { Text(stringResource(Res.string.records_tab_time)) })
+        Tab(selected = …, onClick = { vm.setViewMode(RANK) }, text = { Text(stringResource(Res.string.records_tab_rank)) })
+    }
+    HorizontalPager(state = pagerState, userScrollEnabled = false, modifier = Modifier.weight(1f)) { page ->
+        if (page == 0) RecordsTimePage(...)   // 内部自带 BottomSheetScaffold
+        else RecordsRankPage(...)             // 无 dock
+    }
+}
+```
+- 🔴 **`userScrollEnabled = false`**:禁止左右滑动,只允许点页签切换(用户裁决 1a:减少滑动时 dock 的割裂感)。
+- 🔴 **`BottomSheetScaffold` 整体搬进第 0 页**(用户裁决 1:dock 放进 pager 的一个 page)。原来 scaffold 包住整页,现在只包时间页。
+- `pagerState` 用 `rememberPagerState { 2 }`;`LaunchedEffect(state.viewMode)` 里 `pagerState.animateScrollToPage(0/1)` 让页签点击与 Pager 双向同步。
+- 用 `androidx.compose.material3.TabRow` + `Tab`(不用 PrimaryTabRow,避免 experimental API 风险)。
+- `androidx.compose.foundation.pager.HorizontalPager` / `rememberPagerState`。
+
+## 二、排序语义(用户已裁决,🔴 逐字实现)
+**只排「有胜负」的对局**;完成/未完成行**整行不进列表**(不是排末尾)。
+```
+主指标:用户点哪列表头,就按该列当前 flag 方向排
+        K 默认 ↓ ; D 默认 ↑ ; A 默认 ↓
+续排链:固定优先级 K → D → A,把主指标提到最前,其余两个各按**自己的默认方向**
+        (不随主指标方向翻转,也不跟随用户手动翻转)
+最终 tie-break:playAt 新 → 旧
+```
+三张实例(必须写进单测):
+- 按 K↓:K↓ → D↑ → A↓ ⇒ `K10/D4/A11 > K10/D4/A10 > K10/D5/A10`
+- 按 D↑:D↑ → K↓ → A↓
+- 按 A↓:A↓ → K↓ → D↑
+
+🔴 **不再有 KDA 综合指标**:UI 不显示 KDA 列、不提供 KDA 排序项。`SortMetric.KDA` 枚举值**保留**(被 ui/screens/report 的既有测试引用),但加注释「仅保留口径,UI 不暴露」。
+
+## 三、RecordsContract.kt 改动
+1. `rankMatches` 签名改为:
+   ```kotlin
+   fun rankMatches(rows: List<MatchEntity>, metric: SortMetric, direction: SortDirection): List<RankedRow>
+   ```
+   - 先 `filter { it.hasStats() }`(hasStats = kill/death/assist 三字段全非 null);
+   - 按上面「二」的比较链排序(用 `Comparator` 组合:`comparatorFor(metric, dir)` 依次 `then(...)`,最后 `.thenByDescending { it.playAt }`);
+   - 依次编号 `rank = index + 1`。
+2. **删除** `RankedRows` 类(含 `rankedCount` / `missingCount`)——缺值行已不进列表,这两个计数成为死代码。
+3. `RankedRow` **删除 `kda` 字段**(KDA 列取消);保留 `rank/playAt/result/kill/death/assist/scoreAfter`。
+4. **删除** `kdaValueCell`。`singleMatchKda` **保留**(注释标注「仅供 report 口径,UI 不暴露」)。
+5. `RecordsViewMode` 保留(TIME/RANK 现在表示页签),`RankRange` / `rangeBounds` / `defaultDirection` / `formatDayClock` / `kdaCell` 保留不动。
+
+## 四、RecordsViewModel.kt 改动
+- `RecordsUiState`:把 `ranked: RankedRows` 改成 `ranked: List<RankedRow>`;其余字段保留。
+- 新增 `fun selectSortMetric(metric: SortMetric)`:
+  ```kotlin
+  if (sortMetric.value == metric) sortDirection.value = 反方向   // 同列再点 = 翻方向
+  else { sortMetric.value = metric; sortDirection.value = defaultDirection(metric) }
+  ```
+- 保留 `setViewMode` / `selectRange`;`toggleDirection` 可删(逻辑并入 selectSortMetric)。
+- 排序默认值:`sortMetric = SortMetric.KILL`,`sortDirection = SortDirection.DESC`。
+- `ranked` 的计算改为 `rankMatches(rankSource, ctl.metric, ctl.direction)` 然后 `.map { it.copy(scoreAfter = scoreAfter[it.playAt]) }`。
+
+## 五、RecordsScreen.kt 改动(主战场)
+### 5.1 删除
+- 标题栏右侧的 `ViewSwitchButton` 与 `onSwitchView` 参数(页签取代它)。
+- `RecordsRankSettings` 里的**指标组与方向组**(排序改由表头 flag 完成);只保留**范围组**。
+- 排行榜的 KDA 列、`records_rank_missing_note` 脚注。
+
+### 5.2 排行榜页(无 dock)
+```
+Column {
+    // 范围选择:一行 LazyRow(近7天/近30天/全部(本机存档)/仅选中的一天),沿用既有 RankSettingsOption 选中样式
+    RecordsRankRangeRow(...)
+    RecordsRankHeader(...)     // 44dp 高,可点排序
+    LazyColumn { items(rows) { RankCard(...) } }   // 空则 records_rank_empty
+}
+```
+### 5.3 表头(🔴 排序 flag 用**纵向双三角**,不用横向 —— 横向在 320dp 屏必溢出)
+- 列:`# 32dp | 时间 weight(1f) | 胜负 48dp | K 34dp | D 34dp | A 34dp`
+- 表头**高度 44dp**(原约 32dp,加高 12dp 给双三角让位)。
+- K/D/A 三个表头格 = 可点击(`Modifier.clickable`),内容为:`Column(居中){ Text("K"); SortFlag(...) }`
+  - `SortFlag`:两个 `Icon`,上下排列,各 `Modifier.size(10.dp)`:
+    `Icons.Filled.ArrowDropUp` / `Icons.Filled.ArrowDropDown`(material-icons-core 自带,无新依赖)。
+  - 该列是主排序且方向为 ASC ⇒ 上三角 `primary`、下三角 `onSurfaceVariant.copy(alpha=0.38f)`;
+    方向 DESC ⇒ 下三角 primary、上三角淡;非主排序列 ⇒ 两个都淡。
+  - contentDescription 用 `records_view_switch` 之外的既有键;**不要新增文案**(没有就传 null)。
+- 状态列表头文本用 `records_rank_col_result`(「胜负」)。
+### 5.4 数据行
+- 列宽与表头**逐字一致**(同一套常量)。
+- 结果列:只可能是 WIN/LOSE ⇒ 用 `result_win_short`(「胜」)/ `result_lose_short`(「负」),颜色沿用 `LocalSemanticColors` 的 win/lose。
+- 名次列:`row.rank` 数字(1..n),前三 `primary`,其余 `onSurfaceVariant`。
+- 时间列:`formatDayClock(row.playAt)`。
+- K/D/A 三列:`kdaCell(row.kill)` 等。
+- 行点击 ⇒ 打开**同一个** `GameDetailDialog`(peers 从 `state.groups` 按 playAt 取,取不到给 emptyList,不许发网络)。
+
+### 5.5 时间页
+- 原 `BottomSheetScaffold`(dock 手柄 24 + 标题栏 56 + palette 天列表 + body 表格)**内容逐字保留**,
+  只把它从「包住整页」改为「包住第 0 页」。
+- 🔴 时间页表头仍为「状态」,值仍为「胜利/失败/完成/未完成」——**不要改成胜负/胜/负**(用户裁决 1c/1d 只针对排行榜)。
+- 🔴 时间页仍显示完成/未完成局(那是流水)。
+
+### 5.6 RecordsColumnMetrics 常量
+- 保留既有(`kdaWidth=28` 等)不动;
+- 新增 `val rankWidth = 32.dp`、`val rankKdaWidth = 34.dp`、`val rankHeaderHeight = 44.dp`。
+
+## 六、测试
+1. `RankMatchesTest.kt` **重写**,至少 12 例:
+   - 非胜负行**被排除**(3 有值 + 2 无值 ⇒ 结果 3 行,rank 1..3)
+   - 按 K↓:`K10/D4/A11` 排在 `K10/D4/A10` 前、二者都在 `K10/D5/A10` 前(**用户确认口径**)
+   - 按 D↑:D4 全在 D5 前;D 相同则 K 多者先
+   - 按 A↓:A11 先;A 相同则 K 多者先
+   - 同列再点翻转方向后,**续排方向不翻转**(K 升序时 D 仍是升序)
+   - playAt 新→旧 作为最终 tie-break
+   - 全为非胜负 ⇒ 返回空列表;空输入 ⇒ 空列表
+   - 名次连续 1..n,无空洞
+2. `RecordsColumnMetricsTest.kt`:
+   - 既有 TIME 相关断言**逐字保留**;
+   - 把 `rankRowFitsNarrowestScreen` 的期望改为 `rankWidth + resultWidth + rankKdaWidth*3`(= 32+48+102 = 182)≤ 244;
+   - 追加一条 `rankHeaderFitsTwoLineFlag`:断言 `rankHeaderHeight` ≥ 44dp(给双三角留位)。
+
+[改前闸门] `git diff --quiet -- <上面 5 个文件>`;非 0 ⇒ 停手贴 diff + 探针 blocked + 报主代理。
+[硬性禁止] 改 strings.xml / 改其它页面 / 新增颜色常量(只用 M3 角色)/ 用 `TimeZone.getDefault()` / 用非 tabularNumbers 的数字 / 编程式改 sheetState(expand/partialExpand/animateTo)/ 用 PrimaryTabRow 或其它不确定的 API / 顺手重构。
+[验收门槛] 本工程约定:**子代理不跑 gradlew**。自检(写进探针):
+  ① `grep -n "userScrollEnabled = false" RecordsScreen.kt` ⇒ 1 处;
+  ② `grep -n "records_rank_col_result\|result_win_short\|result_lose_short\|records_tab_time\|records_tab_rank" RecordsScreen.kt` ⇒ 5 个键都在,且逐字与 strings.xml 一致(用 grep 到 strings.xml 核对);
+  ③ `grep -n "kdaValueCell\|RankedRows\|missingCount\|records_rank_missing_note\|ViewSwitchButton" <你改的文件>` ⇒ **0 处**;
+  ④ `grep -n "expand()\|partialExpand\|animateTo" RecordsScreen.kt` ⇒ 0 处;
+  ⑤ `grep -c "@Test" RankMatchesTest.kt` ≥ 12;
+  ⑥ 时间页表头仍是 `records_col_result`,排行榜表头是 `records_rank_col_result`(两者都在,不许混)。
+[提交] 分步提交(建议 4 步:contract+测试 / VM / 页面骨架+时间页搬迁 / 排行榜表头+行)。`git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确路径>`;🔴 严禁 `git add -A`;🔴 严禁任何 git 写操作。
+[增量落盘] 探针开工 doing;每步更新;收工 done。
+[收工] 报告 ≤200 字:`T-RECORDS-TABS done。改动:<5 文件>。验证:自检六条。commit <hash…>。问题:<一行或"无">。`
+[停止] 达标即停。派单外的问题只登记一行,不动手。

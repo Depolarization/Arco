@@ -249,8 +249,11 @@ private fun CloudSyncCard(currentUid: String?) {
     val syncActions = LocalSyncActions.current
     val syncState = LocalSyncState.current
 
-    val intervalDays by prefs.cloudSyncIntervalDays
+    val storedIntervalDays by prefs.cloudSyncIntervalDays
         .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
+    // 🔴 存量归一（用户 2026-10-17 裁决：20 天档下线、改为 1 天档）：
+    //    老用户存着 20 ⇒ 不在 OPTIONS 里 ⇒ 不归一的话分段控件一个都不高亮，用户会以为设置坏了。
+    val intervalDays = CloudSyncInterval.normalizeIntervalDays(storedIntervalDays)
     val lastCloudFlow = remember(currentUid, prefs) {
         currentUid?.let { prefs.lastCloudSyncAtMs(it) } ?: flowOf(null)
     }
@@ -284,12 +287,7 @@ private fun CloudSyncCard(currentUid: String?) {
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) {
-                val options = listOf(
-                    CloudSyncInterval.THREE_DAYS to Res.string.my_cloud_sync_3d,
-                    CloudSyncInterval.SEVEN_DAYS to Res.string.my_cloud_sync_7d,
-                    CloudSyncInterval.TWENTY_DAYS to Res.string.my_cloud_sync_20d,
-                    CloudSyncInterval.NEVER to Res.string.my_cloud_sync_never,
-                )
+                val options = CloudSyncInterval.OPTIONS.map { it to cloudSyncIntervalLabel(it) }
                 options.forEachIndexed { index, (days, labelRes) ->
                     SegmentedButton(
                         selected = intervalDays == days,
@@ -363,6 +361,15 @@ private fun CloudSyncCard(currentUid: String?) {
             }
         }
     }
+}
+
+/** 频率档位 → 文案键（用户 2026-10-17 裁决：1 / 3 / 7 / 永不；20 天已下线）。 */
+private fun cloudSyncIntervalLabel(days: Int): StringResource = when (days) {
+    CloudSyncInterval.ONE_DAY -> Res.string.my_cloud_sync_1d
+    CloudSyncInterval.THREE_DAYS -> Res.string.my_cloud_sync_3d
+    CloudSyncInterval.SEVEN_DAYS -> Res.string.my_cloud_sync_7d
+    CloudSyncInterval.NEVER -> Res.string.my_cloud_sync_never
+    else -> Res.string.my_cloud_sync_7d
 }
 
 /** 左标签、右时刻一行：时刻为空 ⇒ 走既有「从未」口径。 */
@@ -589,22 +596,22 @@ private fun AccountRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!isCurrent) {
-                // 同步只跑当前活跃账号 ⇒ 非活跃账号停在上次活跃时刻，需明示以免误判数据不对。
-                val relative = when (val age = syncAge(System.currentTimeMillis(), account.lastSyncedAt)) {
-                    SyncAge.Never -> null
-                    SyncAge.JustNow -> stringResource(Res.string.account_last_sync_just_now)
-                    is SyncAge.Minutes -> stringResource(Res.string.account_last_sync_minutes, age.n)
-                    is SyncAge.Hours -> stringResource(Res.string.account_last_sync_hours, age.n)
-                    is SyncAge.Days -> stringResource(Res.string.account_last_sync_days, age.n)
-                }
-                Text(
-                    if (relative == null) stringResource(Res.string.account_last_sync_never)
-                    else stringResource(Res.string.account_last_sync, relative),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // 🔴 2026-10-17 用户裁决：**所有账号都显示**（原先 `if (!isCurrent)` 让当前账号永不显示，
+            //    而「新增账号」正好会切成当前账号 ⇒ 表现为「新账号没有同步时间」）。
+            //    从未同步过则显示「尚未同步」，不留空。
+            val relative = when (val age = syncAge(System.currentTimeMillis(), account.lastSyncedAt)) {
+                SyncAge.Never -> null
+                SyncAge.JustNow -> stringResource(Res.string.account_last_sync_just_now)
+                is SyncAge.Minutes -> stringResource(Res.string.account_last_sync_minutes, age.n)
+                is SyncAge.Hours -> stringResource(Res.string.account_last_sync_hours, age.n)
+                is SyncAge.Days -> stringResource(Res.string.account_last_sync_days, age.n)
             }
+            Text(
+                if (relative == null) stringResource(Res.string.account_last_sync_never)
+                else stringResource(Res.string.account_last_sync, relative),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (isCurrent) {
             Icon(

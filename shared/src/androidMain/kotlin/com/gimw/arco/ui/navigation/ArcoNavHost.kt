@@ -192,18 +192,8 @@ fun ArcoNavHost() {
                 Row(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
                     if (useRail && isTopLevel) {
                         NavigationRail {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = ArcoSpacing.md, bottom = ArcoSpacing.md),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.QueryStats,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                            // 🔴 2026-10-17 用户裁决:移除原 header 槽里的 QueryStats 图标 ——
+                            //    它与「游玩」tab 同一个图标、不可点、无标签,读起来像「一个没有文字的重复 tab」。
                             destinations.forEach { dest ->
                                 val selected = baseRoute == dest.route
                                 NavigationRailItem(

@@ -206,18 +206,9 @@ fun DesktopNavShell(
                     //    头部那个 fillMaxWidth 的 Box 会把整条 rail 撑到全宽（Android 的 material3 1.4 自带 80dp
                     //    固定宽 ⇒ 同一份写法两端表现不同）。宽度取 material3 规范值 NavigationRailWidth=80dp。
                     NavigationRail(modifier = Modifier.width(RAIL_WIDTH)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = ArcoSpacing.md, bottom = ArcoSpacing.md),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.QueryStats,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                        // 🔴 2026-10-17 用户裁决:移除原 header 槽里的 QueryStats 图标（与「游玩」tab 同图标、不可点、无标签）。
+                        //    注：原注释说「头部 fillMaxWidth 的 Box 会把 rail 撑到全宽」——Box 已删，但 RAIL_WIDTH 仍显式钉住，
+                        //    保持两端宽度一致，不动这条约束。
                         desktopDestinations.forEach { dest ->
                             val selected = currentTab == dest.route
                             NavigationRailItem(
