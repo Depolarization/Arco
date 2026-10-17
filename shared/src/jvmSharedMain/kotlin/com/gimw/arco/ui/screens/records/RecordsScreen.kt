@@ -58,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -430,96 +429,181 @@ private fun RecordsTimeBody(
     }
 }
 
-// ── RANK body：跨天名次榜（固定表头 + 缺值尾行 + 末尾脚注；进视图/改排序滚回顶）──
+// ── 排行榜页（第 1 页，无 dock）：范围行 + 可点排序表头 + 名次列表（改排序滚回顶）──
 
 @Composable
-private fun RecordsRankBody(
+private fun RecordsRankPage(
     state: RecordsUiState,
-    modifier: Modifier,
+    onSelectMetric: (SortMetric) -> Unit,
+    onSelectRange: (RankRange) -> Unit,
     onOpenDetail: (GameDetailArgs) -> Unit,
 ) {
-    val listState = rememberLazyListState()
-    LaunchedEffect(state.viewMode, state.sortMetric, state.sortDirection, state.rankRange) {
-        listState.scrollToItem(0)
-    }
-    if (!state.ready) {
-        RecordsLoading(modifier)
-        return
-    }
-    val rows = state.ranked.rows
-    if (rows.isEmpty()) {
-        // 空态用本页专属文案(records_rank_empty),不复用首页空态。
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                stringResource(Res.string.records_rank_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (!state.ready) {
+            RecordsLoading(modifier = Modifier.fillMaxSize())
+        } else {
+            RecordsRankRangeRow(rankRange = state.rankRange, onSelectRange = onSelectRange)
+            RecordsRankHeader(
+                sortMetric = state.sortMetric,
+                sortDirection = state.sortDirection,
+                onSelectMetric = onSelectMetric,
             )
-        }
-        return
-    }
-    LazyColumn(state = listState, modifier = modifier) {
-        item(key = "rank-header") { RecordsRankHeader() }
-        items(rows) { row ->
-            RankCard(
-                row = row,
-                onClick = {
-                    // 跨天行的同玩通常未加载 ⇒ 从已加载的当天分组取,取不到就空列表(不触发网络)。
-                    val peers = state.groups.firstOrNull { it.playAt == row.playAt }?.peers
-                        ?: emptyList()
-                    onOpenDetail(
-                        GameDetailArgs(
-                            playAt = row.playAt,
-                            result = row.result,
-                            kill = row.kill,
-                            death = row.death,
-                            assist = row.assist,
-                            peers = peers,
-                        ),
+            val rows = state.ranked
+            if (rows.isEmpty()) {
+                // 空态用本页专属文案(records_rank_empty),不复用首页空态。
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(Res.string.records_rank_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
-                },
-            )
-        }
-        if (state.ranked.missingCount > 0) {
-            item(key = "rank-footnote") {
-                Text(
-                    stringResource(Res.string.records_rank_missing_note, state.ranked.missingCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
-                )
+                }
+            } else {
+                val listState = rememberLazyListState()
+                LaunchedEffect(state.sortMetric, state.sortDirection, state.rankRange) {
+                    listState.scrollToItem(0)
+                }
+                LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    items(rows) { row ->
+                        RankCard(
+                            row = row,
+                            onClick = {
+                                // 跨天行的同玩通常未加载 ⇒ 从已加载的当天分组取,取不到就空列表(不触发网络)。
+                                val peers = state.groups.firstOrNull { it.playAt == row.playAt }?.peers
+                                    ?: emptyList()
+                                onOpenDetail(
+                                    GameDetailArgs(
+                                        playAt = row.playAt,
+                                        result = row.result,
+                                        kill = row.kill,
+                                        death = row.death,
+                                        assist = row.assist,
+                                        peers = peers,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
+/**
+ * 排行榜表头：`# 32 | 时间 1f | 胜负 48 | K 34 | D 34 | A 34`，高 44dp。
+ * 🔴 K/D/A 三格可点排序；状态列表头用 records_rank_col_result（「胜负」），
+ *    与时间页的 records_col_result（「状态」）是两回事，不得混用。
+ */
 @Composable
-private fun RecordsRankHeader() {
+private fun RecordsRankHeader(
+    sortMetric: SortMetric,
+    sortDirection: SortDirection,
+    onSelectMetric: (SortMetric) -> Unit,
+) {
     val m = RecordsColumnMetrics
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(m.rankHeaderHeight)
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = ArcoSpacing.lg)
-            .padding(vertical = ArcoSpacing.sm),
+            .padding(horizontal = ArcoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderCell(stringResource(Res.string.records_rank_col_rank), Modifier.width(m.rankWidth))
         HeaderCell(stringResource(Res.string.records_rank_col_time), Modifier.weight(m.timeColumnWeight))
-        HeaderCell(stringResource(Res.string.records_col_result), Modifier.width(m.resultWidth))
-        HeaderCell(stringResource(Res.string.records_rank_col_kda_triple), Modifier.width(m.kdaTripleWidth))
-        HeaderCell(stringResource(Res.string.records_rank_col_kda_value), Modifier.width(m.kdaValueWidth))
+        HeaderCell(stringResource(Res.string.records_rank_col_result), Modifier.width(m.resultWidth))
+        SortableHeaderCell(
+            label = stringResource(Res.string.records_col_k),
+            metric = SortMetric.KILL,
+            activeMetric = sortMetric,
+            direction = sortDirection,
+            modifier = Modifier.width(m.rankKdaWidth),
+            onClick = onSelectMetric,
+        )
+        SortableHeaderCell(
+            label = stringResource(Res.string.records_col_d),
+            metric = SortMetric.DEATH,
+            activeMetric = sortMetric,
+            direction = sortDirection,
+            modifier = Modifier.width(m.rankKdaWidth),
+            onClick = onSelectMetric,
+        )
+        SortableHeaderCell(
+            label = stringResource(Res.string.records_col_a),
+            metric = SortMetric.ASSIST,
+            activeMetric = sortMetric,
+            direction = sortDirection,
+            modifier = Modifier.width(m.rankKdaWidth),
+            onClick = onSelectMetric,
+        )
     }
 }
 
-/** 名次榜单行：#名次(32) | 跨天时间(1f) | 结果(48) | K/D/A 合并(84) | KDA(44)；观感与 GameCard 一致。 */
+/** 可点排序的表头格：文字在上、纵向双三角在下（🔴 横向箭头在 320dp 屏必溢出）。 */
+@Composable
+private fun SortableHeaderCell(
+    label: String,
+    metric: SortMetric,
+    activeMetric: SortMetric,
+    direction: SortDirection,
+    modifier: Modifier = Modifier,
+    onClick: (SortMetric) -> Unit,
+) {
+    val active = metric == activeMetric
+    Column(
+        modifier = modifier.clickable(onClick = { onClick(metric) }),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+        )
+        SortFlag(active = active, direction = direction)
+    }
+}
+
+/** 排序 flag：纵向双三角。非主排序列 ⇒ 两颗都淡；主排序列 ⇒ 方向对应那颗 primary、另一颗 0.38。 */
+@Composable
+private fun SortFlag(active: Boolean, direction: SortDirection) {
+    val faded = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    val up = if (active && direction == SortDirection.ASC) MaterialTheme.colorScheme.primary else faded
+    val down = if (active && direction == SortDirection.DESC) MaterialTheme.colorScheme.primary else faded
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(
+            Icons.Filled.ArrowDropUp,
+            contentDescription = null,
+            tint = up,
+            modifier = Modifier.size(10.dp),
+        )
+        Icon(
+            Icons.Filled.ArrowDropDown,
+            contentDescription = null,
+            tint = down,
+            modifier = Modifier.size(10.dp),
+        )
+    }
+}
+
+/** 名次榜单行：`# 32 | 时间 1f | 胜负 48 | K 34 | D 34 | A 34`（列宽与表头同一套常量）。 */
 @Composable
 private fun RankCard(row: RankedRow, onClick: () -> Unit) {
     val m = RecordsColumnMetrics
     val semantic = LocalSemanticColors.current
     val neutral = MaterialTheme.colorScheme.onSurfaceVariant
-    val rankColor = if (row.rank != null && row.rank <= 3) {
+    // 名次恒有值（无值行不进榜 ⇒ rank 1..n 连续）；前三高亮。
+    val rankColor = if (row.rank <= 3) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -533,23 +617,17 @@ private fun RankCard(row: RankedRow, onClick: () -> Unit) {
             .padding(horizontal = ArcoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DataCell(row.rank?.toString() ?: "—", Modifier.width(m.rankWidth), rankColor)
+        DataCell(row.rank.toString(), Modifier.width(m.rankWidth), rankColor)
         DataCell(formatDayClock(row.playAt), Modifier.weight(m.timeColumnWeight))
-        // 🔴 结果列与时间视图 GameCard 同一套（纯文字 + 语义色）。
-        //    不用 ResultTag：它带图标，48dp 列装不下 ⇒ 会折成「胜/利」两行并挤压 K/D/A 列（2026-10-17 真窗实测）。
+        // 结果列：进榜的只可能是胜/负 ⇒ 短标签「胜/负」。不用 ResultTag（带图标，48dp 装不下会折行挤压 K/D/A）。
         when (cardToneFor(row.result)) {
-            GameCardTone.Win -> DataCell(stringResource(Res.string.result_win), Modifier.width(m.resultWidth), semantic.win)
-            GameCardTone.Lose -> DataCell(stringResource(Res.string.result_lose), Modifier.width(m.resultWidth), semantic.lose)
-            GameCardTone.Finished, GameCardTone.Unknown ->
-                DataCell(stringResource(Res.string.result_finished), Modifier.width(m.resultWidth), neutral)
-            GameCardTone.Unfinished ->
-                DataCell(stringResource(Res.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
+            GameCardTone.Win -> DataCell(stringResource(Res.string.result_win_short), Modifier.width(m.resultWidth), semantic.win)
+            GameCardTone.Lose -> DataCell(stringResource(Res.string.result_lose_short), Modifier.width(m.resultWidth), semantic.lose)
+            else -> DataCell("/", Modifier.width(m.resultWidth), neutral)
         }
-        DataCell(
-            "${kdaCell(row.kill)}/${kdaCell(row.death)}/${kdaCell(row.assist)}",
-            Modifier.width(m.kdaTripleWidth),
-        )
-        DataCell(kdaValueCell(row.kda), Modifier.width(m.kdaValueWidth))
+        DataCell(kdaCell(row.kill), Modifier.width(m.rankKdaWidth))
+        DataCell(kdaCell(row.death), Modifier.width(m.rankKdaWidth))
+        DataCell(kdaCell(row.assist), Modifier.width(m.rankKdaWidth))
     }
 }
 
