@@ -154,6 +154,7 @@ class GateViewModel : ViewModel() {
                 avatarThumbKey = profile?.avatarThumbKey,
                 loggedIn = true,
                 isCurrent = key == activeKey,
+                lastSyncedAt = local.getSyncState(uid)?.lastSuccessAt,
             )
         }
     }

@@ -59,6 +59,8 @@ import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.login.SyncAge
+import com.gimw.arco.ui.login.syncAge
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
@@ -587,6 +589,22 @@ private fun AccountRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (!isCurrent) {
+                // 同步只跑当前活跃账号 ⇒ 非活跃账号停在上次活跃时刻，需明示以免误判数据不对。
+                val relative = when (val age = syncAge(System.currentTimeMillis(), account.lastSyncedAt)) {
+                    SyncAge.Never -> null
+                    SyncAge.JustNow -> stringResource(Res.string.account_last_sync_just_now)
+                    is SyncAge.Minutes -> stringResource(Res.string.account_last_sync_minutes, age.n)
+                    is SyncAge.Hours -> stringResource(Res.string.account_last_sync_hours, age.n)
+                    is SyncAge.Days -> stringResource(Res.string.account_last_sync_days, age.n)
+                }
+                Text(
+                    if (relative == null) stringResource(Res.string.account_last_sync_never)
+                    else stringResource(Res.string.account_last_sync, relative),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (isCurrent) {
             Icon(
