@@ -36,6 +36,22 @@ data class RecordsUiState(
     val selectedDay: LocalDate? = null,
     val groups: List<GameGroup> = emptyList(),
     val boundaryHour: Int = DEFAULT_BOUNDARY_HOUR,
+    // ── 排序视图（方案 B）── 时间视图不受影响：TIME 模式下这四项只被携带、不参与渲染。
+    val viewMode: RecordsViewMode = RecordsViewMode.TIME,
+    val sortMetric: SortMetric = SortMetric.KDA,
+    val sortDirection: SortDirection = SortDirection.DESC,
+    val rankRange: RankRange = RankRange.DAY_30,
+    /** 排序视图的数据源（有值行带名次 + 缺值行接尾）；TIME 模式下也照算，切视图即出、不闪。 */
+    val ranked: RankedRows = RankedRows(emptyList(), 0, 0),
+)
+
+/** 排序视图的四个控制流合并成一路（combine typed 上限 5，嵌套绕开，与 rowsAndMeta 同法）。 */
+private data class RankControls(
+    val heldDay: LocalDate?,
+    val viewMode: RecordsViewMode,
+    val metric: SortMetric,
+    val direction: SortDirection,
+    val range: RankRange,
 )
 
 class RecordsViewModel(
@@ -49,6 +65,12 @@ class RecordsViewModel(
 
     /** UI 主动选中的天；不在可选天列表里时（换关卡/切分界）自动回落到最近一天。 */
     private val heldDay = MutableStateFlow<LocalDate?>(null)
+
+    // 排序视图状态：一期随 VM 内存（设计报告 §3.7 / 裁决 7：不落 SettingsPreferences）。
+    private val viewMode = MutableStateFlow(RecordsViewMode.TIME)
+    private val sortMetric = MutableStateFlow(SortMetric.KDA)
+    private val sortDirection = MutableStateFlow(SortDirection.DESC)
+    private val rankRange = MutableStateFlow(RankRange.DAY_30)
 
     /**
      * 本机全部登录账号 uid 集合：peer 排除口径用它（而非仅当前 uid），
@@ -78,17 +100,26 @@ class RecordsViewModel(
             localRepo.observeAllProfiles(),
         ) { rows, seasons, profiles -> Triple(rows, seasons, profiles) }
 
+        // 排序视图的四路控制流先合成一路，再与上面三路一起进最终 combine（各 ≤5，符合 combine 上限）。
+        val rankControls = combine(
+            heldDay,
+            viewMode,
+            sortMetric,
+            sortDirection,
+            rankRange,
+        ) { held, mode, metric, dir, range -> RankControls(held, mode, metric, dir, range) }
+
         combine(
             rowsAndMeta,
             settings.dayBoundaryHour,
-            heldDay,
             settings.ignoreFinished,
             selfUids,
-        ) { (rows, seasons, profiles), boundary, held, ignoreFinished, allSelfUids ->
+            rankControls,
+        ) { (rows, seasons, profiles), boundary, ignoreFinished, allSelfUids, ctl ->
             val visibleRows = filterVisibleRows(rows, allSelfUids, ignoreFinished)
             val own = visibleRows.filter { it.gameUid == selfGameUid }
             val days = dayEntries(own, boundary)
-            val selected = held?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
+            val selected = ctl.heldDay?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
             // 逐局分数游标:账号全部 own 局(不限选中天、不受 ignoreFinished 影响 FINISHED 的 delta=0)
             // 按 playAt 升序累加，得 playAt -> 结算后分（自研口径，见 ScoreAfterMatch）。
             val ownForScore = rows.filter { it.gameUid == selfGameUid }
@@ -110,12 +141,25 @@ class RecordsViewModel(
                     ArcoLog.i(TAG, "同玩资料:选中天=$selected 同玩=$peerTotal 缺资料=$peerMissing")
                 }
             }
+            // 排序视图数据源：范围锚点天 = 「仅选中的一天」用选中天，其余档位用最近有对局的一天。
+            // 🔴 只吃 own（已按 ignoreFinished 过滤）⇒ 与「忽略完成对局」开关正向协同（缺值行本就消失）。
+            val anchorDay = if (ctl.range == RankRange.CURRENT_DAY) selected else (days.firstOrNull()?.day ?: selected)
+            val bounds = anchorDay?.let { rangeBounds(ctl.range, it, boundary) }
+            val rankSource = if (bounds == null) own else own.filter { it.playAt in bounds }
+            val ranked = rankMatches(rankSource, ctl.metric, ctl.direction).let { rr ->
+                rr.copy(rows = rr.rows.map { it.copy(scoreAfter = scoreAfter[it.playAt]) })
+            }
             RecordsUiState(
                 ready = true,
                 days = days,
                 selectedDay = selected,
                 groups = groups,
                 boundaryHour = boundary,
+                viewMode = ctl.viewMode,
+                sortMetric = ctl.metric,
+                sortDirection = ctl.direction,
+                rankRange = ctl.range,
+                ranked = ranked,
             )
         }
     }.stateIn(
@@ -168,6 +212,26 @@ class RecordsViewModel(
         if (index <= 0) return false
         heldDay.value = state.days[index - 1].day
         return true
+    }
+
+    // ── 排序视图（方案 B）── 切视图不改 heldDay、不改 palette 的 sheetState（沿用 §6.1 纪律）。
+    fun setViewMode(mode: RecordsViewMode) {
+        viewMode.value = mode
+    }
+
+    /** 切换指标时方向回到该指标的默认值（阵亡升序，其余降序），用户可再手动翻转。 */
+    fun selectMetric(metric: SortMetric) {
+        sortMetric.value = metric
+        sortDirection.value = defaultDirection(metric)
+    }
+
+    fun toggleDirection() {
+        sortDirection.value =
+            if (sortDirection.value == SortDirection.DESC) SortDirection.ASC else SortDirection.DESC
+    }
+
+    fun selectRange(range: RankRange) {
+        rankRange.value = range
     }
 
     companion object {

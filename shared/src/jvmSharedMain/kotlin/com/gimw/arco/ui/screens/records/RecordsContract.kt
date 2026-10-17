@@ -106,7 +106,130 @@ fun scoreCell(scoreAfter: Long?): String = scoreAfter?.toString() ?: "/"
 /** K/D/A 单元格展示：null ⇒ `/`（用户口径，与规格 §6.1 的 `—` 差异已在 F8 设计稿标注）。 */
 fun kdaCell(value: Int?): String = value?.toString() ?: "/"
 
-/** 中文星期（palette 副文本用）。 */
+/** 名次榜 KDA 单元格：null ⇒ `/`；否则固定 1 位小数（Locale.US，避免区域小数点差异）。 */
+fun kdaValueCell(value: Double?): String =
+    value?.let { String.format(Locale.US, "%.1f", it) } ?: "/"
+
+private val dayClockLabel = DateTimeFormatter.ofPattern("M/d HH:mm", Locale.US)
+
+/**
+ * 名次榜的跨天时间戳：`10/17 22:31`（带日期，因为排序后不再以「天」为轴）。
+ * 🔴 与 [formatClock] 的分工：时间视图卡片用 [formatClock]（同一天，只显钟点），名次榜用本函数。
+ */
+fun formatDayClock(epochSecond: Long): String =
+    Instant.ofEpochSecond(epochSecond).atZone(ArcoConstants.ZONE).format(dayClockLabel)
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 排序视图(方案 B,用户 2026-10-17 批准)。全部纯函数,不碰 Room / 网络 / 资源。
+// 🔴 口径与 MatchStats 聚合口径同源:单局 KDA = (K+A)/max(D,1)(见 MatchStats.kt bestMatchKda);
+//    「有 K/D/A」= kill/death/assist 三字段全非 null(缺一即视为缺值,排末尾且不编号)。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** 排序指标。 */
+enum class SortMetric { KILL, DEATH, ASSIST, KDA }
+
+/** 排序方向。 */
+enum class SortDirection { DESC, ASC }
+
+/**
+ * 每个指标的**默认方向**(设计报告 §3.2):阵亡越低越好 ⇒ 升序;其余越高越好 ⇒ 降序。
+ * 仅作切换指标时的初值,用户可再手动翻转。
+ */
+fun defaultDirection(metric: SortMetric): SortDirection =
+    if (metric == SortMetric.DEATH) SortDirection.ASC else SortDirection.DESC
+
+/** 逐局记录页的视图模式:时间视图(既有,翻日为轴) / 排序视图(名次榜,跨天)。 */
+enum class RecordsViewMode { TIME, RANK }
+
+/** 排序视图的范围档位。ALL_LOCAL = 本机 matches 全量(不可称「全部历史」,接口只给约 30 天)。 */
+enum class RankRange { DAY_7, DAY_30, ALL_LOCAL, CURRENT_DAY }
+
+/**
+ * 名次榜一行。[rank] = null 表示该局无 K/D/A(完成 / 未完成局),不参与编号,固定排在末尾。
+ * [kda] 与 [scoreAfter] 可为 null;后者由 ViewModel 经 scoreAfterEachMatch 注入(同 GameGroup)。
+ */
+data class RankedRow(
+    val rank: Int?,
+    val playAt: Long,
+    val result: String?,
+    val kill: Int?,
+    val death: Int?,
+    val assist: Int?,
+    val kda: Double?,
+    val scoreAfter: Long? = null,
+)
+
+/** 名次榜结果:[rows] = 有值行(带名次)+ 缺值行(尾部,rank=null);两个计数供末尾脚注使用。 */
+data class RankedRows(
+    val rows: List<RankedRow>,
+    val rankedCount: Int,
+    val missingCount: Int,
+)
+
+/** 该局「有 K/D/A」判据:三字段全非 null(与规格 §6.1「有战绩局」在实测数据上等价)。 */
+fun MatchEntity.hasStats(): Boolean = kill != null && death != null && assist != null
+
+/** 单局 KDA = (K + A) / max(D, 1)。🔴 与 MatchStats.kt:143 的 bestMatchKda 逐字同构,不得另造口径。 */
+fun singleMatchKda(kill: Int, death: Int, assist: Int): Double =
+    (kill + assist).toDouble() / maxOf(death, 1)
+
+/**
+ * 名次榜:有值行按 metric+dir 稳定排序 → 编号 1..n → 缺值行按 playAt 倒序接尾(rank=null)。
+ * 🔴 tie-break 恒为 playAt 新→旧(不随 direction 翻转),保证同值顺序确定、列表不跳动。
+ * [rows] 应是**已完成范围与可见性过滤**的自己行(范围与 ignoreFinished 由调用方处理)。
+ */
+fun rankMatches(
+    rows: List<MatchEntity>,
+    metric: SortMetric,
+    direction: SortDirection,
+): RankedRows {
+    val (withValues, missing) = rows.partition { it.hasStats() }
+    val byMetric: Comparator<MatchEntity> = when (metric) {
+        SortMetric.KILL -> compareBy { it.kill ?: 0 }
+        SortMetric.DEATH -> compareBy { it.death ?: 0 }
+        SortMetric.ASSIST -> compareBy { it.assist ?: 0 }
+        SortMetric.KDA -> compareBy { singleMatchKda(it.kill ?: 0, it.death ?: 0, it.assist ?: 0) }
+    }
+    val directed = if (direction == SortDirection.DESC) byMetric.reversed() else byMetric
+    val ranked = withValues.sortedWith(directed.thenByDescending { it.playAt })
+        .mapIndexed { index, row -> row.toRankedRow(index + 1) }
+    val tail = missing.sortedByDescending { it.playAt }.map { it.toRankedRow(null) }
+    return RankedRows(ranked + tail, withValues.size, missing.size)
+}
+
+private fun MatchEntity.toRankedRow(rank: Int?): RankedRow = RankedRow(
+    rank = rank,
+    playAt = playAt,
+    result = result,
+    kill = kill,
+    death = death,
+    assist = assist,
+    kda = if (hasStats()) singleMatchKda(kill!!, death!!, assist!!) else null,
+)
+
+/**
+ * 范围档位 → epoch 闭区间(游戏天边界,沿用 dayBoundaryHour)。ALL_LOCAL ⇒ null(=不过滤)。
+ * 沿用既有 dayBoundsEpoch,不做自然月 / 自然周对齐。
+ */
+fun rangeBounds(range: RankRange, currentDay: LocalDate, boundaryHour: Int): LongRange? = when (range) {
+    RankRange.CURRENT_DAY -> {
+        val (from, to) = dayBoundsEpoch(currentDay, boundaryHour)
+        from..to
+    }
+    RankRange.DAY_7 -> {
+        val (from, _) = dayBoundsEpoch(currentDay.minusDays(6), boundaryHour)
+        val (_, to) = dayBoundsEpoch(currentDay, boundaryHour)
+        from..to
+    }
+    RankRange.DAY_30 -> {
+        val (from, _) = dayBoundsEpoch(currentDay.minusDays(29), boundaryHour)
+        val (_, to) = dayBoundsEpoch(currentDay, boundaryHour)
+        from..to
+    }
+    RankRange.ALL_LOCAL -> null
+}
+
+/** 中文星期(palette 副文本用)。 */
 fun weekdayLabel(day: LocalDate): String = when (day.dayOfWeek) {
     DayOfWeek.MONDAY -> "周一"
     DayOfWeek.TUESDAY -> "周二"
