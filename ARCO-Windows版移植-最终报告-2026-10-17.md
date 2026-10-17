@@ -211,3 +211,62 @@ C:\Users\oscur\Desktop\Arco-1.0.0-windows-x64\Arco.exe     ← 双击即用（�
 | S3 | 人工复测 18 项 | ⏳ **现在可以从 #1 真扫码开始了**（自动登录已可验） |
 | S4 | 重打包 + 干净环境复验 | ✅ 已重打（68.62MiB）+ 模块闸通过 |
 | S5 | 版本与分发元数据 | ⏳ 三处版本号已查明；正式分发时改 |
+
+---
+
+# 🔴 附录 B（2026-10-17 11:20 追加）：第二轮用户实测两问题——主页滑动崩溃 + 非全屏无导航
+
+## B.1 你报的两个现象
+
+1. **主页滑动即崩**（截图：AWT Error 对话框）——报错对象 `Path.commonStubsKt`。
+2. **窗口非全屏（还原态）时不显示导航**；最大化（宽 ≥840dp）时有 rail。
+
+## B.2 问题 1 根因：androidx `*-jvmstubs` 桩家族遮蔽真实现（与附录 A 完全不同的第二种坑）
+
+- `jvmSharedMain` 声明的 `androidx.navigation:navigation-compose:2.9.8`（JVM 变体）把整个
+  compose **1.7.2 的 `*-jvmstubs` 桩家族**拖上 desktop 编译类路径；其中 `ui-graphics-jvmstubs`
+  的 `Path_commonStubsKt.Path()`（桩函数体 = `throw NotImplementedError`）与 CMP 1.8.2
+  `ui-graphics-desktop` 的真实现（`SkiaBackedPath_skikoKt.Path()`）构成同包同签名顶级函数 ⇒
+  **Kotlin 编译器绑定了桩 facade**。
+- 桩 jar 不进打包运行时 ⇒ `ArcoChartsKt`（主页趋势图）首次画图即 `NoClassDefFoundError`。
+- 全量扫描定位爆炸半径：65 jar 中**唯一**引用者 = `ArcoChartsKt`（`:desktop` 自身产物零引用）。
+- **修法**：`shared/build.gradle.kts` 按模块排除 `androidx.compose.ui:ui-graphics-jvmstubs`
+  与 `androidx.navigation:navigation-compose-jvmstubs`（桌面零代码引用 androidx.navigation，
+  W7d 已重写路由）。重编后 `ArcoChartsKt` 已绑 `SkiaBackedPath`（真实现）。
+- 🔴 **新回归闸** `.agent_work/verify_no_stub_bindings.py`：扫交付物内任何 `*_commonStubsKt`
+  引用即 exit 1 并指出肇事 jar/类。双向验证：今晨崩溃版 exit 1（还额外抓出 `DialogHostKt →
+  Dialog_commonStubsKt` 残留）、修复版 exit 0。**上线前两闸（runtime 模块 + 桩绑定）必须双绿。**
+
+## B.3 问题 2 根因：CMP 1.8.2 桌面窗口的「dp」实为 AWT 单位（反编译实证）
+
+- 现象机制：默认窗 frame=930 单位×1.75=1628px > 1600px 屏 ⇒ 底边超屏 112px ⇒
+  底部 NavigationBar 整条在屏外；最大化时宽 ≥840dp 走 rail（在左上）⇒ 有导航。
+- **反编译 `Windows_desktopKt.setSizeImpl` 铁证**：`WindowState.size` 的 dp 值 `roundToInt()`
+  后**直接当 AWT 单位**喂 `setSize`（show 时走 `pack()` ⇒ frame = state + 窗框 insets≈37 单位）。
+  **CMP 桌面的「dp」与 AWT 单位 1:1，与密度无关。**
+- 连带抓出第二个 bug：`minimumSize` 按 `MIN_SIZE×density` 设置 ⇒ 被当单位用 ⇒ 最小宽 630 单位
+  把窗宽强行撑到 1102px（内容 616dp 宽）。已改回裸值 `Dimension(360, 640)`。
+- **修法**：`clampedDefaultSize()` 开窗前把默认尺寸裁进工作区：`state ≤ maximumWindowBounds×0.9`
+  （0.9 系数一次覆盖窗框 insets + 任务栏 + 单位口径残差）。⚠️ 必须在 `rememberWindowState` **之前**
+  算好——show 后改 state/`setSize` 都会被 show 初始化/`pack()` 打回（实测×3：visible=false 预裁剪、
+  post-show setState、post-show setSize 全部失败；`setPosition` 例外会生效）。
+- **验证**：本机 2560×1600@175% 实测窗口 **735×1363px @底边 1447 ≤ 1600**，完整可见；
+  日志 `workArea=1463x866 ⇒ 420x779.4`。
+
+## B.4 修复清单
+
+| 文件 | 变更 |
+|---|---|
+| `shared/build.gradle.kts` | +`configurations.configureEach` 排除 2 个 jvmstubs 模块 |
+| `desktop/.../Main.kt` | `clampedDefaultSize()` 工作区裁剪（×0.9）+ `minimumSize` 裸单位值 |
+| `.agent_work/verify_no_stub_bindings.py` | 新增桩绑定回归闸（纯 Python 零依赖） |
+| `.agent_work/probe_window_bounds.py` / `capture_window_gdi.py` | 窗口几何取证工具 |
+
+## B.5 经验教训（比修复本身更值钱）
+
+1. **androidx 的 `*-jvmstubs` 是 androidx 内部编译用的桩，消费方类路径上出现即事故**——
+   它会以「同包同签名顶级函数」静默遮蔽 CMP 真实现，且编译期无任何告警。
+2. **CMP 桌面窗口的单位语义必须以反编译为准**（dp == AWT 单位 1:1）——任何「想当然的 dp×density」
+   都会错；且 show 后的 state/setSize 修正不可靠，一切窗口尺寸决策必须在开窗前定死。
+3. 取证路径：常量池扫描（爆炸半径）→ 打包产物 diff（谁进没进包）→ 窗口几何探针（ctypes）→
+   **反编译**（最终裁决）。四层递进，一层都不能少。

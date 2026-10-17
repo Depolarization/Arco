@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -26,6 +25,7 @@ import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.login.DesktopAppRoot
 import com.gimw.arco.ui.theme.ArcoTheme
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.jetbrains.compose.resources.painterResource
@@ -36,6 +36,28 @@ import org.jetbrains.compose.resources.painterResource
 private const val TAG = "DesktopShell"
 private val DEFAULT_SIZE = DpSize(420.dp, 900.dp)
 private val MIN_SIZE = DpSize(360.dp, 640.dp)
+
+// 🔴 2026-10-17（用户实测「非全屏不显示导航」）：默认窗高 900 在高 DPI 屏装不下 —— 本机 2560×1600@175%
+//    实测 frame=930 单位×1.75=1628px > 1600px 屏 ⇒ 底部 NavigationBar 整条被裁出屏幕。
+//    🔴 CMP 1.8.2 的单位语义（反编译 Windows_desktopKt.setSizeImpl 实证）：WindowState 的 dp 值被
+//    roundToInt() 后**直接当 AWT 单位**喂 setSize（show 时走 pack ⇒ frame = state + 窗框 insets ~37 单位），
+//    「dp」与 AWT 单位 1:1、与密度无关。⇒ 裁剪 = state 高 ≤ 工作区单位数；maximumWindowBounds 与
+//    frame 同一坐标空间可直接比较。系数 0.9 一次覆盖「窗框 insets(~4%) + 任务栏(~3%) + 单位口径残差」，
+//    不做 ÷defaultTransform 的换算（JVM 各阶段 DPI 语义不一致，本机实证 scale 读数不可信）。
+//    ⚠️ 必须在 rememberWindowState 之前算好：show 后改 state/setSize 都会被 show 初始化打回（实测×3）。
+private fun clampedDefaultSize(): DpSize {
+    return try {
+        val ge = GraphicsEnvironment.getLocalGraphicsEnvironment()
+        val workArea = ge.maximumWindowBounds // 与 frame 同一 AWT 单位空间（已扣任务栏）
+        ArcoLog.i(TAG, "clampedDefaultSize：workArea=${workArea.width}x${workArea.height} ⇒ ${minOf(DEFAULT_SIZE.width.value, workArea.width * 0.9f)}x${minOf(DEFAULT_SIZE.height.value, workArea.height * 0.9f)}")
+        DpSize(
+            minOf(DEFAULT_SIZE.width, (workArea.width * 0.9f).dp),
+            minOf(DEFAULT_SIZE.height, (workArea.height * 0.9f).dp),
+        )
+    } catch (_: Throwable) {
+        DEFAULT_SIZE // headless/异常环境按原样开（harness 不走这条路）
+    }
+}
 
 fun main(args: Array<String>) {
     // 平台环境必须**最早**安装：任何共享 DataStore / SyncOrchestrator 工厂在构造前都要读 ArcoRuntime.platform，
@@ -58,19 +80,15 @@ fun main(args: Array<String>) {
     application {
         Window(
             onCloseRequest = ::exitApplication,
-            state = rememberWindowState(position = WindowPosition.PlatformDefault, size = DEFAULT_SIZE),
+            state = rememberWindowState(position = WindowPosition.PlatformDefault, size = clampedDefaultSize()),
             title = "Arco",
             icon = painterResource(Res.drawable.application_icon),
         ) {
             // 桌面 WindowState 无 min/max（CMP 1.8.2 工厂仅 placement/position/size）⇒ 最小尺寸落到 AWT 窗口。
-            // dp→px 用当前窗口密度换算，保证「360×640dp」在缩放下仍是 dp 语义。
-            val density = LocalDensity.current
-            val awtWindow = window
-            LaunchedEffect(awtWindow, density) {
-                val w = with(density) { MIN_SIZE.width.roundToPx() }
-                val h = with(density) { MIN_SIZE.height.roundToPx() }
-                awtWindow.minimumSize = Dimension(w, h)
-            }
+            // 🔴 2026-10-17（反编译 Windows_desktopKt.setSizeImpl 实证）：CMP 桌面把 state 的 dp 值
+            //    roundToInt() 后**直接当 AWT 单位**（minimumSize 同空间）——不乘密度！此前 ×1.75 的写法
+            //    把最小宽顶到 630 单位（=实测窗宽被强行撑大的根因）。这里必须传裸 dp 整数值。
+            window.minimumSize = Dimension(MIN_SIZE.width.value.toInt(), MIN_SIZE.height.value.toInt())
             ArcoTheme { DesktopShellRoot() }
         }
     }

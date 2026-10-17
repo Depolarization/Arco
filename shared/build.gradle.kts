@@ -193,6 +193,22 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     classpath += files("src/jvmSharedTest/resources")
 }
 
+// 🔴 2026-10-17 P0（桌面用户实测「主页滑动即崩」）：androidx.navigation:navigation-compose:2.9.8 的 JVM
+//    变体解析把整个 compose 1.7.2 的 *-jvmstubs 桩家族拖上 desktop 编译类路径，其中
+//    ui-graphics-jvmstubs 的 Path_commonStubsKt（桩函数体 = throw NotImplementedError）与 CMP 1.8.2
+//    ui-graphics-desktop 的真实现构成同包同签名顶级函数 ⇒ Kotlin 编译器绑定了桩 facade（实测全量扫描：
+//    打包产物 65 jar 中唯一引用者 = ArcoChartsKt → Path_commonStubsKt；:desktop 自身产物零引用）。
+//    桩 jar 是 androidx 内部跨模块编译用的、不进打包运行时 ⇒ ArcoCharts 首次画图即 NoClassDefFoundError。
+//    修法 = 按模块排除桩（CMP 对 compose.ui 家族都有真 desktop 实现兜底；jvmSharedMain/desktopMain
+//    无任何 androidx.navigation 代码引用，W7d 已因此重写导航路由）。回归闸：.agent_work/verify_no_stub_bindings.py
+configurations.configureEach {
+    exclude(group = "androidx.compose.ui", module = "ui-graphics-jvmstubs")
+    // 同一桩家族：navigation-compose-jvmstubs 被运行时类路径带进打包产物（DialogHostKt → Dialog_commonStubsKt）。
+    // 桌面侧零代码引用 androidx.navigation（W7d 已重写路由，expect/actual 无 import）⇒ 整 jar 排除，
+    // 桩代码不进包。回归闸 verify_no_stub_bindings.py 对「包内任何 *_commonStubsKt 引用」零容忍。
+    exclude(group = "androidx.navigation", module = "navigation-compose-jvmstubs")
+}
+
 // 🔴 KSP 的 kspPluginClasspath 里 symbol-processing-2.1.20-1.0.32 自带 kotlinx-serialization 1.6.3，
 //    且处理器类加载器 parent-first ⇒ room-migration 2.8.5 的 schema bundle 序列化器（按 1.8.1 生成）
 //    对不上 1.6.3 的 GeneratedSerializer ⇒ 只要 schemas/ 里已有 json 可读就 AbstractMethodError。
