@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
- * 规格 §6.1「顶级局」字段单测：最少阵亡局（maxSingleDeath）/ 最高助攻局（maxSingleAssist）。
+ * 规格 §6.1「顶级局」字段单测：最少阵亡局（minSingleDeath）/ 最高助攻局（maxSingleAssist）。
  * 口径与 maxSingleKill 同构 —— 只在有战绩局（胜+负）里选、并列取最早、缺值局该字段不参与比较（禁止用幻影 0 顶替 null）。
  */
 class MatchStatsTopNTest {
@@ -29,8 +29,8 @@ class MatchStatsTopNTest {
             window,
         )
         val earliest = LocalDateTime.of(2026, 3, 1, 10, 0).atZone(ArcoConstants.ZONE).toEpochSecond()
-        assertEquals(0, stats.maxSingleDeath!!)
-        assertEquals(earliest, stats.maxSingleDeathPlayAt)
+        assertEquals(0, stats.minSingleDeath!!)
+        assertEquals(earliest, stats.minSingleDeathPlayAt)
     }
 
     /** ②助攻并列取最早。 */
@@ -54,8 +54,8 @@ class MatchStatsTopNTest {
     fun zeroDeathIsARealValueNotNull() {
         val playAt = LocalDateTime.of(2026, 3, 2, 9, 30).atZone(ArcoConstants.ZONE).toEpochSecond()
         val stats = summarize(listOf(at(playAt, k = 7, d = 0, a = 1)), window)
-        assertEquals("0 阵亡必须返回 0 而非 null", 0, stats.maxSingleDeath!!)
-        assertEquals(playAt, stats.maxSingleDeathPlayAt)
+        assertEquals("0 阵亡必须返回 0 而非 null", 0, stats.minSingleDeath!!)
+        assertEquals(playAt, stats.minSingleDeathPlayAt)
         assertEquals(1, stats.maxSingleAssist!!)
         assertEquals(playAt, stats.maxSingleAssistPlayAt)
     }
@@ -73,8 +73,8 @@ class MatchStatsTopNTest {
         )
         val deathAt = LocalDateTime.of(2026, 3, 3, 10, 0).atZone(ArcoConstants.ZONE).toEpochSecond()
         val assistAt = LocalDateTime.of(2026, 3, 2, 10, 0).atZone(ArcoConstants.ZONE).toEpochSecond()
-        assertEquals("null 阵亡局不得当成 0 夺走最小值", 2, stats.maxSingleDeath!!)
-        assertEquals(deathAt, stats.maxSingleDeathPlayAt)
+        assertEquals("null 阵亡局不得当成 0 夺走最小值", 2, stats.minSingleDeath!!)
+        assertEquals(deathAt, stats.minSingleDeathPlayAt)
         assertEquals(7, stats.maxSingleAssist!!)
         assertEquals("助攻并列仍取最早", assistAt, stats.maxSingleAssistPlayAt)
     }
@@ -83,8 +83,8 @@ class MatchStatsTopNTest {
     @Test
     fun emptyOrNoDecidedMatchesYieldsNullTopFields() {
         val empty = summarize(emptyList(), window)
-        assertNull(empty.maxSingleDeath)
-        assertNull(empty.maxSingleDeathPlayAt)
+        assertNull(empty.minSingleDeath)
+        assertNull(empty.minSingleDeathPlayAt)
         assertNull(empty.maxSingleAssist)
         assertNull(empty.maxSingleAssistPlayAt)
 
@@ -97,8 +97,8 @@ class MatchStatsTopNTest {
         )
         assertEquals(2, noStats.matchCount)
         assertEquals(0, noStats.statsMatchCount)
-        assertNull(noStats.maxSingleDeath)
-        assertNull(noStats.maxSingleDeathPlayAt)
+        assertNull(noStats.minSingleDeath)
+        assertNull(noStats.minSingleDeathPlayAt)
         assertNull(noStats.maxSingleAssist)
         assertNull(noStats.maxSingleAssistPlayAt)
     }
@@ -117,9 +117,9 @@ class MatchStatsTopNTest {
         val deathAt = LocalDateTime.of(2026, 3, 1, 10, 0).atZone(ArcoConstants.ZONE).toEpochSecond()
         assertEquals(20, stats.maxSingleKill!!)
         assertEquals(killAt, stats.maxSingleKillPlayAt)
-        assertEquals(0, stats.maxSingleDeath!!)
-        assertEquals(deathAt, stats.maxSingleDeathPlayAt)
-        assertNotEquals("最高击杀局 ≠ 最少阵亡局", stats.maxSingleKillPlayAt, stats.maxSingleDeathPlayAt)
+        assertEquals(0, stats.minSingleDeath!!)
+        assertEquals(deathAt, stats.minSingleDeathPlayAt)
+        assertNotEquals("最高击杀局 ≠ 最少阵亡局", stats.maxSingleKillPlayAt, stats.minSingleDeathPlayAt)
     }
 
     // ------------------------------------------------------------------ helpers

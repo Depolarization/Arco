@@ -61,9 +61,9 @@ data class MatchStatsSummary(
     /** 单局最高击杀（并列取最早）。 */
     val maxSingleKill: Int?,
     val maxSingleKillPlayAt: Long?,
-    /** 最少阵亡局（并列取最早；字段名沿用 max 前缀，但取值为 death 最小）。 */
-    val maxSingleDeath: Int?,
-    val maxSingleDeathPlayAt: Long?,
+    /** 最少阵亡局（并列取最早；min 前缀与取值一致，避免与 maxSingleKill 混淆）。 */
+    val minSingleDeath: Int?,
+    val minSingleDeathPlayAt: Long?,
     /** 最高助攻局（并列取最早）。 */
     val maxSingleAssist: Int?,
     val maxSingleAssistPlayAt: Long?,
@@ -192,8 +192,8 @@ fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary {
         currentStreak = currentStreak,
         maxSingleKill = maxKill,
         maxSingleKillPlayAt = maxKillPlayAt,
-        maxSingleDeath = minDeath,
-        maxSingleDeathPlayAt = minDeathPlayAt,
+        minSingleDeath = minDeath,
+        minSingleDeathPlayAt = minDeathPlayAt,
         maxSingleAssist = maxAssist,
         maxSingleAssistPlayAt = maxAssistPlayAt,
         bestMatchKda = bestKda,
