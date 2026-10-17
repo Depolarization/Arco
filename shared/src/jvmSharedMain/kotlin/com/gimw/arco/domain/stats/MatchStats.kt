@@ -61,6 +61,12 @@ data class MatchStatsSummary(
     /** 单局最高击杀（并列取最早）。 */
     val maxSingleKill: Int?,
     val maxSingleKillPlayAt: Long?,
+    /** 最少阵亡局（并列取最早；字段名沿用 max 前缀，但取值为 death 最小）。 */
+    val maxSingleDeath: Int?,
+    val maxSingleDeathPlayAt: Long?,
+    /** 最高助攻局（并列取最早）。 */
+    val maxSingleAssist: Int?,
+    val maxSingleAssistPlayAt: Long?,
     /** 最佳 KDA 局 = max((K+A)/max(D,1))（并列取最早）。 */
     val bestMatchKda: Double?,
     val bestMatchKdaPlayAt: Long?,
@@ -131,6 +137,10 @@ fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary {
 
     var maxKill: Int? = null
     var maxKillPlayAt: Long? = null
+    var minDeath: Int? = null
+    var minDeathPlayAt: Long? = null
+    var maxAssist: Int? = null
+    var maxAssistPlayAt: Long? = null
     var bestKda: Double? = null
     var bestKdaPlayAt: Long? = null
     for (match in withStats) {
@@ -139,6 +149,18 @@ fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary {
         if (k != null && (currentMax == null || k > currentMax)) {
             maxKill = k
             maxKillPlayAt = match.playAt
+        }
+        val d = match.death
+        val currentMinDeath = minDeath
+        if (d != null && (currentMinDeath == null || d < currentMinDeath)) {
+            minDeath = d
+            minDeathPlayAt = match.playAt
+        }
+        val a = match.assist
+        val currentMaxAssist = maxAssist
+        if (a != null && (currentMaxAssist == null || a > currentMaxAssist)) {
+            maxAssist = a
+            maxAssistPlayAt = match.playAt
         }
         val ratio = ((match.kill ?: 0) + (match.assist ?: 0)).toDouble() / maxOf(match.death ?: 0, 1)
         val currentBest = bestKda
@@ -170,6 +192,10 @@ fun summarize(matches: List<Match>, window: TimeWindow): MatchStatsSummary {
         currentStreak = currentStreak,
         maxSingleKill = maxKill,
         maxSingleKillPlayAt = maxKillPlayAt,
+        maxSingleDeath = minDeath,
+        maxSingleDeathPlayAt = minDeathPlayAt,
+        maxSingleAssist = maxAssist,
+        maxSingleAssistPlayAt = maxAssistPlayAt,
         bestMatchKda = bestKda,
         bestMatchKdaPlayAt = bestKdaPlayAt,
         activeDays = localTimes.map { gameDay(it.toEpochSecond(), window.boundaryHour) }.distinct().size,
