@@ -60,6 +60,16 @@
 - 桌面数据目录 `%APPDATA%\Arco`（读 `System.getenv("APPDATA")` ⇒ **可用隔离 APPDATA 做无头复现**）；凭据 DPAPI（整文件失败一律 fail-fast，不降级伪造「未登录」）；头像走 OkHttp+skia（不引 Coil 3）；`device_id` 生成规则与 Android 逐字一致。
 - **改版本必须动 3 处**：`app/build.gradle.kts` defaultConfig（权威）· `PlatformEnv.desktop` 的 `DESKTOP_VERSION_*` · `desktop/build.gradle.kts` 的 `arcoVersionName`（影响 ZIP 目录名）。
 - 无头崩溃检测 `.agent_work/detect-crash-dialog.ps1`（EnumWindows 找 `SunAwtDialog/Error`）；凭据注入 `:desktop:run --args="--inject-credential <session.json>"`（走与扫码完全相同的 `AuthManager.login()`）。
+- 🔴 **发版交付铁律（用户 2026-10-17 明确要求）**：每次打完 Windows 包，**必须**把
+  `desktop/build/compose/binaries/main/app/Arco/`（解包目录，双击 `Arco.exe` 即跑）与
+  `desktop/build/greenZip/Arco-1.0.0-windows-x64.zip`（日期化改名 `…-<YYYYMMDD>.zip`）
+  **各拷一份到 `C:\Users\oscur\Desktop\Arco-Windows\`**。桌面只留这一处作为「最新可测版」。
+- 🔴 **启动桌面版**：从 Git Bash 用 `cmd //c start` **静默无效**（参数被吃）；用 PowerShell 工具的
+  `Start-Process -FilePath <exe> -WorkingDirectory <dir>`（独立进程、跨轮存活）。bash `./Arco.exe &` 仅临时调试用（会话结束即回收）。
+- 🔴 **判断在跑的是新版还是旧版必须看进程 Path**，不能看窗口标题（新旧都叫 `Arco`，`find_win()` 只取第一个）。
+- 🔴 **`ui_probe.py` 的截图是「屏幕截屏」不是「窗口捕获」**（`GetDC(0)`+`BitBlt` 屏幕矩形），
+  点击是 `SetCursorPos`+`mouse_event` 绝对坐标 ⇒ 当前实现必须前台；要真后台化需换
+  `PrintWindow(PW_RENDERFULLCONTENT)` / DWM 缩略图 + `PostMessage(WM_LBUTTONDOWN/UP)`（客户区坐标 + `SWP_NOACTIVATE`）。
 
 ## 云侧（T13–T16，已收官）
 - 权威链：`ARCO-云侧安全加固方案.md`（威胁模型/分期）→ `ARCO-云侧P0加固-执行清单.md` → `.agent_work/p0-hardening.sql`（幂等·可回滚·自带测试）。
@@ -81,3 +91,11 @@
 1. 🔴 **androidx `*-jvmstubs` 桩家族**（navigation-compose JVM 变体拖入 compose 1.7.2 全家桶）会以「同包同签名顶级函数」静默遮蔽 CMP 真实现（`Path_commonStubsKt` vs `SkiaBackedPath_skikoKt`），编译零告警 ⇒ 打包运行时 NoClassDefFoundError。已在 :shared 排除 `ui-graphics-jvmstubs` + `navigation-compose-jvmstubs`。**回归闸** `.agent_work/verify_no_stub_bindings.py`（包内任何 *_commonStubsKt 引用=exit 1）；与 `verify_runtime_modules.py` 双闸必须双绿才准发布。
 2. 🔴 **CMP 桌面窗口「dp」== AWT 单位 1:1**（反编译 Windows_desktopKt.setSizeImpl 实证：dp roundToInt 后裸喂 setSize；show 走 pack ⇒ frame=state+insets~37 单位）。**minimumSize 也同空间**（×density 会把窗宽撑大——已修）。窗口尺寸决策必须在 `rememberWindowState` **之前**定死：show 后改 state/setSize 都会被打回（实测×3），`setPosition` 例外会生效。修 = `clampedDefaultSize()` ≤ maximumWindowBounds×0.9。
 3. 打包命令固化：`./gradlew --offline :desktop:packageGreenZip -x :downloadWix -x :unzipWix`（--offline 下 downloadWix 连 onlyIf 都会炸，必须 -x）。
+
+## 十、GitHub 双线拓扑与「上线」判据（2026-10-18 热度停摆取证得出）
+
+- 🔴 **仓库 `Depolarization/Arco` 是「双线拓扑」**：远程 `main` = **运维线**（`45d544f` 起：`update.json`/`arco-update.json` 分发清单 + keepalive/capacity/heat 三个 workflow，**源码不入库**）；本地 `master` = **源码线**（`1d0f480` 起）。两线**无共同新提交、永不相交** ⇒ 🔴 **推 workflow/清单必须从 `origin/main` 开分支再 push，绝不把 master 推上 main**（会毁掉 App 更新检查四镜像）。
+- 🔴 **「已上线」的判据 = `GET /repos/.../actions/workflows` 里真有的东西**；本地 commit 不算。实例：`heat-sample.yml` 10-15 19:38 提交后**从未推送**（本地 10-14 后停推；workflow 缺 `workflow` scope 的 token 双通道被拦）⇒ 热度采集一天都没跑过，10-15 那条 `source=gh` 实为当日 curl 手动验证（比提交早 2 分钟）。
+- 🔴 **本机 GitHub token scopes = `gist,read:org,repo`，无 `workflow`** ⇒ git push 与 Contents API（返 404）都改不了 `.github/workflows/`；同 token 传普通文件 201 ⇒ scope 拦截铁证。解法：用户 PAT（`repo`+`workflow`）或网页上传。
+- 热度表 `arco_level_heat`（supabase `auvlvmmvelfdovwbhlvv`）：RPC `arco_sample_heat(p_hot,p_good,p_raw_hot,p_raw_good,p_source)` 幂等 upsert（PK=level_id+sampled_day，**DB 时区 UTC ⇒ current_date 比北京晚一天边界**）；读 `arco_heat_series(p_days)`。官方源 `POST bbs-api.miyoushe.com/community/ugc_community/web/api/level/full/info`（免登录，当日实测 2895/68%）。10-18 起待 workflow 上线恢复自动采集；10-16 数据永久缺失（官方只给当前值）。
+- GH Actions 定时在延迟几分钟~数小时内均属正常（实测 capacity-report  cron 05:00 UTC → 实际 09:07 UTC 也 success），判活看 `conclusion` 不看 `run_started_at`。

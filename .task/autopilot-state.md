@@ -5,6 +5,13 @@
 
 ## state: `all_done`
 
+> 🔴 **2026-10-18 00:30 新发现（热度采集停摆，需用户二选一收口）**：
+> 「数据库 15 号后无热度更新」根因 = **`heat-sample.yml` 从未推上 GitHub**（10-15 那条数据是当日 curl 手动验证写的，比 workflow 提交还早 2 分钟）。
+> 已备好提交 `a92bae6`（ops-heat-sample 分支，只含该文件）+ 桌面 `heat-sample.yml`；
+> **只差带 `workflow` scope 的 PAT**（本机 token 只有 gist/read:org/repo，git/API 双通道被 GitHub 拦）。
+> 用户给 PAT 即推；或自行网传。上线后今晚 13:05 自动跑。今日样本已补采（source=manual）。
+> 10-16 永久缺一天（官方只给当前值）。细节见 `.workbuddy-ai/memory/2026-10-18.md`。
+
 > 🔴 **2026-10-17 10:20：P0 已修并对照验证 + 全量回归全绿**（详见最终报告**附录 A**）。
 > 「桌面版打开后弹 `Error: sun/misc/Unsafe` 即崩」⇒ 根因 = jlink 运行时缺 `jdk.unsupported` 模块。
 > 修复 = `nativeDistributions { modules("jdk.unsupported") }`；已重打 ZIP（68.62MiB）并部署桌面；
