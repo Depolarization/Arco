@@ -1,4 +1,5 @@
-// 逐局记录页（T9 §6.1/§6.2）：BottomSheetScaffold 常驻 dock（peek 80 = 手柄 24 + 标题栏 56）+ 当天对局表格行。
+// 逐局记录页（T9 §6.1/§6.2）：TabRow 两页签「按时间 / 排行榜」+ **不可左右滑**的 Pager（2026-10-17 用户裁决）。
+// 第 0 页＝BottomSheetScaffold 常驻 dock（peek 80 = 手柄 24 + 标题栏 56）+ 当天对局表格行；第 1 页＝排行榜（无 dock）。
 // 🔴 档位由用户手势独占：本文件绝不 expand()/partialExpand()/animateTo 改 sheetState；切日只换内容。
 // 🔴 scaffold 底色走 surface（本页要底色，与 GIGI 透明场景不同）；展开高系数 0.85 照 GIGI BoxWithConstraints 做法。
 package com.gimw.arco.ui.screens.records
@@ -17,13 +18,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Inbox
@@ -36,6 +42,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetScaffoldState
@@ -100,16 +108,77 @@ private data class GameDetailArgs(
     val peers: List<PeerPlayer>,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    var detail by remember { mutableStateOf<GameDetailArgs?>(null) }
+
+    // 🔴 页签是切页的唯一入口：Pager 禁手势滑动 ⇒ 状态严格单向（点页签 → VM.viewMode → animateScrollToPage），
+    //    不会「滑页 → 回写 VM → 再触发 animate」成环；两页各持自己的 sheetState，切页签互不影响档位。
+    val pagerState = rememberPagerState { 2 }
+    val tabIndex = if (state.viewMode == RecordsViewMode.RANK) 1 else 0
+    LaunchedEffect(state.viewMode) {
+        if (pagerState.currentPage != tabIndex) pagerState.animateScrollToPage(tabIndex)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tabIndex) {
+            Tab(
+                selected = tabIndex == 0,
+                onClick = { vm.setViewMode(RecordsViewMode.TIME) },
+                text = { Text(stringResource(Res.string.records_tab_time)) },
+            )
+            Tab(
+                selected = tabIndex == 1,
+                onClick = { vm.setViewMode(RecordsViewMode.RANK) },
+                text = { Text(stringResource(Res.string.records_tab_rank)) },
+            )
+        }
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = false,
+            modifier = Modifier.weight(1f),
+        ) { page ->
+            if (page == 0) {
+                RecordsTimePage(state = state, vm = vm, onOpenDetail = { detail = it })
+            } else {
+                RecordsRankPage(
+                    state = state,
+                    onSelectMetric = vm::selectSortMetric,
+                    onSelectRange = vm::selectRange,
+                    onOpenDetail = { detail = it },
+                )
+            }
+        }
+    }
+
+    // 对话框挂在页签容器之上：两页签点行打开的是同一个 GameDetailDialog，切页签不打断它。
+    detail?.let { d ->
+        GameDetailDialog(
+            playAt = d.playAt,
+            result = d.result,
+            kill = d.kill,
+            death = d.death,
+            assist = d.assist,
+            peers = d.peers,
+            self = self,
+            onDismiss = { detail = null },
+        )
+    }
+}
+
+/** 第 0 页「按时间」：BottomSheetScaffold 常驻 dock（手柄 24 + 翻日标题栏 56 + palette 天列表）+ 当天表格。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecordsTimePage(
+    state: RecordsUiState,
+    vm: RecordsViewModel,
+    onOpenDetail: (GameDetailArgs) -> Unit,
+) {
     val dockState = rememberBottomSheetScaffoldState(
         bottomSheetState = rememberStandardBottomSheetState(),
     )
     val selectedIndex = state.days.indexOfFirst { it.day == state.selectedDay }
-    var detail by remember { mutableStateOf<GameDetailArgs?>(null) }
-
     // days 倒序（下标 0 = 最近一天）：左键往更早走 ⇒ 最早一天禁用；右键往更近走 ⇒ 最近一天禁用。
     val canPrev = selectedIndex in 0 until state.days.lastIndex
     val canNext = selectedIndex > 0
@@ -146,74 +215,43 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
                         .height(contentHeight),
                 ) {
                     RecordsDockTitleBar(
-                        viewMode = state.viewMode,
                         selectedDay = state.selectedDay,
-                        rankRange = state.rankRange,
                         canPrev = canPrev,
                         canNext = canNext,
                         onPrev = { vm.prevDay() },
                         onNext = { vm.nextDay() },
-                        onSwitchView = vm::setViewMode,
                     )
-                    if (state.viewMode == RecordsViewMode.TIME) {
-                        RecordsPalette(
-                            days = state.days,
-                            selectedDay = state.selectedDay,
-                            onSelect = vm::selectDay,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        RecordsRankSettings(
-                            sortMetric = state.sortMetric,
-                            sortDirection = state.sortDirection,
-                            rankRange = state.rankRange,
-                            onMetric = vm::selectMetric,
-                            onToggleDirection = vm::toggleDirection,
-                            onRange = vm::selectRange,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    RecordsPalette(
+                        days = state.days,
+                        selectedDay = state.selectedDay,
+                        onSelect = vm::selectDay,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         },
         content = { bodyPadding ->
-            RecordsBody(
+            RecordsTimeBody(
                 state = state,
                 selectedDay = state.selectedDay,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bodyPadding),
-                onOpenDetail = { detail = it },
+                onOpenDetail = onOpenDetail,
             )
         },
     )
-
-    detail?.let { d ->
-        GameDetailDialog(
-            playAt = d.playAt,
-            result = d.result,
-            kill = d.kill,
-            death = d.death,
-            assist = d.assist,
-            peers = d.peers,
-            self = self,
-            onDismiss = { detail = null },
-        )
-    }
 }
 
 // ── dock：标题栏（翻日 + 当前日期）+ 展开 palette ─────────────────────────
 
 @Composable
 private fun RecordsDockTitleBar(
-    viewMode: RecordsViewMode,
     selectedDay: LocalDate?,
-    rankRange: RankRange,
     canPrev: Boolean,
     canNext: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onSwitchView: (RecordsViewMode) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -221,56 +259,26 @@ private fun RecordsDockTitleBar(
             .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (viewMode == RecordsViewMode.TIME) {
-            IconButton(onClick = onPrev, enabled = canPrev) {
-                Icon(
-                    Icons.Outlined.ChevronLeft,
-                    contentDescription = stringResource(Res.string.records_prev_day),
-                )
-            }
-            Text(
-                text = selectedDay?.let {
-                    stringResource(Res.string.records_dock_date, it.monthValue, it.dayOfMonth)
-                } ?: "",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onNext, enabled = canNext) {
-                Icon(
-                    Icons.Outlined.ChevronRight,
-                    contentDescription = stringResource(Res.string.records_next_day),
-                )
-            }
-        } else {
-            // RANK:不显示翻日箭头。排序设置面板与时间视图的天列表走**同一手势**（上拖 palette 展开）,
-            // 此处不做编程式 expand —— 档位由用户手势独占（§6.1 红线）,也就不做「可点但无反应」的假 affordance。
-            Text(
-                text = stringResource(Res.string.records_rank_title, rankRangeLabel(rankRange)),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
+        IconButton(onClick = onPrev, enabled = canPrev) {
+            Icon(
+                Icons.Outlined.ChevronLeft,
+                contentDescription = stringResource(Res.string.records_prev_day),
             )
         }
-        ViewSwitchButton(current = viewMode, onSwitchView = onSwitchView)
-    }
-}
-
-/** 视图切换按钮:文字恒为「目标视图」名(TIME⇒显示「名次榜」/ RANK⇒显示「时间视图」),不用图标。 */
-@Composable
-private fun ViewSwitchButton(current: RecordsViewMode, onSwitchView: (RecordsViewMode) -> Unit) {
-    val target = if (current == RecordsViewMode.TIME) RecordsViewMode.RANK else RecordsViewMode.TIME
-    val label = if (current == RecordsViewMode.TIME) {
-        Res.string.records_view_rank
-    } else {
-        Res.string.records_view_time
-    }
-    val switchDesc = stringResource(Res.string.records_view_switch)
-    TextButton(
-        onClick = { onSwitchView(target) },
-        modifier = Modifier.semantics { contentDescription = switchDesc },
-    ) {
-        Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = selectedDay?.let {
+                stringResource(Res.string.records_dock_date, it.monthValue, it.dayOfMonth)
+            } ?: "",
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onNext, enabled = canNext) {
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = stringResource(Res.string.records_next_day),
+            )
+        }
     }
 }
 
@@ -329,63 +337,26 @@ private fun RecordsPalette(
     }
 }
 
-// ── RANK palette：排序设置面板（指标 / 方向 / 范围，三组 LazyRow 横向自适应）──
+// ── 排行榜：范围档位一行（2026-10-17 裁决：指标/方向组删除 ⇒ 排序改由表头 flag 点按完成）──
 //    选中态样式照抄 RecordsPalette：secondaryContainer 底色 + clickable + semantics(RadioButton)。
 
 @Composable
-private fun RecordsRankSettings(
-    sortMetric: SortMetric,
-    sortDirection: SortDirection,
+private fun RecordsRankRangeRow(
     rankRange: RankRange,
-    onMetric: (SortMetric) -> Unit,
-    onToggleDirection: () -> Unit,
-    onRange: (RankRange) -> Unit,
+    onSelectRange: (RankRange) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            stringResource(Res.string.records_rank_settings_title),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
-            contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
-        ) {
-            items(SortMetric.values().toList()) { metric ->
-                RankSettingsOption(
-                    label = sortMetricLabel(metric),
-                    isSelected = metric == sortMetric,
-                    onClick = { onMetric(metric) },
-                )
-            }
-        }
-        Spacer(Modifier.height(ArcoSpacing.sm))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
-            contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
-        ) {
-            items(SortDirection.values().toList()) { dir ->
-                RankSettingsOption(
-                    label = sortDirectionLabel(dir),
-                    isSelected = dir == sortDirection,
-                    // 🔴 点已选中项不得翻转（toggle 只能由「点另一个方向」触发）。
-                    onClick = { if (dir != sortDirection) onToggleDirection() },
-                )
-            }
-        }
-        Spacer(Modifier.height(ArcoSpacing.sm))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
-            contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
-        ) {
-            items(RankRange.values().toList()) { range ->
-                RankSettingsOption(
-                    label = rankRangeLabel(range),
-                    isSelected = range == rankRange,
-                    onClick = { onRange(range) },
-                )
-            }
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+        contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
+    ) {
+        items(RankRange.values().toList()) { range ->
+            RankSettingsOption(
+                label = rankRangeLabel(range),
+                isSelected = range == rankRange,
+                onClick = { onSelectRange(range) },
+            )
         }
     }
 }
@@ -416,35 +387,17 @@ private fun RankSettingsOption(
     }
 }
 
-@Composable
-private fun sortMetricLabel(metric: SortMetric): String = when (metric) {
-    SortMetric.KILL -> stringResource(Res.string.records_sort_metric_kill)
-    SortMetric.DEATH -> stringResource(Res.string.records_sort_metric_death)
-    SortMetric.ASSIST -> stringResource(Res.string.records_sort_metric_assist)
-    SortMetric.KDA -> stringResource(Res.string.records_sort_metric_kda)
-}
-
-@Composable
-private fun sortDirectionLabel(dir: SortDirection): String = when (dir) {
-    SortDirection.DESC -> stringResource(Res.string.records_sort_dir_desc)
-    SortDirection.ASC -> stringResource(Res.string.records_sort_dir_asc)
-}
-
-// ── body：当天对局表格行（sticky 表头 + 切天滚动归零）─────────────────────
+// ── 时间页 body：当天对局表格行（sticky 表头 + 切天滚动归零）─────────────────
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecordsBody(
+private fun RecordsTimeBody(
     state: RecordsUiState,
     selectedDay: LocalDate?,
     modifier: Modifier = Modifier,
     onOpenDetail: (GameDetailArgs) -> Unit,
 ) {
     // 🔴 stickyHeader 仅 LazyColumn 可用 ⇒ 由 Column+verticalScroll 改来（F8 表头吸顶）。
-    if (state.viewMode == RecordsViewMode.RANK) {
-        RecordsRankBody(state = state, modifier = modifier, onOpenDetail = onOpenDetail)
-        return
-    }
     val listState = rememberLazyListState()
     LaunchedEffect(selectedDay) { listState.scrollToItem(0) }
     when {
@@ -684,9 +637,11 @@ internal object RecordsColumnMetrics {
     val kdaWidth = 28.dp
 
     // —— 名次榜（方案 B）定宽列：与时间视图列宽互不影响，另起一组 ——
-    val rankWidth = 32.dp          // 名次列（1–2 位数字 / 缺值「—」）
-    val kdaTripleWidth = 84.dp     // K/D/A 合并列（形如「18/2/9」）
-    val kdaValueWidth = 44.dp      // 单值 KDA 列（1 位小数 /「/」）
+    val rankWidth = 32.dp          // 名次列（1..n，1–2 位数字）
+    // 2026-10-17 用户裁决：排行榜取消「K/D/A 合并列 + KDA 单值列」⇒ K/D/A 各占一列，每列 34dp。
+    val rankKdaWidth = 34.dp
+    // 表头加高到 44dp：K/D/A 三格要装下「文字 + 纵向双三角 flag」两行（原 ~32dp 装不下）。
+    val rankHeaderHeight = 44.dp
 
     // —— 余量估算系数（labelSmall / tabularNumbers 口径）——
     const val CJK_CHAR_DP = 14f
