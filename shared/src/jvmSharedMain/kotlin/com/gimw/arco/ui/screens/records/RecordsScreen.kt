@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -134,11 +135,15 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
                         .height(contentHeight),
                 ) {
                     RecordsDockTitleBar(
+                        viewMode = state.viewMode,
                         selectedDay = state.selectedDay,
+                        rankRange = state.rankRange,
                         canPrev = canPrev,
                         canNext = canNext,
                         onPrev = { vm.prevDay() },
                         onNext = { vm.nextDay() },
+                        onOpenPalette = { /* §6.1 红线:档位由用户手势独占,不编程式 expand;palette 由上拖展开 */ },
+                        onSwitchView = vm::setViewMode,
                     )
                     RecordsPalette(
                         days = state.days,
@@ -170,11 +175,15 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
 
 @Composable
 private fun RecordsDockTitleBar(
+    viewMode: RecordsViewMode,
     selectedDay: LocalDate?,
+    rankRange: RankRange,
     canPrev: Boolean,
     canNext: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    onOpenPalette: () -> Unit,
+    onSwitchView: (RecordsViewMode) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -182,27 +191,67 @@ private fun RecordsDockTitleBar(
             .height(56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onPrev, enabled = canPrev) {
-            Icon(
-                Icons.Outlined.ChevronLeft,
-                contentDescription = stringResource(Res.string.records_prev_day),
+        if (viewMode == RecordsViewMode.TIME) {
+            IconButton(onClick = onPrev, enabled = canPrev) {
+                Icon(
+                    Icons.Outlined.ChevronLeft,
+                    contentDescription = stringResource(Res.string.records_prev_day),
+                )
+            }
+            Text(
+                text = selectedDay?.let {
+                    stringResource(Res.string.records_dock_date, it.monthValue, it.dayOfMonth)
+                } ?: "",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onNext, enabled = canNext) {
+                Icon(
+                    Icons.Outlined.ChevronRight,
+                    contentDescription = stringResource(Res.string.records_next_day),
+                )
+            }
+        } else {
+            // RANK:不显示翻日箭头;标题点击是「打开设置面板」的可见暗示。
+            Text(
+                text = stringResource(Res.string.records_rank_title, rankRangeLabel(rankRange)),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpenPalette),
             )
         }
-        Text(
-            text = selectedDay?.let {
-                stringResource(Res.string.records_dock_date, it.monthValue, it.dayOfMonth)
-            } ?: "",
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onNext, enabled = canNext) {
-            Icon(
-                Icons.Outlined.ChevronRight,
-                contentDescription = stringResource(Res.string.records_next_day),
-            )
-        }
+        ViewSwitchButton(current = viewMode, onSwitchView = onSwitchView)
     }
+}
+
+/** 视图切换按钮:文字恒为「目标视图」名(TIME⇒显示「名次榜」/ RANK⇒显示「时间视图」),不用图标。 */
+@Composable
+private fun ViewSwitchButton(current: RecordsViewMode, onSwitchView: (RecordsViewMode) -> Unit) {
+    val target = if (current == RecordsViewMode.TIME) RecordsViewMode.RANK else RecordsViewMode.TIME
+    val label = if (current == RecordsViewMode.TIME) {
+        Res.string.records_view_rank
+    } else {
+        Res.string.records_view_time
+    }
+    val switchDesc = stringResource(Res.string.records_view_switch)
+    TextButton(
+        onClick = { onSwitchView(target) },
+        modifier = Modifier.semantics { contentDescription = switchDesc },
+    ) {
+        Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** rankRange → 四档范围标签(records_range_*),供标题栏「名次榜 · %1$s」插参。 */
+@Composable
+private fun rankRangeLabel(range: RankRange): String = when (range) {
+    RankRange.DAY_7 -> stringResource(Res.string.records_range_7d)
+    RankRange.DAY_30 -> stringResource(Res.string.records_range_30d)
+    RankRange.ALL_LOCAL -> stringResource(Res.string.records_range_all_local)
+    RankRange.CURRENT_DAY -> stringResource(Res.string.records_range_current_day)
 }
 
 @Composable
