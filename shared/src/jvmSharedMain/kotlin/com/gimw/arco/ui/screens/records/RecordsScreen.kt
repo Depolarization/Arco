@@ -144,7 +144,6 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
                 RecordsRankPage(
                     state = state,
                     onSelectMetric = vm::selectSortMetric,
-                    onSelectRange = vm::selectRange,
                     onOpenDetail = { detail = it },
                 )
             }
@@ -281,15 +280,6 @@ private fun RecordsDockTitleBar(
     }
 }
 
-/** rankRange → 四档范围标签(records_range_*),供标题栏「名次榜 · %1$s」插参。 */
-@Composable
-private fun rankRangeLabel(range: RankRange): String = when (range) {
-    RankRange.DAY_7 -> stringResource(Res.string.records_range_7d)
-    RankRange.DAY_30 -> stringResource(Res.string.records_range_30d)
-    RankRange.ALL_LOCAL -> stringResource(Res.string.records_range_all_local)
-    RankRange.CURRENT_DAY -> stringResource(Res.string.records_range_current_day)
-}
-
 @Composable
 private fun RecordsPalette(
     days: List<DayEntry>,
@@ -333,56 +323,6 @@ private fun RecordsPalette(
                 )
             }
         }
-    }
-}
-
-// ── 排行榜：范围档位一行（2026-10-17 裁决：指标/方向组删除 ⇒ 排序改由表头 flag 点按完成）──
-//    选中态样式照抄 RecordsPalette：secondaryContainer 底色 + clickable + semantics(RadioButton)。
-
-@Composable
-private fun RecordsRankRangeRow(
-    rankRange: RankRange,
-    onSelectRange: (RankRange) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
-        contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
-    ) {
-        items(RankRange.values().toList()) { range ->
-            RankSettingsOption(
-                label = rankRangeLabel(range),
-                isSelected = range == rankRange,
-                onClick = { onSelectRange(range) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun RankSettingsOption(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .semantics {
-                selected = isSelected
-                role = Role.RadioButton
-            }
-            .then(
-                if (isSelected) {
-                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -435,14 +375,12 @@ private fun RecordsTimeBody(
 private fun RecordsRankPage(
     state: RecordsUiState,
     onSelectMetric: (SortMetric) -> Unit,
-    onSelectRange: (RankRange) -> Unit,
     onOpenDetail: (GameDetailArgs) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         if (!state.ready) {
             RecordsLoading(modifier = Modifier.fillMaxSize())
         } else {
-            RecordsRankRangeRow(rankRange = state.rankRange, onSelectRange = onSelectRange)
             RecordsRankHeader(
                 sortMetric = state.sortMetric,
                 sortDirection = state.sortDirection,
@@ -464,7 +402,7 @@ private fun RecordsRankPage(
                 }
             } else {
                 val listState = rememberLazyListState()
-                LaunchedEffect(state.sortMetric, state.sortDirection, state.rankRange) {
+                LaunchedEffect(state.sortMetric, state.sortDirection) {
                     listState.scrollToItem(0)
                 }
                 LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -555,10 +493,11 @@ private fun SortableHeaderCell(
     onClick: (SortMetric) -> Unit,
 ) {
     val active = metric == activeMetric
-    Column(
+    // 🔴 2026-10-17 用户实测反馈：三角改**横向并列**（原纵向排列被判定为不对）。
+    Row(
         modifier = modifier.clickable(onClick = { onClick(metric) }),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
@@ -580,7 +519,8 @@ private fun SortFlag(active: Boolean, direction: SortDirection) {
     val faded = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
     val up = if (active && direction == SortDirection.ASC) MaterialTheme.colorScheme.primary else faded
     val down = if (active && direction == SortDirection.DESC) MaterialTheme.colorScheme.primary else faded
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // 🔴 横向并列：▲▼ 并排放在字母右侧（用户 2026-10-17 实测：纵向排列不合预期）。
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             Icons.Filled.ArrowDropUp,
             contentDescription = null,
@@ -717,7 +657,8 @@ internal object RecordsColumnMetrics {
     // —— 名次榜（方案 B）定宽列：与时间视图列宽互不影响，另起一组 ——
     val rankWidth = 32.dp          // 名次列（1..n，1–2 位数字）
     // 2026-10-17 用户裁决：排行榜取消「K/D/A 合并列 + KDA 单值列」⇒ K/D/A 各占一列，每列 34dp。
-    val rankKdaWidth = 34.dp
+    // 2026-10-17 实测：排序三角改横向并列后，34dp 装不下「字母 + ▲▼」⇒ 40dp
+    val rankKdaWidth = 40.dp
     // 表头加高到 44dp：K/D/A 三格要装下「文字 + 纵向双三角 flag」两行（原 ~32dp 装不下）。
     val rankHeaderHeight = 44.dp
 

@@ -574,7 +574,8 @@ private fun AccountRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = !isCurrent, onClick = onSwitch)
-            .padding(horizontal = ArcoSpacing.lg, vertical = 10.dp),
+            // 2026-10-17 实测反馈「加了上次同步后略显拥挤」⇒ 行内上下留白 10 → 12dp
+            .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArcoAvatar(account.avatarType, account.avatarThumbKey, size = MyAccountAvatarSize)
@@ -582,6 +583,8 @@ private fun AccountRow(
             modifier = Modifier
                 .weight(1f)
                 .padding(start = 12.dp),
+            // 昵称 / UID / 上次同步 三行之间给 2dp 呼吸，避免文字贴在一起
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             account.nickname?.takeIf { it.isNotEmpty() }?.let {
                 Text(

@@ -140,9 +140,6 @@ fun defaultDirection(metric: SortMetric): SortDirection =
 /** 逐局记录页的页签：按时间（既有，翻日为轴，带 dock）/ 排行榜（名次榜，跨天，无 dock）。 */
 enum class RecordsViewMode { TIME, RANK }
 
-/** 排行榜的范围档位。ALL_LOCAL = 本机 matches 全量(不可称「全部历史」,接口只给约 30 天)。 */
-enum class RankRange { DAY_7, DAY_30, ALL_LOCAL, CURRENT_DAY }
-
 /**
  * 名次榜一行：只装「有胜负」的局 ⇒ [rank] 恒非空（1..n 连续编号，无空洞）。
  * [scoreAfter] 可为 null；由 ViewModel 经 scoreAfterEachMatch 注入(同 GameGroup)。
@@ -220,28 +217,6 @@ fun rankMatches(
                 assist = row.assist,
             )
         }
-
-/**
- * 范围档位 → epoch 闭区间(游戏天边界,沿用 dayBoundaryHour)。ALL_LOCAL ⇒ null(=不过滤)。
- * 沿用既有 dayBoundsEpoch,不做自然月 / 自然周对齐。
- */
-fun rangeBounds(range: RankRange, currentDay: LocalDate, boundaryHour: Int): LongRange? = when (range) {
-    RankRange.CURRENT_DAY -> {
-        val (from, to) = dayBoundsEpoch(currentDay, boundaryHour)
-        from..to
-    }
-    RankRange.DAY_7 -> {
-        val (from, _) = dayBoundsEpoch(currentDay.minusDays(6), boundaryHour)
-        val (_, to) = dayBoundsEpoch(currentDay, boundaryHour)
-        from..to
-    }
-    RankRange.DAY_30 -> {
-        val (from, _) = dayBoundsEpoch(currentDay.minusDays(29), boundaryHour)
-        val (_, to) = dayBoundsEpoch(currentDay, boundaryHour)
-        from..to
-    }
-    RankRange.ALL_LOCAL -> null
-}
 
 /** 中文星期(palette 副文本用)。 */
 fun weekdayLabel(day: LocalDate): String = when (day.dayOfWeek) {

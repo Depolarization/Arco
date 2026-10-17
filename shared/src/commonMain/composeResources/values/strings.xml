@@ -205,10 +205,6 @@
     <string name="records_sort_metric_kda">KDA</string>
     <string name="records_sort_dir_desc">从高到低</string>
     <string name="records_sort_dir_asc">从低到高</string>
-    <string name="records_range_7d">近 7 天</string>
-    <string name="records_range_30d">近 30 天</string>
-    <string name="records_range_all_local">全部(本机存档)</string>
-    <string name="records_range_current_day">仅选中的一天</string>
 
     <!-- ── 账号:非活跃账号上次同步时间(用户 2026-10-17 批准,选项 2)── -->
     <string name="account_last_sync">上次同步:%1$s</string>

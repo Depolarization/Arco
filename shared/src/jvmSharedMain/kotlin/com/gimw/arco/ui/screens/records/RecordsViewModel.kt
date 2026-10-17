@@ -40,7 +40,6 @@ data class RecordsUiState(
     val viewMode: RecordsViewMode = RecordsViewMode.TIME,
     val sortMetric: SortMetric = SortMetric.KILL,
     val sortDirection: SortDirection = SortDirection.DESC,
-    val rankRange: RankRange = RankRange.DAY_30,
     /** 排行榜数据源：**只含有胜负的局**，名次 1..n；无值行已被排除。TIME 页签下也照算，切页签即出、不闪。 */
     val ranked: List<RankedRow> = emptyList(),
 )
@@ -51,7 +50,6 @@ private data class RankControls(
     val viewMode: RecordsViewMode,
     val metric: SortMetric,
     val direction: SortDirection,
-    val range: RankRange,
 )
 
 class RecordsViewModel(
@@ -70,7 +68,6 @@ class RecordsViewModel(
     private val viewMode = MutableStateFlow(RecordsViewMode.TIME)
     private val sortMetric = MutableStateFlow(SortMetric.KILL)
     private val sortDirection = MutableStateFlow(SortDirection.DESC)
-    private val rankRange = MutableStateFlow(RankRange.DAY_30)
 
     /**
      * 本机全部登录账号 uid 集合：peer 排除口径用它（而非仅当前 uid），
@@ -106,8 +103,7 @@ class RecordsViewModel(
             viewMode,
             sortMetric,
             sortDirection,
-            rankRange,
-        ) { held, mode, metric, dir, range -> RankControls(held, mode, metric, dir, range) }
+        ) { held, mode, metric, dir -> RankControls(held, mode, metric, dir) }
 
         combine(
             rowsAndMeta,
@@ -141,12 +137,9 @@ class RecordsViewModel(
                     ArcoLog.i(TAG, "同玩资料:选中天=$selected 同玩=$peerTotal 缺资料=$peerMissing")
                 }
             }
-            // 排行榜数据源：范围锚点天 = 「仅选中的一天」用选中天，其余档位用最近有对局的一天。
-            // 🔴 只吃 own（已按 ignoreFinished 过滤）⇒ 与「忽略完成对局」开关正向协同。
-            val anchorDay = if (ctl.range == RankRange.CURRENT_DAY) selected else (days.firstOrNull()?.day ?: selected)
-            val bounds = anchorDay?.let { rangeBounds(ctl.range, it, boundary) }
-            val rankSource = if (bounds == null) own else own.filter { it.playAt in bounds }
-            val ranked = rankMatches(rankSource, ctl.metric, ctl.direction)
+            // 排行榜数据源：🔴 用户 2026-10-17 实测裁决 —— **不再提供时间区间，固定本机全量**。
+            // 只吃 own（已按 ignoreFinished 过滤）⇒ 与「忽略完成对局」开关正向协同。
+            val ranked = rankMatches(own, ctl.metric, ctl.direction)
                 .map { it.copy(scoreAfter = scoreAfter[it.playAt]) }
             RecordsUiState(
                 ready = true,
@@ -157,7 +150,6 @@ class RecordsViewModel(
                 viewMode = ctl.viewMode,
                 sortMetric = ctl.metric,
                 sortDirection = ctl.direction,
-                rankRange = ctl.range,
                 ranked = ranked,
             )
         }
@@ -230,10 +222,6 @@ class RecordsViewModel(
             sortMetric.value = metric
             sortDirection.value = defaultDirection(metric)
         }
-    }
-
-    fun selectRange(range: RankRange) {
-        rankRange.value = range
     }
 
     companion object {

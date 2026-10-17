@@ -199,24 +199,6 @@ class RankMatchesTest {
         assertEquals(SortDirection.DESC, defaultDirection(SortMetric.KDA))
     }
 
-    // ── P. rangeBounds 四档:ALL_LOCAL=null;其余端点逐字取 dayBoundsEpoch ──
-    @Test
-    fun rangeBoundsUsesGameDayEdges() {
-        val currentDay = LocalDate.of(2026, 3, 10)
-        val boundaryHour = 4
-
-        assertNull(rangeBounds(RankRange.ALL_LOCAL, currentDay, boundaryHour))
-
-        val (dayStart, dayEnd) = dayBoundsEpoch(currentDay, boundaryHour)
-        assertEquals(dayStart..dayEnd, rangeBounds(RankRange.CURRENT_DAY, currentDay, boundaryHour))
-
-        val (from7, _) = dayBoundsEpoch(currentDay.minusDays(6), boundaryHour)
-        assertEquals(from7..dayEnd, rangeBounds(RankRange.DAY_7, currentDay, boundaryHour))
-
-        val (from30, _) = dayBoundsEpoch(currentDay.minusDays(29), boundaryHour)
-        assertEquals(from30..dayEnd, rangeBounds(RankRange.DAY_30, currentDay, boundaryHour))
-    }
-
     // ── Q. hasStats:三字段齐全 true;任一 null false ──
     @Test
     fun hasStatsRequiresAllThreeNonNull() {
