@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -145,12 +147,24 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
                         onOpenPalette = { /* §6.1 红线:档位由用户手势独占,不编程式 expand;palette 由上拖展开 */ },
                         onSwitchView = vm::setViewMode,
                     )
-                    RecordsPalette(
-                        days = state.days,
-                        selectedDay = state.selectedDay,
-                        onSelect = vm::selectDay,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (state.viewMode == RecordsViewMode.TIME) {
+                        RecordsPalette(
+                            days = state.days,
+                            selectedDay = state.selectedDay,
+                            onSelect = vm::selectDay,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        RecordsRankSettings(
+                            sortMetric = state.sortMetric,
+                            sortDirection = state.sortDirection,
+                            rankRange = state.rankRange,
+                            onMetric = vm::selectMetric,
+                            onToggleDirection = vm::toggleDirection,
+                            onRange = vm::selectRange,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         },
@@ -300,9 +314,108 @@ private fun RecordsPalette(
     }
 }
 
+// ── RANK palette：排序设置面板（指标 / 方向 / 范围，三组 LazyRow 横向自适应）──
+//    选中态样式照抄 RecordsPalette：secondaryContainer 底色 + clickable + semantics(RadioButton)。
+
+@Composable
+private fun RecordsRankSettings(
+    sortMetric: SortMetric,
+    sortDirection: SortDirection,
+    rankRange: RankRange,
+    onMetric: (SortMetric) -> Unit,
+    onToggleDirection: () -> Unit,
+    onRange: (RankRange) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            stringResource(Res.string.records_rank_settings_title),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+            contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
+        ) {
+            items(SortMetric.values().toList()) { metric ->
+                RankSettingsOption(
+                    label = sortMetricLabel(metric),
+                    isSelected = metric == sortMetric,
+                    onClick = { onMetric(metric) },
+                )
+            }
+        }
+        Spacer(Modifier.height(ArcoSpacing.sm))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+            contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
+        ) {
+            items(SortDirection.values().toList()) { dir ->
+                RankSettingsOption(
+                    label = sortDirectionLabel(dir),
+                    isSelected = dir == sortDirection,
+                    onClick = onToggleDirection,
+                )
+            }
+        }
+        Spacer(Modifier.height(ArcoSpacing.sm))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+            contentPadding = PaddingValues(horizontal = ArcoSpacing.lg),
+        ) {
+            items(RankRange.values().toList()) { range ->
+                RankSettingsOption(
+                    label = rankRangeLabel(range),
+                    isSelected = range == rankRange,
+                    onClick = { onRange(range) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RankSettingsOption(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .semantics {
+                selected = isSelected
+                role = Role.RadioButton
+            }
+            .then(
+                if (isSelected) {
+                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun sortMetricLabel(metric: SortMetric): String = when (metric) {
+    SortMetric.KILL -> stringResource(Res.string.records_sort_metric_kill)
+    SortMetric.DEATH -> stringResource(Res.string.records_sort_metric_death)
+    SortMetric.ASSIST -> stringResource(Res.string.records_sort_metric_assist)
+    SortMetric.KDA -> stringResource(Res.string.records_sort_metric_kda)
+}
+
+@Composable
+private fun sortDirectionLabel(dir: SortDirection): String = when (dir) {
+    SortDirection.DESC -> stringResource(Res.string.records_sort_dir_desc)
+    SortDirection.ASC -> stringResource(Res.string.records_sort_dir_asc)
+}
+
 // ── body：当天对局表格行（sticky 表头 + 切天滚动归零）─────────────────────
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordsBody(
     state: RecordsUiState,
