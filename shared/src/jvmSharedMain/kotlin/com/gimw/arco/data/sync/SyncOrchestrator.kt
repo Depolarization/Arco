@@ -570,6 +570,9 @@ class SyncOrchestrator internal constructor(
         return try {
             // 增量水位 = 本机最新对局 − 1 天重叠窗口;本机无数据(换机/新账号) ⇒ null 走全量。
             // 🔴 重叠 1 天是为了容忍「另一台设备补传了略早的对局」这类边界;真正换机时本机为空 ⇒ 全量。
+            // ⚠️ 已知取舍(用户 2026-10-17 裁决「先改下行增量再开 1 天档」)：本机已有数据时，
+            //    **不再回补比水位更早的云端行**。单设备场景下本机是云端的超集，无影响；
+            //    若将来真做多设备同步，需要补一个「定期全量对账」（例如每 N 天强制 since=null 一次）。
             val since = local.maxPlayAt(gameUid)?.minus(CLOUD_RESTORE_OVERLAP_SEC)
             val snap = cloud.downloadCloudData(gameUid, sincePlayAtSec = since)
             if (snap.message == CloudBaseGateway.MESSAGE_DISABLED) {
