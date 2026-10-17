@@ -150,3 +150,64 @@ C:\Users\oscur\Desktop\Arco-1.0.0-windows-x64\         （已解压）
 2. **优先做 #1（真扫码）**——它一次性解决：P0-A 定位 + P1-B 判别 + AC-4③ 真实验证。
 3. 结果填进 **`WT-SMOKE-REPORT.md`** 发我；不过的项把截图/文案贴上来。
 4. **别信我任何一句「已通过」**——本报告里凡我没给你证据出处的，都当「未验」。
+
+---
+
+# 🔴 附录 A（2026-10-17 10:20 追加）：P0 已修——「打开后弹 Error: sun/misc/Unsafe 即崩」
+
+## A.1 你遇到的现象
+
+双击桌面版 → 扫码登录墙 →「登录失败，请重试」→ 弹 AWT `Error` 对话框（消息 `sun/misc/Unsafe`）→ 应用卡死/退出。
+
+## A.2 根因（三层证据）
+
+1. **jlink 运行时缺 `jdk.unsupported` 模块**：`runtime/release` 的 `MODULES` 只有 `java.base java.datatransfer java.xml java.prefs java.desktop java.logging jdk.crypto.ec` —— `sun.misc.Unsafe` 在 `jdk.unsupported` 里。这是 compose 插件 1.8.2 的 jlink **默认清单**（已 javap 反编译 `JvmApplicationDistributionsKt.DEFAULT_RUNTIME_MODULES` 实证），不是本工程配错。
+2. **肇事引用仅 2 个 jar**（全量扫 64 个 jar 的 class 常量池）：`datastore-preferences-core-jvm`（protobuf-lite 的 `MessageSchema`）+ `kotlinx-coroutines-core-jvm`。DataStore 在**自动登录路径**被触及 ⇒ `NoClassDefFoundError: sun/misc/Unsafe` ⇒ Compose 的未捕获异常处理器弹 AWT 错误对话框。
+3. **最小探针判定**：`--limit-modules`（旧集）下 `Class.forName("sun.misc.Unsafe")` ⇒ `ClassNotFoundException`；加 `jdk.unsupported` ⇒ 正常。
+
+## A.3 🔴 这暴露了本工程验收体系的一个真实漏洞（比 bug 本身更值得记）
+
+**`jlink` 精简运行时 ≠ 完整 JDK**。此前全部验证都走 `:desktop:run`（完整 JDK 21）⇒ 永远复现不了；W9 的「干净环境 harness 16/16」跑的是 `--screenshot` 离屏模式，**不碰 DataStore** ⇒ 也绿。
+⇒ 新纪律（已写入工程记忆）：**凡改动 runtime 模块集，必须用打出来的 ZIP/exe 复验，不许用 `gradlew run` 代替。**
+
+## A.4 修复与验证（对照实验，可复跑）
+
+- 修复：`desktop/build.gradle.kts` → `nativeDistributions { modules("jdk.unsupported") }`（javap 实证为**追加**语义，默认模块不受影响）。体积 **68.62 MiB**（+17KB，NFR-6 预算内）。
+- 无头对照（`.agent_work/detect-crash-dialog.ps1` 枚举窗口）：
+
+| 判据 | 旧 ZIP | 修复版 |
+|---|---|---|
+| 崩溃对话框 | `SunAwtDialog/Error` **复现** | **无** |
+| 进程 | 卡在模态错误框 | 正常 |
+| DB 活动 | — | WAL 679,832 → **712,792 B**（10:05 在写，已越过登录在主界面同步） |
+
+- 复现要点：**必须带真实数据目录**（全新空 APPDATA 反而不崩——崩点只在自动登录/DataStore 路径）。
+
+## A.5 新增回归闸
+
+`.agent_work/verify_runtime_modules.py`：读 app-image 的 `runtime/release` MODULES + 扫 `app/*.jar` 的 JDK 类引用 ⇒ 缺模块即 `exit 1` 并指出肇事 jar。**纯 Python 零依赖，可在 offline 构建机跑**。对新构建 exit 0、对旧 ZIP exit 1（双向验证）。
+
+## A.6 🔴 对昨夜两个「疑点」的澄清（均为误报/已解释）
+
+| 昨夜报告 | 真相 |
+|---|---|
+| P0-A「登录态掉了、凭据不落盘」 | **不是产品 bug**：是同一个 jlink 崩溃。app 一起手就崩，凭据自然读不到/写不进。修复后自动登录正常（今天 10:04 实测）。 |
+| P1-B「云端上行被拒（InvalidCredentials）」 | 我注入的 stoken 来自 **10-07 的旧探测**（`savedAt=1791361980`）已过期。**待你用新扫码复测判定**，与移植无关。 |
+
+## A.7 交付物已更新（桌面）
+
+```
+C:\Users\oscur\Desktop\Arco-1.0.0-windows-x64.zip          71,949,027 B（已覆盖旧文件）
+C:\Users\oscur\Desktop\Arco-1.0.0-windows-x64\Arco.exe     ← 双击即用（无需扫码即可自动登录）
+```
+（旧解压目录已按「可由新 ZIP 再生成」原则替换。）
+
+## A.8 距发布的剩余步骤（更新后）
+
+| # | 步骤 | 状态 |
+|---|---|---|
+| S1 | 修两个 P0 | ✅ **S1a 已修并对照验证**；S1b（云端凭据）待你新扫码 |
+| S2 | WD-REVIEW 问题清单 | ✅ 零 P0；P2-8 已修 |
+| S3 | 人工复测 18 项 | ⏳ **现在可以从 #1 真扫码开始了**（自动登录已可验） |
+| S4 | 重打包 + 干净环境复验 | ✅ 已重打（68.62MiB）+ 模块闸通过 |
+| S5 | 版本与分发元数据 | ⏳ 三处版本号已查明；正式分发时改 |

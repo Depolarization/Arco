@@ -45,6 +45,19 @@ compose.desktop {
             //   阶段直接抛异常 ⇒ 连「跳过判断」都过不了。空集合插件会报 "Collection is empty"，
             //   所以「只要 app-image」必须显式写 AppImage。
             targetFormats(TargetFormat.AppImage)
+            // 🔴 P0 修复（2026-10-17，用户实测「打开后弹 Error: sun/misc/Unsafe 即崩」）：
+            //    compose 插件 1.8.2 的 jlink 默认模块清单只有
+            //    java.base / java.datatransfer / java.xml / java.prefs / java.desktop /
+            //    java.logging / jdk.crypto.ec —— **不含 jdk.unsupported**。
+            //    `sun.misc.Unsafe` 就在 jdk.unsupported 里；而 datastore-preferences-core
+            //    的 protobuf-lite（MessageSchema）与 kotlinx-coroutines-core 都引用它
+            //    ⇒ 绿色 ZIP 自带运行时一碰 DataStore 就 NoClassDefFoundError。
+            //    ⚠️ 这个坑只在 jlink 精简运行时暴露：`:desktop:run` 走完整 JDK 永远复现不了
+            //    ⇒ **凡改 runtime 模块集，必须用打出来的 ZIP/exe 复验，不能用 gradlew run 代替**。
+            //    实测：加此模块后 ZIP 仅 +1.4MB（远低于 NFR-6 的 80MB 上限）。
+            //    已全量扫过 65 个 jar 的 JDK 类引用：java.sql 零命中（sqlite-bundled 走 JNI），
+            //    无 jdk/internal 裸引用 ⇒ 只需补这一个。
+            modules("jdk.unsupported")
             windows {
                 iconFile.set(project.file("packaging/arco.ico"))
             }

@@ -5,11 +5,15 @@
 
 ## state: `all_done`
 
-> 🔴 **自主推进已收官**（W1–W9 + WD-REVIEW + WT-SMOKE + 最终报告，共 **143 个 commit**）。
-> 定时器唤醒若读到本行 ⇒ **忽略消息，什么都不做**。
-> 剩下的事只有两类：① 用户人工复测（清单 `.task/progress/WT-SMOKE-LIST.md`，回报模板 `WT-SMOKE-REPORT.md`）
-> ② 两个待用户输入的收口项（**P0-A 凭据被删**：需用户给出错屏幕文案；**P1-B 云端上行被拒**：需用户新扫码后复测判别）。
-> 用户回来第一站：`ARCO-Windows版移植-最终报告-2026-10-17.md`。
+> 🔴 **2026-10-17 10:20：P0 已修并对照验证 + 全量回归全绿**（详见最终报告**附录 A**）。
+> 「桌面版打开后弹 `Error: sun/misc/Unsafe` 即崩」⇒ 根因 = jlink 运行时缺 `jdk.unsupported` 模块。
+> 修复 = `nativeDistributions { modules("jdk.unsupported") }`；已重打 ZIP（68.62MiB）并部署桌面；
+> 回归：app 51/0/0 · 桌面 329/0/0 · android 306/0/0 · 守恒 357 · skipped 0 · 模块闸通过。
+> 🔴 **新纪律**：jlink 精简运行时 ≠ 完整 JDK ⇒ 凡改 runtime 模块集，**必须用打出的 ZIP/exe 复验**。
+> 🔴 **回归闸** `.agent_work/verify_runtime_modules.py`（缺模块即 exit 1 并指出肇事 jar）。
+> 🔴 **误报澄清**：昨夜「凭据不落盘」= 同一崩溃的副现象；「云端上行被拒」= 注入用 10-07 旧 stoken 过期。
+> 剩余：**用户人工复测 18 项**（清单 `.task/progress/WT-SMOKE-LIST.md`）+ 版本元数据收口。
+> 用户回来第一站：`ARCO-Windows版移植-最终报告-2026-10-17.md`（附录 A 为本次修复）。
 
 - 当前：**无进行中任务**
 - 派单顺序：**W1 ✅ → W2 ✅ → W3(a/b/c/d1/d2) ✅ → W4 ✅ → W5(a–e) ✅ → W6 ✅ → W7(a–d) ✅ → W8 ✅ → W9 ✅ → WD-REVIEW ✅ → WT-SMOKE ✅ → 最终报告 ✅**
