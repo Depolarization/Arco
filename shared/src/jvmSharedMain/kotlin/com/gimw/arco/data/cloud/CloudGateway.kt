@@ -9,6 +9,7 @@ data class CloudUploadResult(
     val ok: Boolean,
     val uploadedMatches: Int = 0,
     val message: String? = null,
+    val code: Long? = null,
 )
 
 /** 云端公开对局视图（arco_public_games）的一行：只有胜负与昵称/头像，无 K/D/A。 */

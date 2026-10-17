@@ -20,12 +20,13 @@ class AndroidCloudResultStore(context: Context) : CloudResultStore {
         record(gameUid, ok = false, uploadedMatches = 0, message = reason)
     }
 
-    override fun record(gameUid: String, ok: Boolean, uploadedMatches: Int, message: String?) {
+    override fun record(gameUid: String, ok: Boolean, uploadedMatches: Int, message: String?, code: Long?) {
         prefs.edit()
             .putBoolean(key(gameUid, KEY_OK), ok)
             .putLong(key(gameUid, KEY_AT), System.currentTimeMillis())
             .putInt(key(gameUid, KEY_UPLOADED), uploadedMatches)
             .putString(key(gameUid, KEY_MSG), message?.take(120))
+            .putString(key(gameUid, KEY_CODE), code?.toString())
             .apply()
     }
 
@@ -37,6 +38,7 @@ class AndroidCloudResultStore(context: Context) : CloudResultStore {
             atMs = at,
             uploadedMatches = prefs.getInt(key(gameUid, KEY_UPLOADED), 0),
             message = prefs.getString(key(gameUid, KEY_MSG), null),
+            code = prefs.getString(key(gameUid, KEY_CODE), null)?.toLongOrNull(),
         )
     }
 
@@ -48,6 +50,7 @@ class AndroidCloudResultStore(context: Context) : CloudResultStore {
         private const val KEY_AT = "at"
         private const val KEY_UPLOADED = "uploaded"
         private const val KEY_MSG = "msg"
+        private const val KEY_CODE = "code"
     }
 }
 

@@ -22,6 +22,7 @@ data class CloudLastUpload(
     val atMs: Long,
     val uploadedMatches: Int,
     val message: String?,
+    val code: Long? = null,
 )
 
 data class CloudStatus(

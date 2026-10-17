@@ -90,11 +90,11 @@ class CloudBaseGateway(
                 CloudUploadResult(ok = true, uploadedMatches = uploaded)
             }
         } catch (e: CloudException.Disabled) {
-            CloudUploadResult(ok = false, message = MESSAGE_DISABLED)
+            CloudUploadResult(ok = false, message = MESSAGE_DISABLED, code = null)
         } catch (e: IllegalStateException) {
-            CloudUploadResult(ok = false, message = e.message)
+            CloudUploadResult(ok = false, message = e.message, code = null)
         } catch (e: CloudException) {
-            CloudUploadResult(ok = false, message = e.message)
+            CloudUploadResult(ok = false, message = e.message, code = (e as? CloudException.InvalidCredentials)?.code)
         }
     }
 

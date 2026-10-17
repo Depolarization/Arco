@@ -17,6 +17,7 @@ interface CloudResultStore {
         val atMs: Long,
         val uploadedMatches: Int,
         val message: String?,
+        val code: Long? = null,
     )
 
     /**
@@ -27,7 +28,7 @@ interface CloudResultStore {
      */
     fun recordSkipped(gameUid: String, reason: String)
 
-    fun record(gameUid: String, ok: Boolean, uploadedMatches: Int, message: String?)
+    fun record(gameUid: String, ok: Boolean, uploadedMatches: Int, message: String?, code: Long? = null)
 
     fun snapshot(gameUid: String): LastUpload?
 

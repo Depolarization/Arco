@@ -440,7 +440,7 @@ fun AppGate() {
     val cloudResultStore = remember { CloudResultStore() }
     val lastUpload = currentUid?.let { uid ->
         cloudResultStore.snapshot(uid)?.let {
-            CloudLastUpload(it.ok, it.atMs, it.uploadedMatches, it.message)
+            CloudLastUpload(it.ok, it.atMs, it.uploadedMatches, it.message, code = it.code)
         }
     }
     val cloudStatus = CloudStatus(

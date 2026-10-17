@@ -490,7 +490,7 @@ class SyncOrchestrator internal constructor(
             } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
                 // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
                 ArcoLog.w(TAG, "Cloud upload failed: ${cloudResult.message}")
-                cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message)
+                cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message, code = cloudResult.code)
             } else {
                 ArcoLog.w(TAG, "Cloud upload disabled")
             }

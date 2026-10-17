@@ -13,6 +13,7 @@ private const val KEY_OK = "ok"
 private const val KEY_AT = "at"
 private const val KEY_UPLOADED = "uploaded"
 private const val KEY_MSG = "msg"
+private const val KEY_CODE = "code"
 
 class DesktopCloudResultStore(private val file: File) : CloudResultStore {
 
@@ -22,7 +23,7 @@ class DesktopCloudResultStore(private val file: File) : CloudResultStore {
         record(gameUid, ok = false, uploadedMatches = 0, message = reason)
     }
 
-    override fun record(gameUid: String, ok: Boolean, uploadedMatches: Int, message: String?) {
+    override fun record(gameUid: String, ok: Boolean, uploadedMatches: Int, message: String?, code: Long?) {
         synchronized(lock) {
             val props = load()
             props.setProperty(key(gameUid, KEY_OK), ok.toString())
@@ -30,6 +31,7 @@ class DesktopCloudResultStore(private val file: File) : CloudResultStore {
             props.setProperty(key(gameUid, KEY_UPLOADED), uploadedMatches.toString())
             val msg = message?.take(120)
             if (msg == null) props.remove(key(gameUid, KEY_MSG)) else props.setProperty(key(gameUid, KEY_MSG), msg)
+            if (code == null) props.remove(key(gameUid, KEY_CODE)) else props.setProperty(key(gameUid, KEY_CODE), code.toString())
             file.parentFile?.mkdirs()
             file.outputStream().use { props.store(it, "arco cloud result") }
         }
@@ -45,6 +47,7 @@ class DesktopCloudResultStore(private val file: File) : CloudResultStore {
                 atMs = at,
                 uploadedMatches = props.getProperty(key(gameUid, KEY_UPLOADED), "0").toIntOrNull() ?: 0,
                 message = props.getProperty(key(gameUid, KEY_MSG), null),
+                code = props.getProperty(key(gameUid, KEY_CODE), null)?.toLongOrNull(),
             )
         }
     }
