@@ -564,6 +564,8 @@ private fun RecordsRankHeader() {
 @Composable
 private fun RankCard(row: RankedRow, onClick: () -> Unit) {
     val m = RecordsColumnMetrics
+    val semantic = LocalSemanticColors.current
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
     val rankColor = if (row.rank != null && row.rank <= 3) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -580,8 +582,15 @@ private fun RankCard(row: RankedRow, onClick: () -> Unit) {
     ) {
         DataCell(row.rank?.toString() ?: "—", Modifier.width(m.rankWidth), rankColor)
         DataCell(formatDayClock(row.playAt), Modifier.weight(m.timeColumnWeight))
-        Box(modifier = Modifier.width(m.resultWidth), contentAlignment = Alignment.CenterStart) {
-            ResultTagForResult(row.result)
+        // 🔴 结果列与时间视图 GameCard 同一套（纯文字 + 语义色）。
+        //    不用 ResultTag：它带图标，48dp 列装不下 ⇒ 会折成「胜/利」两行并挤压 K/D/A 列（2026-10-17 真窗实测）。
+        when (cardToneFor(row.result)) {
+            GameCardTone.Win -> DataCell(stringResource(Res.string.result_win), Modifier.width(m.resultWidth), semantic.win)
+            GameCardTone.Lose -> DataCell(stringResource(Res.string.result_lose), Modifier.width(m.resultWidth), semantic.lose)
+            GameCardTone.Finished, GameCardTone.Unknown ->
+                DataCell(stringResource(Res.string.result_finished), Modifier.width(m.resultWidth), neutral)
+            GameCardTone.Unfinished ->
+                DataCell(stringResource(Res.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
         }
         DataCell(
             "${kdaCell(row.kill)}/${kdaCell(row.death)}/${kdaCell(row.assist)}",
