@@ -77,6 +77,15 @@ fun main(args: Array<String>) {
         runCredentialInjector(args.getOrElse(injIdx + 1) { ".agent_work/kv_capture/session.json" })
         return
     }
+    // 🔴 同步直通诊断（2026-10-17，用户报「立即同步出加载但无同步无报错」取证专用）：
+    //    `Arco.exe --sync-now`（可带 forceCloud=false）绕过 UI 直跑同一 SyncOrchestrator 栈，
+    //    把 outcome / 异常完整打 stdout——分辨「Orchestrator 层挂/抛」还是「UI 层守卫/节流吞」。
+    val syncIdx = args.indexOf("--sync-now")
+    if (syncIdx >= 0) {
+        val fc = args.getOrElse(syncIdx + 1) { "true" }.toBooleanStrictOrNull() ?: true
+        runSyncProbe(fc)
+        return
+    }
     application {
         Window(
             onCloseRequest = ::exitApplication,
@@ -89,7 +98,12 @@ fun main(args: Array<String>) {
             //    roundToInt() 后**直接当 AWT 单位**（minimumSize 同空间）——不乘密度！此前 ×1.75 的写法
             //    把最小宽顶到 630 单位（=实测窗宽被强行撑大的根因）。这里必须传裸 dp 整数值。
             window.minimumSize = Dimension(MIN_SIZE.width.value.toInt(), MIN_SIZE.height.value.toInt())
-            ArcoTheme { DesktopShellRoot() }
+            ArcoTheme {
+                DesktopShellRoot(
+                    tickerIntervalMs = tickerIntervalFromArgs(args),
+                    tickerForce = tickerForceFromArgs(args),
+                )
+            }
         }
     }
 }
@@ -100,7 +114,10 @@ fun main(args: Array<String>) {
  * 二者都随窗口关闭（离开组合）自动取消。
  */
 @Composable
-private fun DesktopShellRoot() {
+private fun DesktopShellRoot(
+    tickerIntervalMs: Long = SYNC_WAKEUP_INTERVAL_MS,
+    tickerForce: Boolean = false,
+) {
     val toastHost = remember { SnackbarHostState() }
 
     // toast 接共享层 Snackbar：PlatformEnv.toast（桌面侧）经 DesktopToastSink 投递，这里单点消费成窗口内提示。
@@ -110,7 +127,7 @@ private fun DesktopShellRoot() {
         }
     }
 
-    SyncTicker()
+    SyncTicker(tickerIntervalMs, tickerForce)
 
     Box(Modifier.fillMaxSize()) {
         DesktopAppRoot()
@@ -130,15 +147,15 @@ private fun DesktopShellRoot() {
  * 单次 sync 失败绝不让定时器停摆（catch 后继续下一轮）。
  */
 @Composable
-private fun SyncTicker() {
+private fun SyncTicker(intervalMs: Long, force: Boolean) {
     LaunchedEffect(Unit) {
         val orchestrator = SyncOrchestrator.get()
-        ArcoLog.i(TAG, "SyncTicker 启动：唤醒周期=30min（实际是否上行由云档位决定）")
+        ArcoLog.i(TAG, "SyncTicker 启动：唤醒周期=${intervalMs}ms force=$force（实际是否上行由云档位决定）")
         try {
             while (isActive) {
-                delay(SYNC_WAKEUP_INTERVAL_MS)
+                delay(intervalMs)
                 val outcome = try {
-                    orchestrator.sync(force = false)
+                    orchestrator.sync(force = force)
                 } catch (e: Exception) {
                     ArcoLog.w(TAG, "本轮定时同步失败（不影响后续唤醒）", e)
                     null
@@ -151,5 +168,14 @@ private fun SyncTicker() {
     }
 }
 
-// 30 分钟唤醒检查（毫秒）。与云同步档位无关，见 [SyncTicker]。
+// 30 分钟唤醒检查（毫秒，生产值）。harness 可用 `--ticker-ms <ms>` 覆盖（仅当次进程）。
 private const val SYNC_WAKEUP_INTERVAL_MS = 30L * 60L * 1000L
+
+/** 解析 `--ticker-ms <ms>`（取证 harness 专用，生产不传 = 30 分钟）；`--ticker-force` = ticker 用 force=true。 */
+internal fun tickerIntervalFromArgs(args: Array<String>): Long {
+    val i = args.indexOf("--ticker-ms")
+    return if (i >= 0) args.getOrElse(i + 1) { "" }.toLongOrNull()?.coerceIn(1000L, SYNC_WAKEUP_INTERVAL_MS) ?: SYNC_WAKEUP_INTERVAL_MS
+    else SYNC_WAKEUP_INTERVAL_MS
+}
+
+internal fun tickerForceFromArgs(args: Array<String>): Boolean = "--ticker-force" in args

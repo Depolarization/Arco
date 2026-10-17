@@ -270,3 +270,44 @@ C:\Users\oscur\Desktop\Arco-1.0.0-windows-x64\Arco.exe     ← 双击即用（�
    都会错；且 show 后的 state/setSize 修正不可靠，一切窗口尺寸决策必须在开窗前定死。
 3. 取证路径：常量池扫描（爆炸半径）→ 打包产物 diff（谁进没进包）→ 窗口几何探针（ctypes）→
    **反编译**（最终裁决）。四层递进，一层都不能少。
+
+---
+
+# 🔴 附录 C（2026-10-17 12:30 追加）：第三轮用户实测——「立即同步」出加载但像没同步、无报错
+
+## C.1 结论（一句话）
+
+同步**其实在跑且能成功**（Orchestrator 直通探针 8 秒 `Success`，云端 `#ok=true`），坏在两处：
+**① 同步全程阻塞主线程** ⇒ UI 冻结、转圈僵死，观感即「没同步、无报错」；
+**② 失败/零反馈路径全静默**（catch 吞异常零日志 + 云端卡对 Failed 态零呈现）。两处都已修。
+
+## C.2 证据链
+
+1. **Orchestrator 层无罪**：新增 `Arco.exe --sync-now` 直通诊断（同一 SyncOrchestrator 栈、真实
+   DPAPI 凭据/DB/网络）⇒ `Success(rowsFetched=300)`，8 秒完成。
+2. **云端链路现在是通的**：`cloud_result.properties` = `261958214#ok=true`（此前 #18 的
+   「云登录凭据无效」已自愈——ArcoAuth cookie_token 派生成功）。`uploaded=0` = 本地与云端本就一致
+   （云端 339 行、最后写入 02:39），不是「没传」。
+3. **主线程阻塞实锤**：`SyncOrchestrator` 全文 **零 `withContext`**，而网络全是 OkHttp
+   `execute()` 阻塞式；调用方（AppGate.launchSync / SyncTicker / 下拉刷新）都在
+   `viewModelScope` = **主线程** ⇒ 同步期间整个 UI 冻结（本机 8s，弱网可到几十秒）。**Android 端同样中招**。
+4. **修复后决定性验证**：`--ticker-force --ticker-ms 30000` 让 UI 内跑真同步，在「同步开始的瞬间」
+   点切 Tab ⇒ **1.2 秒内页面已切换**（截图 agent-pre-click vs agent-post-click-1s 哈希不同）
+   ⇒ 主线程全程存活。
+
+## C.3 修复清单
+
+| 文件 | 变更 |
+|---|---|
+| `SyncOrchestrator.kt` | `sync()` / `restoreFromCloudManually()` 入口统一切 `Dispatchers.IO`（修在源头，Android/桌面/ticker/探针全部受益） |
+| `AppGate.kt` | `launchSync` 三处诊断日志（入口/异常/outcome）；🔴 原 `catch (_: Exception)` 吞异常零日志已改为落日志 |
+| `MyScreen.kt` | 云端卡补 Failed 态呈现（复用 `sync_failed_retry` 文案）——失败不再静默 |
+| `Main.kt` + `SyncProbe.kt` | `--sync-now [forceCloud]` / `--ticker-ms <ms>` / `--ticker-force` 取证 harness（不传参生产行为逐字不变） |
+
+## C.4 你复测时的口径
+
+- 现在点「立即同步」：转圈期间 UI 可正常操作；结束后「上次本地同步」更新。
+- 云端那条：数据已在云端（339 行），`uploaded=0` 属正常；「上次云同步」只在真跑通云端时推进。
+- 🔴 节流语义：距上次云上行成功 **1 小时内**，云端「立即同步」为禁用态（文字变灰、点击无效），
+  期间只做本地刷新——这是既有设计（CloudSyncPolicy §4），不是 bug；但灰态无任何提示文案，
+  已记为待改进项（本轮未动，等你裁决要不要加）。

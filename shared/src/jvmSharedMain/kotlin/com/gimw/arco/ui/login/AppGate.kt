@@ -35,6 +35,7 @@ import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
+import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.ui.navigation.ArcoNavHostRoot
 import com.gimw.arco.ui.sync.CloudRestore
@@ -287,6 +288,9 @@ class GateViewModel : ViewModel() {
     private fun launchSync(force: Boolean, forceCloud: Boolean) {
         if (_syncState.value is SyncUiState.Running) return
         viewModelScope.launch {
+            // 🔴 2026-10-17 诊断埋点（用户报「立即同步出加载但无同步无报错」）：catch 原来吞异常零日志、
+            // Failed 态在云端卡也无任何呈现 ⇒ 故障完全静默。先把入口/异常/结局三处都落到 stdout。
+            ArcoLog.i("AppGate", "launchSync: force=$force forceCloud=$forceCloud")
             val prevLastMs = when (val s = _syncState.value) {
                 is SyncUiState.Idle -> s.lastSuccessAtMs
                 is SyncUiState.Failed -> s.lastSuccessAtMs
@@ -297,9 +301,11 @@ class GateViewModel : ViewModel() {
                 orchestrator.sync(force = force, forceCloud = forceCloud) { restored, total ->
                     _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ArcoLog.e("AppGate", "launchSync threw（原 catch 吞异常零日志）: $e")
                 SyncOutcome.RetryableFailure("unknown", null)
             }
+            ArcoLog.i("AppGate", "launchSync outcome=${outcome.javaClass.simpleName}")
             when (outcome) {
                 is SyncOutcome.Throttled -> reloadSyncIdle()
                 // 探测判「已是最新」：正常空闲，不报错、不踢登录（数据文档 §10.2）。

@@ -318,6 +318,16 @@ private fun CloudSyncCard(currentUid: String?) {
         } else {
             SyncTimeRow(Res.string.my_cloud_sync_last_local, lastLocalAtMs.value)
             SyncTimeRow(Res.string.my_cloud_sync_last_cloud, lastCloudAtMs)
+            // 🔴 2026-10-17（用户报「立即同步出加载但无同步无报错」）：Failed 态此前在本卡零呈现 ⇒
+            // 同步失败完全静默。补一行错误提示（文案复用既有 sync_failed_retry；时刻行保留上一已知值）。
+            if (syncState is SyncUiState.Failed) {
+                Text(
+                    stringResource(Res.string.sync_failed_retry),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
+                )
+            }
             HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
             val isSyncing = syncState is SyncUiState.Running
             // 限流判据取自 DataStore 持久化的 lastCloudSyncAtMs ⇒ 重启后仍为 disabled；

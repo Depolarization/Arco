@@ -58,8 +58,18 @@ def client_box(h):
 
 def foreground(h):
     user32.ShowWindow(h, 9)  # SW_RESTORE
+    user32.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0002 | 0x0001)  # TOPMOST | NOMOVE | NOSIZE
+    time.sleep(0.2)
+    # 🔴 ALT-trick：Windows 前台锁会拒绝后台进程的 SetForegroundWindow（IDE/第三方置顶时静默失败），
+    # 先发一次 ALT 再调即可绕过（SMOKE-UI-3 教训 + 本轮实测定论）。
+    user32.keybd_event(0x12, 0, 0, 0)  # ALT down
     user32.SetForegroundWindow(h)
+    user32.keybd_event(0x12, 0, 2, 0)  # ALT up
     time.sleep(0.4)
+    ok = user32.GetForegroundWindow() == h
+    if not ok:
+        print("⚠️ 前台切换未成功（点击可能落到别的窗口）")
+    return
 
 
 def click(fx, fy):
@@ -184,6 +194,69 @@ def close():
     return 0
 
 
+def key(vk):
+    user32.keybd_event(int(vk), 0, 0, 0)
+    time.sleep(0.05)
+    user32.keybd_event(int(vk), 0, 2, 0)  # KEYUP
+    print(f"KEY {vk}")
+    return 0
+
+
+def drag(fx1, fy1, fx2, fy2, steps=12):
+    """按住左键从 (fx1,fy1) 匀速拖到 (fx2,fy2)（客户区比例坐标）——用于下拉刷新。"""
+    h = find_win()
+    if not h:
+        print("NO_WINDOW"); return 1
+    foreground(h)
+    x, y, w, hh = client_box(h)
+    sx, sy = int(x + fx1 * w), int(y + fy1 * hh)
+    ex, ey = int(x + fx2 * w), int(y + fy2 * hh)
+    user32.SetCursorPos(sx, sy)
+    time.sleep(0.15)
+    user32.mouse_event(2, 0, 0, 0, 0)  # DOWN
+    time.sleep(0.1)
+    for i in range(1, steps + 1):
+        user32.SetCursorPos(sx + (ex - sx) * i // steps, sy + (ey - sy) * i // steps)
+        time.sleep(0.03)
+    time.sleep(0.15)
+    user32.mouse_event(4, 0, 0, 0, 0)  # UP
+    print(f"DRAG ({sx},{sy})->({ex},{ey})")
+    return 0
+
+
+def satbands(path, thr=40):
+    """扫描含饱和色像素的行带（M3 primary 文本/进度圈特征），输出各带中心 fy。"""
+    d = open(path, "rb").read()
+    w = struct.unpack_from("<i", d, 18)[0]
+    hh = abs(struct.unpack_from("<i", d, 22)[0])
+    row = (w * 3 + 3) & ~3
+    off = 54
+    rows = []
+    for y in range(hh):
+        n = 0
+        base = off + y * row
+        for x in range(0, w, 3):
+            i = base + x * 3
+            r, g, b = d[i + 2], d[i + 1], d[i]
+            if max(r, g, b) - min(r, g, b) > thr and 60 < (r + g + b) / 3 < 210:
+                n += 1
+        rows.append(n)
+    bands = []
+    y = 0
+    while y < hh:
+        if rows[y] >= 3:
+            y0 = y
+            gap = 0
+            while y < hh and gap < 12:
+                gap = gap + 1 if rows[y] < 3 else 0
+                y += 1
+            bands.append((y0, y, sum(rows[y0:y])))
+        else:
+            y += 1
+    out = [f"band fy={((a + b) / 2) / hh:.3f} rows={a}-{b} sat_px={s}" for a, b, s in bands]
+    print("SATBANDS " + " | ".join(out) if out else "SATBANDS (none)")
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -203,6 +276,9 @@ def main():
     if c == "reghash": return reghash(a[1], float(a[2]), float(a[3]), float(a[4]), float(a[5]))
     if c == "resize": return resize(int(a[1]), int(a[2]))
     if c == "close": return close()
+    if c == "key": return key(a[1])
+    if c == "drag": return drag(float(a[1]), float(a[2]), float(a[3]), float(a[4]))
+    if c == "satbands": return satbands(a[1])
     if c == "alive": print("ALIVE" if find_win() else "GONE"); return 0
     print(__doc__); return 2
 

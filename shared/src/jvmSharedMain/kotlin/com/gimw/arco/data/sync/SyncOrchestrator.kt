@@ -41,9 +41,11 @@ import com.gimw.arco.domain.sync.decideFullSync
 import com.gimw.arco.domain.sync.shouldSyncCloud
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import com.gimw.arco.platform.ArcoLog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.io.IOException
 import java.time.LocalDate
@@ -102,10 +104,15 @@ class SyncOrchestrator internal constructor(
         force: Boolean,
         forceCloud: Boolean = false,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
-    ): SyncOutcome {
-        if (!runMutex.tryLock()) return SyncOutcome.Throttled
+    ): SyncOutcome = withContext(Dispatchers.IO) {
+        // 🔴 2026-10-17 P0（用户实测「立即同步出加载但像没同步」）：本类全部网络是 OkHttp execute()
+        // 阻塞式、且此前零调度器切换 ⇒ 整段同步（本机 ~8s，弱网可到几十秒）跑在调用方协程上，
+        // 而 AppGate.launchSync / SyncTicker / 下拉刷新全在 viewModelScope = **主线程** ⇒
+        // 同步期间整个 UI 冻结（转圈僵死、窗口无响应），观感就是「没同步、无报错」。Android 端同样中招。
+        // 修在源头：入口统一切 IO，所有调用方（UI 层 / ticker / 诊断探针）一并受益。
+        if (!runMutex.tryLock()) return@withContext SyncOutcome.Throttled
         try {
-            return syncInternal(force, forceCloud, onCloudRestore)
+            syncInternal(force, forceCloud, onCloudRestore)
         } finally {
             runMutex.unlock()
         }
@@ -615,19 +622,20 @@ class SyncOrchestrator internal constructor(
 
     suspend fun restoreFromCloudManually(
         onProgress: ((restored: Int, total: Int) -> Unit)? = null,
-    ): CloudRestoreOutcome {
+    ): CloudRestoreOutcome = withContext(Dispatchers.IO) {
+        // 与 sync() 同理：本函数体内是阻塞 DPAPI + OkHttp，必须在 IO 上（见 sync() 注释）。
         // 手动下行同样受「永不」闸控制：接口当前无 UI 消费者，先把闸设上，
         // 防止日后接上按钮就绕过用户裁决。
         val days = settings.cloudSyncIntervalDays.first()
         if (!CloudSyncInterval.isEnabled(days)) {
-            return CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
+            return@withContext CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
         }
         val accountKey = auth.activeAccountKey()
-            ?: return CloudRestoreOutcome.Failed("relogin_required")
+            ?: return@withContext CloudRestoreOutcome.Failed("relogin_required")
         val cred = auth.loadCredential(accountKey)
         val gameUid = cred?.gameUid
-            ?: return CloudRestoreOutcome.Failed("relogin_required")
-        return restoreFromCloud(gameUid, System.currentTimeMillis(), onProgress)
+            ?: return@withContext CloudRestoreOutcome.Failed("relogin_required")
+        restoreFromCloud(gameUid, System.currentTimeMillis(), onProgress)
     }
 
     private suspend fun handleFailure(
