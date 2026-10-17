@@ -83,15 +83,29 @@ class RecordsColumnMetricsTest {
         assertTrue(m.edgeInnerPad.value == 0f)
     }
 
-    /** 名次榜行固定宽（名次+结果+K/D/A+KDA）在最窄屏仍给跨天时间列留出最小可见宽。 */
+    /**
+     * 名次榜行固定宽（名次 + 胜负 + K/D/A 三列）在最窄屏仍给跨天时间列留出最小可见宽。
+     * 2026-10-17 用户裁决：KDA 合并列/单值列取消 ⇒ 固定宽 = 32 + 48 + 34×3 = 182dp。
+     */
     @Test
     fun rankRowFitsNarrowestScreen() {
-        val fixedTotal = m.rankWidth.value + m.resultWidth.value +
-            m.kdaTripleWidth.value + m.kdaValueWidth.value
+        val fixedTotal = m.rankWidth.value + m.resultWidth.value + m.rankKdaWidth.value * 3f
         val budget = m.NARROWEST_SCREEN_DP - m.H_PADDING_TOTAL_DP - m.MIN_TIME_DP
         assertTrue(
             "名次榜固定列总宽 ${fixedTotal}dp 需 ≤ 最窄屏可用预算 ${budget}dp",
             fixedTotal <= budget,
+        )
+    }
+
+    /**
+     * 排行榜表头必须给「文字 + 纵向双三角」两行留出高度 ⇒ ≥ 44dp。
+     * 2026-10-17 用户裁决：排序 flag 走纵向双三角（横向箭头在 320dp 屏必溢出）。
+     */
+    @Test
+    fun rankHeaderFitsTwoLineFlag() {
+        assertTrue(
+            "排行榜表头高 ${m.rankHeaderHeight.value}dp 需 ≥ 44dp（文字行 + 双三角行）",
+            m.rankHeaderHeight.value >= 44f,
         )
     }
 }

@@ -11,165 +11,195 @@ import org.junit.Test
 import java.time.LocalDate
 
 /**
- * 排序视图纯函数(方案 B)独立单测。断言**按派单规格逐条推导**,不照抄实现表达式。
- * 被测 API 均在本包(同包直调,无需 import 被测源文件)。
+ * 名次榜纯函数单测（2026-10-17 用户裁决版）。断言**按派单比较链逐条手推**，不照抄实现表达式。
+ * 🔴 被测口径：只排「有胜负」的局（完成/未完成行整行不进列表）；
+ *    续排 = 固定优先级 K→D→A，主指标提到最前，其余两个各按**自己的默认方向**（K↓ D↑ A↓）；
+ *    最终 tie-break = playAt 新→旧。
+ * 被测 API 均在本包（同包直调，无需 import 被测源文件）。
  */
 class RankMatchesTest {
 
-    // ── A. KILL DESC:5 局固定 kill ⇒ 值大在前,名次依次 1..5 ──
+    // ── A. 非胜负（无 K/D/A）行**被排除**：3 有值 + 2 无值 ⇒ 只剩 3 行、名次 1..3 ──
     @Test
-    fun killDescOrdersByValueDescending() {
-        val out = rankMatches(killBatch(), SortMetric.KILL, SortDirection.DESC)
-        assertEquals(listOf(5, 3, 3, 2, 1), out.rows.map { it.kill })
-        assertEquals(listOf(1, 2, 3, 4, 5), out.rows.map { it.rank })
-        // 同值(两个 kill=3)并列:playAt 新→旧 ⇒ p300 先于 p200
-        assertEquals(listOf(100L, 300L, 200L, 400L, 500L), out.rows.map { it.playAt })
+    fun rowsWithoutStatsAreExcludedEntirely() {
+        val out = rankMatches(mixedBatch(), SortMetric.KILL, SortDirection.DESC)
+        assertEquals(3, out.size)
+        assertEquals(listOf(1, 2, 3), out.map { it.rank })
+        assertEquals(listOf(5, 3, 1), out.map { it.kill })
+        // 被排除的两行（playAt 400/500）任何一档都不该出现
+        assertTrue(out.none { it.playAt == 400L || it.playAt == 500L })
     }
 
-    // ── B. KILL ASC:同一批数据,值小在前;同值并列仍按 playAt 新→旧(不翻转) ──
+    // ── B. 按 K↓：链 K↓ → D↑ → A↓（用户确认口径三实例，逐字） ──
+    //   K10/D4/A11 > K10/D4/A10 > K10/D5/A10
     @Test
-    fun killAscReversesButTieBreakStaysNewToOld() {
-        val out = rankMatches(killBatch(), SortMetric.KILL, SortDirection.ASC)
-        assertEquals(listOf(1, 2, 3, 3, 5), out.rows.map { it.kill })
-        assertEquals(listOf(1, 2, 3, 4, 5), out.rows.map { it.rank })
-        // kill=3 的两局在 ASC 下依旧 p300 先于 p200
-        assertEquals(listOf(500L, 400L, 300L, 200L, 100L), out.rows.map { it.playAt })
-    }
-
-    // ── C. DEATH ASC:最少阵亡在前 ⇒ death 小者 rank 小 ──
-    @Test
-    fun deathAscLeastDeathFirst() {
+    fun killDescChainsDeathAscThenAssistDesc() {
         val rows = listOf(
-            row(10L, k = 4, d = 5, a = 1),
-            row(20L, k = 4, d = 1, a = 1),
-            row(30L, k = 4, d = 3, a = 1),
-        )
-        val out = rankMatches(rows, SortMetric.DEATH, SortDirection.ASC)
-        assertEquals(listOf(1, 3, 5), out.rows.map { it.death })
-        assertEquals(listOf(1, 2, 3), out.rows.map { it.rank })
-    }
-
-    // ── D. ASSIST DESC:助攻多在前 ──
-    @Test
-    fun assistDescMostFirst() {
-        val rows = listOf(
-            row(11L, k = 0, d = 0, a = 2),
-            row(12L, k = 0, d = 0, a = 7),
-            row(13L, k = 0, d = 0, a = 4),
-        )
-        val out = rankMatches(rows, SortMetric.ASSIST, SortDirection.DESC)
-        assertEquals(listOf(7, 4, 2), out.rows.map { it.assist })
-        assertEquals(listOf(1, 2, 3), out.rows.map { it.rank })
-    }
-
-    // ── E. KDA DESC + ASC:含 death=0 局(验 max(D,1) 生效、无 Infinity 干扰);KDA 并列按 playAt 新→旧 ──
-    @Test
-    fun kdaDescAndAscHandleZeroDeathWithoutInfinity() {
-        // 期望 KDA(按规格 (K+A)/max(D,1) 手算):
-        //   p100 k5 d0 a0 ⇒ 5.0 | p200 k10 d2 a0 ⇒ 5.0 | p300 k2 d1 a2 ⇒ 4.0 | p400 k3 d3 a0 ⇒ 1.0
-        val rows = listOf(
-            row(100L, k = 5, d = 0, a = 0),
-            row(200L, k = 10, d = 2, a = 0),
-            row(300L, k = 2, d = 1, a = 2),
-            row(400L, k = 3, d = 3, a = 0),
-        )
-        val desc = rankMatches(rows, SortMetric.KDA, SortDirection.DESC)
-        assertEquals(listOf(5.0, 5.0, 4.0, 1.0), desc.rows.map { it.kda })
-        assertEquals(listOf(1, 2, 3, 4), desc.rows.map { it.rank })
-        // 两个 5.0 并列 ⇒ p200(大) 先于 p100
-        assertEquals(listOf(200L, 100L, 300L, 400L), desc.rows.map { it.playAt })
-        assertTrue(desc.rows.map { it.kda }.all { it != null && it.isFinite() })
-
-        val asc = rankMatches(rows, SortMetric.KDA, SortDirection.ASC)
-        assertEquals(listOf(1.0, 4.0, 5.0, 5.0), asc.rows.map { it.kda })
-        // ASC 下并列仍 playAt 新→旧 ⇒ p200 先于 p100
-        assertEquals(listOf(400L, 300L, 200L, 100L), asc.rows.map { it.playAt })
-    }
-
-    // ── F. tie-break 确定性:三局 kill 相同、playAt 不同 ⇒ 严格 playAt 大→小,rank 依次 1/2/3 ──
-    @Test
-    fun equalMetricOrdersByPlayAtDescending() {
-        val out = rankMatches(tieBatch(), SortMetric.KILL, SortDirection.DESC)
-        assertEquals(listOf(300L, 200L, 100L), out.rows.map { it.playAt })
-        assertEquals(listOf(1, 2, 3), out.rows.map { it.rank })
-    }
-
-    // ── G. tie-break 不随方向翻转:同一批同值数据 DESC 与 ASC 结果顺序完全相同 ──
-    @Test
-    fun tieBreakDoesNotFlipWithDirection() {
-        val desc = rankMatches(tieBatch(), SortMetric.KILL, SortDirection.DESC)
-        val asc = rankMatches(tieBatch(), SortMetric.KILL, SortDirection.ASC)
-        assertEquals(desc.rows.map { it.playAt }, asc.rows.map { it.playAt })
-        assertEquals(desc.rows.map { it.rank }, asc.rows.map { it.rank })
-    }
-
-    // ── H. 缺值行排末尾:3 有值 + 2 缺值(kill=null 一局;FINISHED 三字段全 null 一局) ──
-    @Test
-    fun missingStatRowsSentToTailWithNullRank() {
-        val rows = listOf(
-            row(100L, k = 3, d = 1, a = 1),
-            row(200L, k = 5, d = 1, a = 1),
-            row(300L, k = 1, d = 1, a = 1),
-            row(400L, k = null, d = 2, a = 2),                              // 缺一字段 ⇒ 缺值
-            row(500L, k = null, d = null, a = null, result = MatchResults.FINISHED), // 全 null ⇒ 缺值
+            row(100L, k = 10, d = 5, a = 10),   // 该当第三：D 最大
+            row(200L, k = 10, d = 4, a = 10),   // 该当第二：D 与首行并列 ⇒ 比 A（A↓）
+            row(300L, k = 10, d = 4, a = 11),   // 该当第一：K、D 并列 ⇒ A 多者先
         )
         val out = rankMatches(rows, SortMetric.KILL, SortDirection.DESC)
-        assertEquals(5, out.rows.size)
-        assertEquals(3, out.rankedCount)
-        assertEquals(2, out.missingCount)
-        assertEquals(listOf(1, 2, 3), out.rows.take(3).map { it.rank })
-        assertNull(out.rows[3].rank)
-        assertNull(out.rows[4].rank)
-        // 缺值尾部彼此按 playAt 大→小 ⇒ p500 先于 p400
-        assertEquals(listOf(500L, 400L), out.rows.drop(3).map { it.playAt })
-        assertEquals(out.rows.size, out.rankedCount + out.missingCount)
+        assertEquals(listOf(300L, 200L, 100L), out.map { it.playAt })
+        assertEquals(listOf(11, 10, 10), out.map { it.assist })
+        assertEquals(listOf(4, 4, 5), out.map { it.death })
     }
 
-    // ── I. 全为缺值:rankedCount=0,missingCount=N,全部 rank=null 且 playAt 大→小 ──
+    // ── C. 按 D↑：链 D↑ → K↓ → A↓ ⇒ D 少者先；D 相同则 K 多者先 ──
     @Test
-    fun allMissingRowsRankedNullInPlayAtDescendingOrder() {
+    fun deathAscChainsKillDesc() {
+        val rows = listOf(
+            row(100L, k = 3, d = 4, a = 9),
+            row(200L, k = 7, d = 4, a = 1),
+            row(300L, k = 5, d = 5, a = 9),
+        )
+        val out = rankMatches(rows, SortMetric.DEATH, SortDirection.ASC)
+        // D4 全在 D5 前；两条 D4 里 K7(p200) 先于 K3(p100)
+        assertEquals(listOf(200L, 100L, 300L), out.map { it.playAt })
+        assertEquals(listOf(4, 4, 5), out.map { it.death })
+        assertEquals(listOf(7, 3, 5), out.map { it.kill })
+    }
+
+    // ── D. 按 A↓：链 A↓ → K↓ → D↑ ⇒ A 多者先；A 相同则 K 多者先 ──
+    @Test
+    fun assistDescChainsKillDescThenDeathAsc() {
+        val rows = listOf(
+            row(100L, k = 2, d = 1, a = 10),
+            row(200L, k = 8, d = 1, a = 10),
+            row(300L, k = 5, d = 1, a = 11),
+        )
+        val out = rankMatches(rows, SortMetric.ASSIST, SortDirection.DESC)
+        assertEquals(listOf(300L, 200L, 100L), out.map { it.playAt })
+        assertEquals(listOf(11, 10, 10), out.map { it.assist })
+        assertEquals(listOf(5, 8, 2), out.map { it.kill })
+    }
+
+    // ── E. 🔴 同列再点翻转方向后，**续排方向不翻转**：K 升序时 D 仍是升序（自己的默认） ──
+    @Test
+    fun secondaryKeysKeepOwnDefaultDirectionWhenPrimaryFlips() {
+        val rows = listOf(
+            row(100L, k = 5, d = 5, a = 0),
+            row(200L, k = 5, d = 3, a = 0),
+            row(300L, k = 5, d = 4, a = 0),
+        )
+        val asc = rankMatches(rows, SortMetric.KILL, SortDirection.ASC)
+        // K 全并列 ⇒ 续排 D↑（非 D↓）⇒ 3,4,5
+        assertEquals(listOf(200L, 300L, 100L), asc.map { it.playAt })
+        assertEquals(listOf(3, 4, 5), asc.map { it.death })
+
+        val desc = rankMatches(rows, SortMetric.KILL, SortDirection.DESC)
+        // 主指标翻向不影响续排：D 仍升序
+        assertEquals(listOf(200L, 300L, 100L), desc.map { it.playAt })
+        assertEquals(listOf(3, 4, 5), desc.map { it.death })
+    }
+
+    // ── F. A 相同且 K 也相同时，续排末档 D↑ 生效（链走完才轮到 playAt） ──
+    @Test
+    fun lastChainKeyDeathAscBreaksKillAndAssistTie() {
+        val rows = listOf(
+            row(100L, k = 6, d = 2, a = 6),
+            row(200L, k = 6, d = 1, a = 6),
+        )
+        val out = rankMatches(rows, SortMetric.ASSIST, SortDirection.DESC)
+        assertEquals(listOf(200L, 100L), out.map { it.playAt })
+        assertEquals(listOf(1, 2), out.map { it.death })
+    }
+
+    // ── G. 最终 tie-break：三值全同 ⇒ playAt 新→旧 ──
+    @Test
+    fun equalAllChainKeysFallBackToPlayAtNewestFirst() {
+        val out = rankMatches(tieBatch(), SortMetric.KILL, SortDirection.DESC)
+        assertEquals(listOf(300L, 200L, 100L), out.map { it.playAt })
+        assertEquals(listOf(1, 2, 3), out.map { it.rank })
+    }
+
+    // ── H. tie-break 不随方向翻转：同一批全同值数据 DESC 与 ASC 顺序完全相同 ──
+    @Test
+    fun playAtTieBreakDoesNotFlipWithDirection() {
+        val desc = rankMatches(tieBatch(), SortMetric.KILL, SortDirection.DESC)
+        val asc = rankMatches(tieBatch(), SortMetric.KILL, SortDirection.ASC)
+        assertEquals(desc.map { it.playAt }, asc.map { it.playAt })
+        assertEquals(desc.map { it.rank }, asc.map { it.rank })
+    }
+
+    // ── I. 全为非胜负（无值）⇒ 返回**空列表**（不再是「全排末尾」） ──
+    @Test
+    fun allRowsWithoutStatsYieldEmptyList() {
         val rows = listOf(
             row(100L, k = null, d = 1, a = 1),
             row(300L, k = 1, d = null, a = 1),
-            row(200L, k = 1, d = 1, a = null),
+            row(200L, k = null, d = null, a = null, result = MatchResults.FINISHED),
         )
         val out = rankMatches(rows, SortMetric.KILL, SortDirection.DESC)
-        assertEquals(0, out.rankedCount)
-        assertEquals(3, out.missingCount)
-        assertTrue(out.rows.all { it.rank == null })
-        assertEquals(listOf(300L, 200L, 100L), out.rows.map { it.playAt })
+        assertTrue(out.isEmpty())
     }
 
-    // ── J. 空输入:rows 空、两计数 0,不抛异常 ──
+    // ── J. 空输入 ⇒ 空列表，不抛异常 ──
     @Test
-    fun emptyInputYieldsEmptyResult() {
-        val out = rankMatches(emptyList(), SortMetric.KDA, SortDirection.ASC)
-        assertTrue(out.rows.isEmpty())
-        assertEquals(0, out.rankedCount)
-        assertEquals(0, out.missingCount)
+    fun emptyInputYieldsEmptyList() {
+        assertTrue(rankMatches(emptyList(), SortMetric.KDA, SortDirection.ASC).isEmpty())
     }
 
-    // ── K. 单局有值 ⇒ rank==1 ──
+    // ── K. 名次连续 1..n，无空洞、无重复（含 6 行混合批次里的有值行） ──
+    @Test
+    fun ranksAreContiguousOneToN() {
+        val out = rankMatches(bigBatch(), SortMetric.DEATH, SortDirection.ASC)
+        assertEquals((1..out.size).toList(), out.map { it.rank })
+        assertEquals(out.size, out.map { it.rank }.distinct().size)
+        assertTrue(out.all { it.rank >= 1 })
+    }
+
+    // ── L. 单局有值 ⇒ rank==1；混入的无值局不进列表 ──
     @Test
     fun singleStatRowGetsRankOne() {
-        val out = rankMatches(listOf(row(100L, k = 2, d = 1, a = 1)), SortMetric.KILL, SortDirection.DESC)
-        assertEquals(1, out.rows.size)
-        assertEquals(1, out.rows[0].rank)
-        assertEquals(1, out.rankedCount)
-        assertEquals(0, out.missingCount)
+        val rows = listOf(
+            row(100L, k = 2, d = 1, a = 1),
+            row(200L, k = null, d = null, a = null, result = MatchResults.UNFINISHED),
+        )
+        val out = rankMatches(rows, SortMetric.KILL, SortDirection.DESC)
+        assertEquals(1, out.size)
+        assertEquals(1, out[0].rank)
+        assertEquals(100L, out[0].playAt)
     }
 
-    // ── L. singleMatchKda 边界:death=0 有限、(0,0,0)=0.0、常规值精确 ──
+    // ── M. KDA 口径保留（UI 不暴露，但函数仍可排）：KDA 并列 ⇒ 续排 K↓ ──
+    @Test
+    fun kdaMetricStillSortsWithFiniteValuesAndKillTieBreak() {
+        val rows = listOf(
+            row(100L, k = 5, d = 0, a = 0),    // KDA 5.0
+            row(200L, k = 10, d = 2, a = 0),   // KDA 5.0
+            row(300L, k = 2, d = 1, a = 2),    // KDA 4.0
+            row(400L, k = 3, d = 3, a = 0),    // KDA 1.0
+        )
+        val desc = rankMatches(rows, SortMetric.KDA, SortDirection.DESC)
+        // 两个 5.0 并列 ⇒ 续排 K↓ ⇒ K10(p200) 先于 K5(p100)
+        assertEquals(listOf(200L, 100L, 300L, 400L), desc.map { it.playAt })
+        assertEquals(listOf(1, 2, 3, 4), desc.map { it.rank })
+
+        val asc = rankMatches(rows, SortMetric.KDA, SortDirection.ASC)
+        assertEquals(listOf(400L, 300L, 200L, 100L), asc.map { it.playAt })
+    }
+
+    // ── N. singleMatchKda 边界:death=0 有限、(0,0,0)=0.0、常规值精确 ──
     @Test
     fun singleMatchKdaBoundaries() {
-        assertEquals(5.0, singleMatchKda(5, 0, 0), 1e-9)   // max(0,1)=1 ⇒ 5/1
-        assertEquals(0.0, singleMatchKda(0, 0, 0), 1e-9)   // 0/1
+        assertEquals(5.0, singleMatchKda(5, 0, 0), 1e-9)       // max(0,1)=1 ⇒ 5/1
+        assertEquals(0.0, singleMatchKda(0, 0, 0), 1e-9)       // 0/1
         assertEquals(8.0 / 3.0, singleMatchKda(7, 3, 1), 1e-9) // (7+1)/max(3,1)
         assertFalse(singleMatchKda(5, 0, 0).isInfinite())
         assertFalse(singleMatchKda(0, 0, 0).isNaN())
     }
 
-    // ── M. rangeBounds 四档:ALL_LOCAL=null;其余端点逐字取 dayBoundsEpoch ──
+    // ── O. defaultDirection：阵亡升序，其余降序（KDA 口径同属降序档） ──
+    @Test
+    fun defaultDirectionIsAscOnlyForDeath() {
+        assertEquals(SortDirection.ASC, defaultDirection(SortMetric.DEATH))
+        assertEquals(SortDirection.DESC, defaultDirection(SortMetric.KILL))
+        assertEquals(SortDirection.DESC, defaultDirection(SortMetric.ASSIST))
+        assertEquals(SortDirection.DESC, defaultDirection(SortMetric.KDA))
+    }
+
+    // ── P. rangeBounds 四档:ALL_LOCAL=null;其余端点逐字取 dayBoundsEpoch ──
     @Test
     fun rangeBoundsUsesGameDayEdges() {
         val currentDay = LocalDate.of(2026, 3, 10)
@@ -187,7 +217,7 @@ class RankMatchesTest {
         assertEquals(from30..dayEnd, rangeBounds(RankRange.DAY_30, currentDay, boundaryHour))
     }
 
-    // ── N. hasStats:三字段齐全 true;任一 null false ──
+    // ── Q. hasStats:三字段齐全 true;任一 null false ──
     @Test
     fun hasStatsRequiresAllThreeNonNull() {
         assertTrue(row(1L, k = 0, d = 0, a = 0).hasStats())
@@ -197,22 +227,44 @@ class RankMatchesTest {
         assertFalse(row(1L, k = null, d = null, a = null).hasStats())
     }
 
+    // ── R. 结果列透传：RankedRow 只可能是 WIN/LOSE（无值行已被排除） ──
+    @Test
+    fun rankedRowsCarryResultForWinLoseTag() {
+        val rows = listOf(
+            row(100L, k = 5, d = 1, a = 1, result = MatchResults.WIN),
+            row(200L, k = 3, d = 1, a = 1, result = MatchResults.LOSE),
+        )
+        val out = rankMatches(rows, SortMetric.KILL, SortDirection.DESC)
+        assertEquals(listOf(MatchResults.WIN, MatchResults.LOSE), out.map { it.result })
+    }
+
     // ───────────────────────────────────────────────────────────── helpers
 
-    /** A/B 共用批次:kill 含并列(两个 3),playAt 各不相同。 */
-    private fun killBatch(): List<MatchEntity> = listOf(
-        row(100L, k = 5, d = 0, a = 0),
-        row(300L, k = 3, d = 0, a = 0),
-        row(200L, k = 3, d = 0, a = 0),
-        row(500L, k = 1, d = 0, a = 0),
-        row(400L, k = 2, d = 0, a = 0),
+    /** A/L 共用批次：3 局有值（kill 5/3/1）+ 2 局无值。 */
+    private fun mixedBatch(): List<MatchEntity> = listOf(
+        row(100L, k = 3, d = 1, a = 1),
+        row(200L, k = 5, d = 1, a = 1),
+        row(300L, k = 1, d = 1, a = 1),
+        row(400L, k = null, d = 2, a = 2),                                     // 缺一字段 ⇒ 排除
+        row(500L, k = null, d = null, a = null, result = MatchResults.FINISHED), // 全 null ⇒ 排除
     )
 
-    /** F/G 共用批次:kill 全相同(4)、playAt 各不相同 ⇒ 纯靠 tie-break 定序。 */
+    /** G/H 共用批次:三值全同、playAt 各不相同 ⇒ 纯靠 playAt 定序。 */
     private fun tieBatch(): List<MatchEntity> = listOf(
         row(100L, k = 4, d = 1, a = 1),
         row(300L, k = 4, d = 1, a = 1),
         row(200L, k = 4, d = 1, a = 1),
+    )
+
+    /** K 用批次：4 有值 + 2 无值 ⇒ 只需验证名次连续。 */
+    private fun bigBatch(): List<MatchEntity> = listOf(
+        row(100L, k = 1, d = 2, a = 1),
+        row(200L, k = 2, d = 1, a = 1),
+        row(300L, k = 3, d = 4, a = 1),
+        row(400L, k = null, d = null, a = null, result = MatchResults.FINISHED),
+        row(500L, k = 4, d = 1, a = 1),
+        row(600L, k = 5, d = null, a = null),
+        row(700L, k = 6, d = 3, a = 1),
     )
 
     private fun row(
