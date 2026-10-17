@@ -45,6 +45,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
@@ -61,6 +62,7 @@ import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.login.SyncAge
 import com.gimw.arco.ui.login.syncAge
+import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
@@ -105,6 +107,23 @@ fun MyScreen(
     val current = accounts.firstOrNull { it.isCurrent }
     var logoutConfirmOpen by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // 云端上行失败唯一 UI 出口:此前 LocalCloudStatus 全 UI 零消费⇒失败静默。
+    // key=atMs ⇒ 同一次失败只弹一次,新的失败(新时刻)会再弹。
+    val cloudStatus = LocalCloudStatus.current
+    LaunchedEffect(cloudStatus.lastUpload?.atMs) {
+        val up = cloudStatus.lastUpload ?: return@LaunchedEffect
+        if (up.ok) return@LaunchedEffect
+        // 跳过「按设置没走云端」的两种正常态,它们不是失败
+        if (up.message == CloudResultStore.MSG_SKIPPED_NEVER ||
+            up.message == CloudResultStore.MSG_SKIPPED_NOT_DUE) return@LaunchedEffect
+        val text = if (up.code != null) {
+            getString(Res.string.cloud_sync_failed_with_code, up.message ?: "", up.code)
+        } else {
+            getString(Res.string.cloud_sync_failed, up.message ?: "")
+        }
+        snackbarHostState.showSnackbar(text)
+    }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
