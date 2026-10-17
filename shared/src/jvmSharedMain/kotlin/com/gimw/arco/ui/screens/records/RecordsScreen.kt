@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.ui.components.ArcoAvatar
@@ -91,6 +90,16 @@ fun RecordsScreen() {
     RecordsContent(vm, current)
 }
 
+/** 详情对话框入参:时间视图从 GameGroup 拆、名次榜从 RankedRow 拆,共用同一个对话框。 */
+private data class GameDetailArgs(
+    val playAt: Long,
+    val result: String?,
+    val kill: Int?,
+    val death: Int?,
+    val assist: Int?,
+    val peers: List<PeerPlayer>,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
@@ -99,7 +108,7 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
         bottomSheetState = rememberStandardBottomSheetState(),
     )
     val selectedIndex = state.days.indexOfFirst { it.day == state.selectedDay }
-    var detail by remember { mutableStateOf<GameGroup?>(null) }
+    var detail by remember { mutableStateOf<GameDetailArgs?>(null) }
 
     // days 倒序（下标 0 = 最近一天）：左键往更早走 ⇒ 最早一天禁用；右键往更近走 ⇒ 最近一天禁用。
     val canPrev = selectedIndex in 0 until state.days.lastIndex
@@ -180,8 +189,17 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
         },
     )
 
-    detail?.let { group ->
-        GameDetailDialog(group = group, self = self, onDismiss = { detail = null })
+    detail?.let { d ->
+        GameDetailDialog(
+            playAt = d.playAt,
+            result = d.result,
+            kill = d.kill,
+            death = d.death,
+            assist = d.assist,
+            peers = d.peers,
+            self = self,
+            onDismiss = { detail = null },
+        )
     }
 }
 
@@ -416,14 +434,19 @@ private fun sortDirectionLabel(dir: SortDirection): String = when (dir) {
 
 // ── body：当天对局表格行（sticky 表头 + 切天滚动归零）─────────────────────
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecordsBody(
     state: RecordsUiState,
     selectedDay: LocalDate?,
     modifier: Modifier = Modifier,
-    onOpenDetail: (GameGroup) -> Unit,
+    onOpenDetail: (GameDetailArgs) -> Unit,
 ) {
     // 🔴 stickyHeader 仅 LazyColumn 可用 ⇒ 由 Column+verticalScroll 改来（F8 表头吸顶）。
+    if (state.viewMode == RecordsViewMode.RANK) {
+        RecordsRankBody(state = state, modifier = modifier, onOpenDetail = onOpenDetail)
+        return
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(selectedDay) { listState.scrollToItem(0) }
     when {
@@ -436,9 +459,137 @@ private fun RecordsBody(
         ) {
             stickyHeader(key = "records-header") { RecordsTableHeader() }
             items(state.groups, key = { it.playAt }) { group ->
-                GameCard(group = group, onClick = { onOpenDetail(group) })
+                GameCard(
+                    card = group,
+                    onClick = {
+                        onOpenDetail(
+                            GameDetailArgs(
+                                playAt = group.playAt,
+                                result = group.own.result,
+                                kill = group.own.kill,
+                                death = group.own.death,
+                                assist = group.own.assist,
+                                peers = group.peers,
+                            ),
+                        )
+                    },
+                )
             }
         }
+    }
+}
+
+// ── RANK body：跨天名次榜（固定表头 + 缺值尾行 + 末尾脚注；进视图/改排序滚回顶）──
+
+@Composable
+private fun RecordsRankBody(
+    state: RecordsUiState,
+    modifier: Modifier,
+    onOpenDetail: (GameDetailArgs) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.viewMode, state.sortMetric, state.sortDirection, state.rankRange) {
+        listState.scrollToItem(0)
+    }
+    if (!state.ready) {
+        RecordsLoading(modifier)
+        return
+    }
+    val rows = state.ranked.rows
+    if (rows.isEmpty()) {
+        // 空态用本页专属文案(records_rank_empty),不复用首页空态。
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(Res.string.records_rank_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+    LazyColumn(state = listState, modifier = modifier) {
+        item(key = "rank-header") { RecordsRankHeader() }
+        items(rows) { row ->
+            RankCard(
+                row = row,
+                onClick = {
+                    // 跨天行的同玩通常未加载 ⇒ 从已加载的当天分组取,取不到就空列表(不触发网络)。
+                    val peers = state.groups.firstOrNull { it.playAt == row.playAt }?.peers
+                        ?: emptyList()
+                    onOpenDetail(
+                        GameDetailArgs(
+                            playAt = row.playAt,
+                            result = row.result,
+                            kill = row.kill,
+                            death = row.death,
+                            assist = row.assist,
+                            peers = peers,
+                        ),
+                    )
+                },
+            )
+        }
+        if (state.ranked.missingCount > 0) {
+            item(key = "rank-footnote") {
+                Text(
+                    stringResource(Res.string.records_rank_missing_note, state.ranked.missingCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordsRankHeader() {
+    val m = RecordsColumnMetrics
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = ArcoSpacing.lg)
+            .padding(vertical = ArcoSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HeaderCell(stringResource(Res.string.records_rank_col_rank), Modifier.width(m.rankWidth))
+        HeaderCell(stringResource(Res.string.records_rank_col_time), Modifier.weight(m.timeColumnWeight))
+        HeaderCell(stringResource(Res.string.records_col_result), Modifier.width(m.resultWidth))
+        HeaderCell("K/D/A", Modifier.width(m.kdaTripleWidth))
+        HeaderCell("KDA", Modifier.width(m.kdaValueWidth))
+    }
+}
+
+/** 名次榜单行：#名次(32) | 跨天时间(1f) | 结果(48) | K/D/A 合并(84) | KDA(44)；观感与 GameCard 一致。 */
+@Composable
+private fun RankCard(row: RankedRow, onClick: () -> Unit) {
+    val m = RecordsColumnMetrics
+    val rankColor = if (row.rank != null && row.rank <= 3) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = ArcoSpacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DataCell(row.rank?.toString() ?: "—", Modifier.width(m.rankWidth), rankColor)
+        DataCell(formatDayClock(row.playAt), Modifier.weight(m.timeColumnWeight))
+        Box(modifier = Modifier.width(m.resultWidth), contentAlignment = Alignment.CenterStart) {
+            ResultTagForResult(row.result)
+        }
+        DataCell(
+            "${kdaCell(row.kill)}/${kdaCell(row.death)}/${kdaCell(row.assist)}",
+            Modifier.width(m.kdaTripleWidth),
+        )
+        DataCell(kdaValueCell(row.kda), Modifier.width(m.kdaValueWidth))
     }
 }
 
@@ -605,9 +756,9 @@ internal fun cardToneFor(result: String?): GameCardTone = when (result) {
 }
 
 @Composable
-private fun GameCard(group: GameGroup, onClick: () -> Unit) {
+private fun GameCard(card: GameGroup, onClick: () -> Unit) {
     val m = RecordsColumnMetrics
-    val tone = cardToneFor(group.own.result)
+    val tone = cardToneFor(card.own.result)
     val semantic = LocalSemanticColors.current
     val neutral = MaterialTheme.colorScheme.onSurfaceVariant
     val isNeutral = (tone == GameCardTone.Finished) || (tone == GameCardTone.Unfinished) || (tone == GameCardTone.Unknown)
@@ -622,7 +773,7 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
     ) {
         // 双侧色条均已删：行首时间列、行尾 A 列，左右都直接落在 16dp 页面边距上。
         Text(
-            text = formatClock(group.playAt),
+            text = formatClock(card.playAt),
             modifier = Modifier.weight(m.timeColumnWeight),
             style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
             maxLines = 1,
@@ -633,10 +784,10 @@ private fun GameCard(group: GameGroup, onClick: () -> Unit) {
             GameCardTone.Finished, GameCardTone.Unknown -> DataCell(stringResource(Res.string.result_finished), Modifier.width(m.resultWidth), neutral)
             GameCardTone.Unfinished -> DataCell(stringResource(Res.string.result_unfinished), Modifier.width(m.resultWidth), neutral)
         }
-        DataCell(scoreCell(group.scoreAfter), Modifier.width(m.scoreWidth))
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.kill), Modifier.width(m.kdaWidth))
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.death), Modifier.width(m.kdaWidth))
-        DataCell(if (isNeutral) "/" else kdaCell(group.own.assist), Modifier.width(m.kdaWidth))
+        DataCell(scoreCell(card.scoreAfter), Modifier.width(m.scoreWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(card.own.kill), Modifier.width(m.kdaWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(card.own.death), Modifier.width(m.kdaWidth))
+        DataCell(if (isNeutral) "/" else kdaCell(card.own.assist), Modifier.width(m.kdaWidth))
     }
 }
 
@@ -657,16 +808,16 @@ private fun DataCell(
     )
 }
 
-/** 无战绩（三值全 null）⇒ 不渲染任何替代文本（§6.2：「本局无战绩」文案已删）。 */
+/** 无战绩（三值全 null）⇒ 不渲染任何替代文本（§6.2：「本局无战绩」文案已删）。RankedRow 非 MatchEntity ⇒ 收三值。 */
 @Composable
-private fun KdaLine(own: MatchEntity, secondary: Color = Color.Unspecified) {
-    if (own.kill == null && own.death == null && own.assist == null) return
+private fun KdaLine(kill: Int?, death: Int?, assist: Int?, secondary: Color = Color.Unspecified) {
+    if (kill == null && death == null && assist == null) return
     Text(
         stringResource(
             Res.string.records_match_kda,
-            own.kill?.toString() ?: "—",
-            own.death?.toString() ?: "—",
-            own.assist?.toString() ?: "—",
+            kill?.toString() ?: "—",
+            death?.toString() ?: "—",
+            assist?.toString() ?: "—",
         ),
         style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
         color = secondary,
@@ -692,8 +843,17 @@ private fun ResultTagForResult(result: String?) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () -> Unit) {
-    val at: ZonedDateTime = Instant.ofEpochSecond(group.playAt).atZone(ArcoConstants.ZONE)
+private fun GameDetailDialog(
+    playAt: Long,
+    result: String?,
+    kill: Int?,
+    death: Int?,
+    assist: Int?,
+    peers: List<PeerPlayer>,
+    self: ArcoAccount,
+    onDismiss: () -> Unit,
+) {
+    val at: ZonedDateTime = Instant.ofEpochSecond(playAt).atZone(ArcoConstants.ZONE)
     BasicAlertDialog(onDismissRequest = onDismiss) {
         // BasicAlertDialog 不自带底板，必须显式包 Surface（否则内容悬浮在 scrim 上）
         Surface(
@@ -709,14 +869,14 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
             Text(
-                stringResource(Res.string.records_detail_title, at.monthValue, at.dayOfMonth, formatClock(group.playAt)),
+                stringResource(Res.string.records_detail_title, at.monthValue, at.dayOfMonth, formatClock(playAt)),
                 style = MaterialTheme.typography.titleMedium,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ResultTagForResult(group.own.result)
-                if (group.own.kill != null || group.own.death != null || group.own.assist != null) {
+                ResultTagForResult(result)
+                if (kill != null || death != null || assist != null) {
                     Spacer(Modifier.width(ArcoSpacing.sm))
-                    KdaLine(group.own)
+                    KdaLine(kill, death, assist)
                 }
             }
             DetailPlayerRow(
@@ -725,7 +885,7 @@ private fun GameDetailDialog(group: GameGroup, self: ArcoAccount, onDismiss: () 
                 nickname = self.nickname,
                 gameUid = self.gameUid,
             )
-            group.peers.forEach { peer ->
+            peers.forEach { peer ->
                 DetailPlayerRow(
                     avatarType = peer.avatarType,
                     avatarThumbKey = peer.avatarThumbKey,
