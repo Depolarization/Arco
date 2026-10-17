@@ -82,4 +82,16 @@ class RecordsColumnMetricsTest {
         assertTrue(m.edgeOuterPad.value == 0f)
         assertTrue(m.edgeInnerPad.value == 0f)
     }
+
+    /** 名次榜行固定宽（名次+结果+K/D/A+KDA）在最窄屏仍给跨天时间列留出最小可见宽。 */
+    @Test
+    fun rankRowFitsNarrowestScreen() {
+        val fixedTotal = m.rankWidth.value + m.resultWidth.value +
+            m.kdaTripleWidth.value + m.kdaValueWidth.value
+        val budget = m.NARROWEST_SCREEN_DP - m.H_PADDING_TOTAL_DP - m.MIN_TIME_DP
+        assertTrue(
+            "名次榜固定列总宽 ${fixedTotal}dp 需 ≤ 最窄屏可用预算 ${budget}dp",
+            fixedTotal <= budget,
+        )
+    }
 }

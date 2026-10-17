@@ -363,6 +363,11 @@ internal object RecordsColumnMetrics {
     // 恒贴 16dp 页边距 ⇒ 左右边距严格相等、不随位数跳动」的特性；改后右边距随位数变化。
     val kdaWidth = 28.dp
 
+    // —— 名次榜（方案 B）定宽列：与时间视图列宽互不影响，另起一组 ——
+    val rankWidth = 32.dp          // 名次列（1–2 位数字 / 缺值「—」）
+    val kdaTripleWidth = 84.dp     // K/D/A 合并列（形如「18/2/9」）
+    val kdaValueWidth = 44.dp      // 单值 KDA 列（1 位小数 /「/」）
+
     // —— 余量估算系数（labelSmall / tabularNumbers 口径）——
     const val CJK_CHAR_DP = 14f
     const val DIGIT_CHAR_DP = 9f
