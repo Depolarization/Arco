@@ -98,4 +98,6 @@
 - 🔴 **「已上线」的判据 = `GET /repos/.../actions/workflows` 里真有的东西**；本地 commit 不算。实例：`heat-sample.yml` 10-15 19:38 提交后**从未推送**（本地 10-14 后停推；workflow 缺 `workflow` scope 的 token 双通道被拦）⇒ 热度采集一天都没跑过，10-15 那条 `source=gh` 实为当日 curl 手动验证（比提交早 2 分钟）。
 - 🔴 **本机 GitHub token scopes = `gist,read:org,repo`，无 `workflow`** ⇒ git push 与 Contents API（返 404）都改不了 `.github/workflows/`；同 token 传普通文件 201 ⇒ scope 拦截铁证。解法：用户 PAT（`repo`+`workflow`）或网页上传。
 - 热度表 `arco_level_heat`（supabase `auvlvmmvelfdovwbhlvv`）：RPC `arco_sample_heat(p_hot,p_good,p_raw_hot,p_raw_good,p_source)` 幂等 upsert（PK=level_id+sampled_day，**DB 时区 UTC ⇒ current_date 比北京晚一天边界**）；读 `arco_heat_series(p_days)`。官方源 `POST bbs-api.miyoushe.com/community/ugc_community/web/api/level/full/info`（免登录，当日实测 2895/68%）。10-18 起待 workflow 上线恢复自动采集；10-16 数据永久缺失（官方只给当前值）。
+- 🔴 **PostgREST void RPC 成功 = HTTP 204 不是 200** ⇒ workflow/脚本判据必须 `200|204` 都收（热度采样首跑即踩：数据已入库却报 failure）。
+- 热度 workflow `arco-heat-sample`（2026-10-18 00:52 起绿）：每日 05:05 UTC；海外 runner→bbs-api 偶发超时已加 3 次重试；出错先看 Actions 日志的 `retcode=`/`RPC HTTP=` 两行。
 - GH Actions 定时在延迟几分钟~数小时内均属正常（实测 capacity-report  cron 05:00 UTC → 实际 09:07 UTC 也 success），判活看 `conclusion` 不看 `run_started_at`。

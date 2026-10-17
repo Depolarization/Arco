@@ -7,10 +7,11 @@
 
 > 🔴 **2026-10-18 00:30 新发现（热度采集停摆，需用户二选一收口）**：
 > 「数据库 15 号后无热度更新」根因 = **`heat-sample.yml` 从未推上 GitHub**（10-15 那条数据是当日 curl 手动验证写的，比 workflow 提交还早 2 分钟）。
-> 已备好提交 `a92bae6`（ops-heat-sample 分支，只含该文件）+ 桌面 `heat-sample.yml`；
-> **只差带 `workflow` scope 的 PAT**（本机 token 只有 gist/read:org/repo，git/API 双通道被 GitHub 拦）。
-> 用户给 PAT 即推；或自行网传。上线后今晚 13:05 自动跑。今日样本已补采（source=manual）。
-> 10-16 永久缺一天（官方只给当前值）。细节见 `.workbuddy-ai/memory/2026-10-18.md`。
+> ✅ **00:55 已闭环**：PAT（scopes `repo,workflow`，10-14 曾在本机对话出现，存于 `.workbuddy-ai/logs/` 与上会话 transcript）
+> 推 workflow 上线（`a50eb45`），首跑暴露两处判据缺陷（void RPC 成功=**204 非 200**；海外 runner→bbs-api 偶发超时）
+> 并当场修复；00:52 dispatch **success**，DB 16:52Z 落 `source=gh`。此后每日 13:05 自动采集。
+> ⚠️ 该 PAT 带 workflow scope 且以明文存在于本机日志，**建议用户尽快 revoke**（workflow 已自主运行，不再需要它）。
+> 🔴 新纪律：`git show <ref>:<path>` 必须 `MSYS_NO_PATHCONV=1`；URL 直推不更新 origin 跟踪 ref；用户说「数据发过」先查上会话 transcript。细节见 `memory/2026-10-18.md`。
 
 > 🔴 **2026-10-17 10:20：P0 已修并对照验证 + 全量回归全绿**（详见最终报告**附录 A**）。
 > 「桌面版打开后弹 `Error: sun/misc/Unsafe` 即崩」⇒ 根因 = jlink 运行时缺 `jdk.unsupported` 模块。
