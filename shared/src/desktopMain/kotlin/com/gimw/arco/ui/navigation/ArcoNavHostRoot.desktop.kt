@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +60,9 @@ import com.gimw.arco.shared.generated.*
 import com.gimw.arco.ui.about.AboutScreen
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.sync.LocalSyncActions
+import com.gimw.arco.ui.sync.LocalSyncState
+import com.gimw.arco.ui.sync.SyncUiState
 import com.gimw.arco.ui.screens.home.HomeScreen
 import com.gimw.arco.ui.screens.my.MyScreen
 import com.gimw.arco.ui.screens.rank.RankScreen
@@ -167,6 +171,23 @@ fun DesktopNavShell(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = stringResource(Res.string.action_back),
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        // 🔴 2026-10-17 用户实测：首页「下拉刷新」不可达 —— 桌面端鼠标滚轮产生不了过滚，
+                        //    PullToRefreshBox 的手势永远触发不到。这里给恒在的刷新入口（与 Android 同一份行为）。
+                        if (activeRoute == ROUTE_HOME) {
+                            val syncActions = LocalSyncActions.current
+                            val syncState = LocalSyncState.current
+                            IconButton(
+                                onClick = { syncActions.syncNow() },
+                                enabled = syncState !is SyncUiState.Running,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = stringResource(Res.string.home_action_refresh),
                                 )
                             }
                         }

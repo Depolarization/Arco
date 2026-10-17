@@ -161,6 +161,9 @@
     <string name="home_loading_local">正在读取本地数据…</string>
     <string name="home_sync_offline_badge">离线数据</string>
     <string name="home_action_retry">重试</string>
+    <!-- 🔴 顶栏刷新入口的 contentDescription：桌面端鼠标产生不了「下拉过滚」手势，
+         PullToRefreshBox 在桌面不可达 ⇒ 需要一个恒在的可点入口（2026-10-17 用户实测反馈）。 -->
+    <string name="home_action_refresh">刷新</string>
     <string name="home_empty_never_title">还没有数据</string>
     <string name="home_empty_never_body">首次同步会拉取最近约 30 天的战绩</string>
     <string name="home_empty_window_title">这段时间没有游玩记录</string>
