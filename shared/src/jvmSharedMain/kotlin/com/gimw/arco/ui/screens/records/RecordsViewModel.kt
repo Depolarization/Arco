@@ -36,13 +36,13 @@ data class RecordsUiState(
     val selectedDay: LocalDate? = null,
     val groups: List<GameGroup> = emptyList(),
     val boundaryHour: Int = DEFAULT_BOUNDARY_HOUR,
-    // ── 排序视图（方案 B）── 时间视图不受影响：TIME 模式下这四项只被携带、不参与渲染。
+    // ── 排行榜页签（TabRow + 不可滑 Pager）── 按时间页签不受影响：TIME 下这几项只被携带、不参与渲染。
     val viewMode: RecordsViewMode = RecordsViewMode.TIME,
-    val sortMetric: SortMetric = SortMetric.KDA,
+    val sortMetric: SortMetric = SortMetric.KILL,
     val sortDirection: SortDirection = SortDirection.DESC,
     val rankRange: RankRange = RankRange.DAY_30,
-    /** 排序视图的数据源（有值行带名次 + 缺值行接尾）；TIME 模式下也照算，切视图即出、不闪。 */
-    val ranked: RankedRows = RankedRows(emptyList(), 0, 0),
+    /** 排行榜数据源：**只含有胜负的局**，名次 1..n；无值行已被排除。TIME 页签下也照算，切页签即出、不闪。 */
+    val ranked: List<RankedRow> = emptyList(),
 )
 
 /** 排序视图的四个控制流合并成一路（combine typed 上限 5，嵌套绕开，与 rowsAndMeta 同法）。 */
@@ -66,9 +66,9 @@ class RecordsViewModel(
     /** UI 主动选中的天；不在可选天列表里时（换关卡/切分界）自动回落到最近一天。 */
     private val heldDay = MutableStateFlow<LocalDate?>(null)
 
-    // 排序视图状态：一期随 VM 内存（设计报告 §3.7 / 裁决 7：不落 SettingsPreferences）。
+    // 排序状态：一期随 VM 内存（设计报告 §3.7 / 裁决 7：不落 SettingsPreferences）。
     private val viewMode = MutableStateFlow(RecordsViewMode.TIME)
-    private val sortMetric = MutableStateFlow(SortMetric.KDA)
+    private val sortMetric = MutableStateFlow(SortMetric.KILL)
     private val sortDirection = MutableStateFlow(SortDirection.DESC)
     private val rankRange = MutableStateFlow(RankRange.DAY_30)
 
@@ -141,14 +141,13 @@ class RecordsViewModel(
                     ArcoLog.i(TAG, "同玩资料:选中天=$selected 同玩=$peerTotal 缺资料=$peerMissing")
                 }
             }
-            // 排序视图数据源：范围锚点天 = 「仅选中的一天」用选中天，其余档位用最近有对局的一天。
-            // 🔴 只吃 own（已按 ignoreFinished 过滤）⇒ 与「忽略完成对局」开关正向协同（缺值行本就消失）。
+            // 排行榜数据源：范围锚点天 = 「仅选中的一天」用选中天，其余档位用最近有对局的一天。
+            // 🔴 只吃 own（已按 ignoreFinished 过滤）⇒ 与「忽略完成对局」开关正向协同。
             val anchorDay = if (ctl.range == RankRange.CURRENT_DAY) selected else (days.firstOrNull()?.day ?: selected)
             val bounds = anchorDay?.let { rangeBounds(ctl.range, it, boundary) }
             val rankSource = if (bounds == null) own else own.filter { it.playAt in bounds }
-            val ranked = rankMatches(rankSource, ctl.metric, ctl.direction).let { rr ->
-                rr.copy(rows = rr.rows.map { it.copy(scoreAfter = scoreAfter[it.playAt]) })
-            }
+            val ranked = rankMatches(rankSource, ctl.metric, ctl.direction)
+                .map { it.copy(scoreAfter = scoreAfter[it.playAt]) }
             RecordsUiState(
                 ready = true,
                 days = days,
@@ -214,20 +213,23 @@ class RecordsViewModel(
         return true
     }
 
-    // ── 排序视图（方案 B）── 切视图不改 heldDay、不改 palette 的 sheetState（沿用 §6.1 纪律）。
+    // ── 排行榜页签 ── 切页签不改 heldDay、不改 palette 的 sheetState（沿用 §6.1 纪律）。
     fun setViewMode(mode: RecordsViewMode) {
         viewMode.value = mode
     }
 
-    /** 切换指标时方向回到该指标的默认值（阵亡升序，其余降序），用户可再手动翻转。 */
-    fun selectMetric(metric: SortMetric) {
-        sortMetric.value = metric
-        sortDirection.value = defaultDirection(metric)
-    }
-
-    fun toggleDirection() {
-        sortDirection.value =
-            if (sortDirection.value == SortDirection.DESC) SortDirection.ASC else SortDirection.DESC
+    /**
+     * 点表头排序（K/D/A 三列之一）：换列 ⇒ 方向回到该列默认（阵亡升序、其余降序）；
+     * 同列再点 ⇒ 只翻**主指标**方向（续排链各列恒按自己的默认方向，见 rankMatches）。
+     */
+    fun selectSortMetric(metric: SortMetric) {
+        if (sortMetric.value == metric) {
+            sortDirection.value =
+                if (sortDirection.value == SortDirection.DESC) SortDirection.ASC else SortDirection.DESC
+        } else {
+            sortMetric.value = metric
+            sortDirection.value = defaultDirection(metric)
+        }
     }
 
     fun selectRange(range: RankRange) {
