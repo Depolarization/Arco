@@ -30,6 +30,9 @@ class DesktopPlatformEnv : PlatformEnv {
 
     override val versionCode: Int = DESKTOP_VERSION_CODE
 
+    /** 调试判据取自约定的调试环境变量;jpackage 打包版从资源管理器启动无该变量 ⇒ false(即正式版不落盘)。 */
+    override val isDebug: Boolean = System.getenv("ARCO_DEBUG") == "1"
+
     override fun filesDirPath(): String = filesDir.absolutePath
 
     override fun dataStorePath(name: String): String =

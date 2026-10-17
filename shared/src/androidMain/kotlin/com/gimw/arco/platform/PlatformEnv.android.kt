@@ -2,6 +2,7 @@ package com.gimw.arco.platform
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.SystemClock
 import android.widget.Toast
@@ -44,6 +45,12 @@ class AndroidPlatformEnv(context: Context) : PlatformEnv {
     @Suppress("DEPRECATION")
     override val versionCode: Int
         get() = packageInfo().versionCode
+
+    /** 调试构建判据取自 debuggable 标志;读不到 context/applicationInfo 兜底 false(release 语义安全),绝不抛。 */
+    override val isDebug: Boolean
+        get() = runCatching {
+            (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        }.getOrDefault(false)
 
     private fun packageInfo() =
         app.packageManager.getPackageInfo(app.packageName, 0)

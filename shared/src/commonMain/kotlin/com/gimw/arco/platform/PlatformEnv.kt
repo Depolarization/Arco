@@ -20,6 +20,13 @@ interface PlatformEnv {
     /** 应用版本号（Android 取 PackageInfo.versionCode）。 */
     val versionCode: Int
 
+    /**
+     * 是否调试构建。🔴 只用于「日志是否落盘」这类开发期开关，不得参与任何业务分支。
+     * Android 取 ApplicationInfo.FLAG_DEBUGGABLE；桌面取环境变量 ARCO_DEBUG=1
+     * （jpackage 打包版从资源管理器启动时没有该变量 ⇒ false，即「正式版不落盘」）。
+     */
+    val isDebug: Boolean
+
     /** 应用私有 files 目录绝对路径。 */
     fun filesDirPath(): String
 
