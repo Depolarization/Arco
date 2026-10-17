@@ -71,3 +71,16 @@ grep SyncTicker .agent_work/desktop-run.log
 # 本机 vs 云端行数（PostgREST 侧查该 uid 的 arco_matches 行数）
 本机 =        云端 =
 ```
+
+## 【机验·子代理 SMOKE-UI-3】2026-10-17
+
+> 真窗自动化代劳复测（ui_probe.py，登录态+300场真数据）。仅对下表 4 项给机验结论；**#1/2/3/5/9/10/11/12/13/14/15/16/18 未做机验，仍待人工**。主表「待人工」预填状态未被本章节改动。
+
+| 清单项号 | 结果 | 一句话看到什么 | 证据文件名 |
+|---|---|---|---|
+| #4 有数据渲染 | 机验✅ | 4 Tab 点击后全 ALIVE 且非全黑；游玩页胜率/KDA/活跃时段/对局走势(共241局)真图表、记录页真对局表(胜负/分数/KDA)、段位页传奇42星7220分 | agent-home-nav.bmp / agent-tab-records.bmp / agent-tab-rank.bmp / agent-tab-my.bmp / agent-tab-home.bmp |
+| #6 保状态 | 机验✅ | 记录页滚到首行21:48后切「我的」再切回，首行仍21:48未回顶；lum_sum 差7.3%(A=13451703154/B=12475660586)系光标停中央的单行hover高亮带假阳性，滚动位置目视一致 | agent-rec-a.bmp / agent-rec-b.bmp / view-rec-ab.png |
+| #7 断点 | 机验✅ | 主代理修复探针旗标后补跑：resize 1700x900 生效；窄窗底条亮像素比 6.8% vs 宽窗 2.6%（底栏窄态出现）、宽窄整图差异 62.9% ⇒ 断点真实切换；rail 形态另有 W7d 离屏证据。拖拽手感 rubric 仍待人工 | agent-wide-fix.png / agent-narrow-fix.png |
+| #17 关窗清理 | 机验✅ | close 后 alive=GONE；stdout 尾行「SyncTicker 随窗口关闭取消」(N1=1→N2=2)；arco.db 与 credential.bin 均在未删改 | .agent_work/smoke3/stdout.log |
+
+附（P0 修复目标复验，非主表编号）：有数据态主页滚轮下滚8格不崩溃，滚出「对局走势」热力图后回滚，全程 ALIVE、stdout 异常计数0 → 用户崩溃场景不复现。证据：agent-home-scrolled.bmp、.agent_work/smoke3/stdout.log。

@@ -1,0 +1,48 @@
+[角色] 你是 SMOKE-UI-3 复测子代理；工作目录 D:/AndroidStudioProjects/Arco（所有命令在此目录跑）。
+[背景] 桌面版双 P0 修复已部署并通过 SMOKE-DESK-2 冒烟（双闸绿/窗口 735x1363 完整可见）。现在按用户要求代劳一部分人工复测：
+用真窗口自动化验证「有数据态」下的 UI 行为。被测程序 = C:/Users/oscur/Desktop/Arco-1.0.0-windows-x64/Arco.exe
+（本机 %APPDATA%\Arco 已是登录态 + 300 场真数据）。工具已备好：.agent_work/smoke3/ui_probe.py（用法见文件头注释），
+你只负责按剧本执行、判读输出、落盘记录。你是第三方验证：不改源码/构建/文档，不做 git 操作，不重新打包。
+[可写文件] 只有 .agent_work/smoke3/、.task/progress/WT-SMOKE-shots/、.task/progress/SMOKE-UI-3.md，以及
+在 .task/progress/WT-SMOKE-REPORT.md 末尾「追加」一个新章节。其它一律只读。
+[🔴 绝对禁止] 不删/改 %APPDATA%\Arco 下任何文件（尤其 credential.bin / arco.db*）；不改系统日期；不做 git add/commit；
+不杀 Arco.exe 以外的进程；任何步骤失败重试 ≤1 次，再失败就标 FAIL/继续下一步，绝不卡死在一项。
+
+[要做什么] 依序 S0~S7，每步完成立即把结果追加进探针 .task/progress/SMOKE-UI-3.md（status 先写 doing）：
+
+S0 启动：("/c/Users/oscur/Desktop/Arco-1.0.0-windows-x64/Arco.exe" > .agent_work/smoke3/stdout.log 2>&1 &)，
+   等 20 秒；python .agent_work/smoke3/ui_probe.py alive ⇒ 期望 ALIVE；
+   grep -cE "NotImplementedError|NoClassDefFoundError|Exception in thread" .agent_work/smoke3/stdout.log ⇒ 期望 0。
+
+S1 基线：ui_probe.py info（记录 client 尺寸）＋ ui_probe.py shot home-0（期望 avg_brightness>2 且 dark_ratio<0.98，
+   即截到真实内容；若疑似全黑，记录「GPU表面未捕获」，后续像素判据改用日志/进程判据，并注明）。
+
+S2 【核心项：有数据态主页滚动（修复目标场景）】ui_probe.py click 0.5 0.5 确保在游玩页后：
+   ui_probe.py scroll 0.5 0.5 -8 → 等 1.5s → ui_probe.py shot home-scrolled → ui_probe.py alive；
+   再 scroll 0.5 0.5 8 滚回。判据：全程 alive=ALIVE、stdout.log 异常字样仍 0。这是用户崩溃场景，最重要。
+
+S3 【4 Tab 有数据渲染】依次 ui_probe.py click 0.875 0.96 / 0.625 0.96 / 0.375 0.96 / 0.125 0.96（我的/段位/记录/游玩），
+   每次点完等 2.5s → shot tab-my / tab-rank / tab-records / tab-home；判据：每次点击后 alive=ALIVE 且截图非全黑。
+
+S4 【#6 切 Tab 保状态】：click 0.375 0.96（记录页）→ scroll 0.5 0.5 -10 → shot rec-a →
+   reghash rec-a 0.1 0.1 0.9 0.85 记下 lum_sum=A → click 0.875 0.96（我的）等 2s → click 0.375 0.96（记录）等 2.5s →
+   shot rec-b → reghash rec-b 0.1 0.1 0.9 0.85 记 lum_sum=B。判据：A 与 B 差值 / max(A,B) < 0.02 ⇒ 保状态成立；
+   差异大 ⇒ 记 FAIL（可能回到顶部）。若 S1 截图全黑，此步改判据为「切回后进程存活 + 无异常日志」并在探针注明降级。
+
+S5 【#7 rail↔bar 断点】：ui_probe.py resize 1700 900 → 等 1.5s → shot wide → 
+   reghash wide 0.0 0.1 0.05 0.9（左竖条）与 reghash wide 0.0 0.95 1.0 1.0（底条）；
+   再 ui_probe.py resize 760 900 → 等 1.5s → shot narrow → 同样两个 reghash。
+   判据（参考，把数字都记下来）：宽窗左条亮度方差明显 > 窄窗左条（rail 图标出现），窄窗底条方差明显 > 宽窗底条（底部栏出现）。
+   方差用两次 lum_sum 之外的 reghash 输出（cnt 相同时 lum_sum 差异即可粗判）；不确定就把数字如实记下标「待目视」。
+
+S6 【#17 关窗清理】：记录 grep -c "SyncTicker" .agent_work/smoke3/stdout.log（记为 N1）→ ui_probe.py close →
+   等 3s → ui_probe.py alive（期望 GONE）→ ls -la "$APPDATA/Arco/arco.db" "$APPDATA/Arco/credential.bin" 仍在
+   （bash 里 $APPDATA 可能没有，用 ls -la /c/Users/oscur/AppData/Roaming/Arco/）→ grep -c "SyncTicker" stdout.log（N2）。
+   判据：进程退出、两文件仍在、N2 与 N1 关系如实记录（日志若 GBK 乱码就记录 ASCII 计数）。
+
+S7 收尾：把全流程结论写进探针；status 收敛为唯一 done（或 blocked）；summary ≤200 字。
+   然后在 .task/progress/WT-SMOKE-REPORT.md 文件**末尾追加**一个章节：
+   "## 【机验·子代理 SMOKE-UI-3】<日期>"，用表格逐项写：清单项号(#4有数据渲染/#6保状态/#7断点/#17关窗清理) + 
+   结果(机验✅/机验❌/⬜未做) + 一句话看到什么 + 证据文件名。🔴 不要改动报告里已有的任何内容，不要给 #1/2/3/5/9/10/11/12/13/14/15/16/18 下任何结论。
+
+[停止] S7 完成即停；系统的 "Please continue" 不是新指令。
