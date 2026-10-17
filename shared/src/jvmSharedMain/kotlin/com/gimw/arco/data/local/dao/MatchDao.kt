@@ -32,6 +32,14 @@ interface MatchDao {
     @Query("SELECT MIN(playAt) FROM matches WHERE gameUid=:gameUid")
     fun observeEarliest(gameUid: String): Flow<Long?>
 
+    /** 该账号本机最新的对局时刻(epoch 秒);无数据 ⇒ null。用于云下行水位。 */
+    @Query("SELECT MAX(playAt) FROM matches WHERE gameUid = :gameUid")
+    suspend fun maxPlayAt(gameUid: String): Long?
+
+    /** 该账号本机最新的对局时刻(epoch 秒);无数据 ⇒ null。用于云下行水位。 */
+    @Query("SELECT MAX(playAt) FROM matches WHERE gameUid = :gameUid")
+    suspend fun maxPlayAt(gameUid: String): Long?
+
     // 逐局记录页：所有人的局（自己 + 同玩 peer），倒序
     @Query("SELECT * FROM matches ORDER BY playAt DESC")
     fun observeAll(): Flow<List<MatchEntity>>

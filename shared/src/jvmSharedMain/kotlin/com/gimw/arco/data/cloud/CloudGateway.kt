@@ -41,6 +41,13 @@ interface CloudGateway {
 
     suspend fun downloadCloudData(gameUid: String): CloudSnapshot
 
+    /**
+     * 增量下行：只拉 `play_at >= sincePlayAtSec` 的行；[sincePlayAtSec]=null ⇒ 全量。
+     * 默认委托全量实现（换机/新账号本机无数据时上层传 null）；[CloudBaseGateway] 覆写为带水位过滤的真实现。
+     */
+    suspend fun downloadCloudData(gameUid: String, sincePlayAtSec: Long?): CloudSnapshot =
+        downloadCloudData(gameUid)
+
     /** 用「自己的」gameUid 登录，拉 [fromSec, toSec] 内所有人的对局（闭区间，秒）。 */
     suspend fun fetchPublicGames(gameUid: String, fromSec: Long, toSec: Long): PublicGamesResult
 }

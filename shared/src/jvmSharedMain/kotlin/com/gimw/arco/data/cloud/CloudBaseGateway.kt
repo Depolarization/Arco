@@ -98,12 +98,17 @@ class CloudBaseGateway(
         }
     }
 
-    override suspend fun downloadCloudData(gameUid: String): CloudSnapshot {
+    override suspend fun downloadCloudData(gameUid: String): CloudSnapshot =
+        downloadCloudData(gameUid, sincePlayAtSec = null)
+
+    override suspend fun downloadCloudData(gameUid: String, sincePlayAtSec: Long?): CloudSnapshot {
         return try {
             call(gameUid) { session ->
+                // 增量水位：非 null 时只拉 play_at ≥ 水位的行；放在既有条件之后,不改既有条件、顺序不影响语义。
+                val watermark = if (sincePlayAtSec != null) "&play_at=gte.$sincePlayAtSec" else ""
                 val matches = pagedSelect(session.jwt, TABLE_MATCHES) { offset ->
                     "cloud_uid=eq.${enc(session.uid)}&game_uid=eq.${enc(gameUid)}" +
-                        "&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset"
+                        "&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset" + watermark
                 }
                 val levelStats = http.pgSelect(
                     session.jwt, TABLE_LEVEL_STATS,

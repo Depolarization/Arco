@@ -173,6 +173,12 @@ class LocalRepository(private val database: ArcoDatabase) {
         withContext(Dispatchers.IO) {
             database.matchDao().pendingCloud(gameUid)
         }
+
+    /** 该账号本机最新对局时刻(epoch 秒);无数据 ⇒ null。云下行增量水位用。 */
+    suspend fun maxPlayAt(gameUid: String): Long? =
+        withContext(Dispatchers.IO) {
+            database.matchDao().maxPlayAt(gameUid)
+        }
 }
 
 /**

@@ -63,6 +63,9 @@ class SyncOrchestrator internal constructor(
     companion object {
         private const val TAG = "ArcoSync"
 
+        // 云下行增量水位重叠窗口:1 天(秒)。
+        private const val CLOUD_RESTORE_OVERLAP_SEC = 86_400L
+
         /**
          * 🔴 伴生**成员**（非扩展）+ `Any?` 参数：`:app` 调用点（AppGate / PeerRepository /
          * KeepAliveWorker）跨模块只传 Context，签名向后兼容零改动。真实类型校验、单例持有与
@@ -565,7 +568,10 @@ class SyncOrchestrator internal constructor(
         onProgress: ((restored: Int, total: Int) -> Unit)?,
     ): CloudRestoreOutcome {
         return try {
-            val snap = cloud.downloadCloudData(gameUid)
+            // 增量水位 = 本机最新对局 − 1 天重叠窗口;本机无数据(换机/新账号) ⇒ null 走全量。
+            // 🔴 重叠 1 天是为了容忍「另一台设备补传了略早的对局」这类边界;真正换机时本机为空 ⇒ 全量。
+            val since = local.maxPlayAt(gameUid)?.minus(CLOUD_RESTORE_OVERLAP_SEC)
+            val snap = cloud.downloadCloudData(gameUid, sincePlayAtSec = since)
             if (snap.message == CloudBaseGateway.MESSAGE_DISABLED) {
                 return CloudRestoreOutcome.Skipped()
             }
