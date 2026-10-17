@@ -1,0 +1,104 @@
+[角色] 你是 T-CLOUD 子代理;工作目录 D:\AndroidStudioProjects\Arco;Kotlin Multiplatform + Compose Multiplatform(共享层)。
+[必读] 开工前必读 .task/SUBAGENT_HANDBOOK.md(约 3 分钟)。你的探针:.task/progress/T-CLOUD.md
+
+[独占文件] 只有这 11 个(其它一律不碰,尤其不许改 strings.xml / PlatformEnv / ArcoLog):
+  1  shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudGateway.kt
+  2  shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudBaseGateway.kt
+  3  shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudResultStore.kt
+  4  shared/src/androidMain/kotlin/com/gimw/arco/data/cloud/CloudResultStore.android.kt
+  5  shared/src/desktopMain/kotlin/com/gimw/arco/data/cloud/CloudResultStore.desktop.kt
+  6  shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/dao/MatchDao.kt
+  7  shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/LocalRepository.kt
+  8  shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/SyncOrchestrator.kt
+  9  shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/sync/SyncContract.kt
+  10 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/login/AppGate.kt
+  11 shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt
+
+[背景 · 已由主代理查证]
+用户报「手动同步静默失败」,根因已定:
+- 本地(米哈游层)同步**成功**;`cloud_result.properties` 里 `277195128#ok=false msg=云登录凭据无效（需重新扫码登录）`;
+- 该账号 10 行 `matches` 至今 `cloudSynced=0`(从未成功上行);
+- **云端失败零 UI 出口**:`LocalCloudStatus` 在 `AppGate.kt:464` 被 provide,但全 UI 层**零消费**;
+- 桌面 `ArcoLog` 只 println,打包版无控制台 ⇒ 无痕迹。
+用户裁决(2026-10-17):**失败用 Snackbar 呈现,并带错误码**。
+
+另:同步频率已加 1 天档,但**下行是全量分页拉**(`downloadCloudData` 走 `pagedSelect` limit=200 逐页),
+频率提高会线性放大 egress ⇒ 用户裁决**先把下行改增量**。
+
+[分三步做,每步单独 commit]
+
+## 第 1 步:云下行改增量
+1. `MatchDao.kt` 增加:
+   ```kotlin
+   /** 该账号本机最新的对局时刻(epoch 秒);无数据 ⇒ null。用于云下行水位。 */
+   @Query("SELECT MAX(playAt) FROM matches WHERE gameUid = :gameUid")
+   suspend fun maxPlayAt(gameUid: String): Long?
+   ```
+2. `LocalRepository.kt` 增加透传 `suspend fun maxPlayAt(gameUid: String): Long?`(照既有风格,包 `withContext(Dispatchers.IO)`)。
+3. `CloudGateway.kt`:`downloadCloudData(gameUid: String)` → `downloadCloudData(gameUid: String, sincePlayAtSec: Long? = null)`。
+4. `CloudBaseGateway.kt`:`pagedSelect` 的 query 里,`sincePlayAtSec != null` 时追加 `"&play_at=gte.$sincePlayAtSec"`。
+   🔴 放在既有 `cloud_uid=eq…&game_uid=eq…&order=play_at.asc&limit=…&offset=…` 之后,顺序不影响语义,但**不要改动既有条件**。
+5. `SyncOrchestrator.kt` 的 `restoreFromCloud`:计算水位
+   ```kotlin
+   // 增量水位 = 本机最新对局 − 1 天重叠窗口;本机无数据(换机/新账号) ⇒ null 走全量。
+   // 🔴 重叠 1 天是为了容忍「另一台设备补传了略早的对局」这类边界;真正换机时本机为空 ⇒ 全量。
+   private const val CLOUD_RESTORE_OVERLAP_SEC = 86_400L
+   val since = local.maxPlayAt(gameUid)?.minus(CLOUD_RESTORE_OVERLAP_SEC)
+   ```
+   传给 `cloud.downloadCloudData(gameUid, since)`。
+6. 在探针里记录:改前是「每次全量 N 行」,改后「水位之后的行」。
+
+## 第 2 步:错误码一路打通(不塞进 message 字符串)
+7. `CloudGateway.kt`:`data class CloudUploadResult(ok, uploadedMatches = 0, message: String? = null, code: Long? = null)`。
+8. `CloudBaseGateway.kt` 的 `uploadNew` 三个 catch 分支里带上 code:
+   - `catch (e: CloudException)` ⇒ `code = (e as? CloudException.InvalidCredentials)?.code`;
+   - 其余分支 code = null。
+9. `CloudResultStore.kt`:
+   - `data class LastUpload(ok, atMs, uploadedMatches, message, code: Long? = null)`;
+   - `fun record(gameUid, ok, uploadedMatches, message, code: Long? = null)`(加默认值,既有调用点不破)。
+10. `CloudResultStore.android.kt` 与 `.desktop.kt`:落盘/读取增加 `code` 键(照既有 `#ok` / `#msg` 的命名风格加 `#code`;
+    读不到或非法 ⇒ null)。🔴 两个实现都要改,否则一端丢码。
+11. `SyncContract.kt`:`data class CloudLastUpload(ok, atMs, uploadedMatches, message, code: Long? = null)`。
+12. `AppGate.kt:440~450` 的 `lastUpload` 映射补 `code = it.code`。
+13. `SyncOrchestrator.kt` 里 `cloudResults.record(...)` 的失败调用补 `code = cloudResult.code`。
+
+## 第 3 步:MyScreen 用 Snackbar 呈现云端失败
+14. `MyScreen.kt`:在 `MyScreen` 根组合(已有 `snackbarHostState`)加
+    ```kotlin
+    val cloudStatus = LocalCloudStatus.current
+    LaunchedEffect(cloudStatus.lastUpload?.atMs) {
+        val up = cloudStatus.lastUpload ?: return@LaunchedEffect
+        if (up.ok) return@LaunchedEffect
+        // 跳过「按设置没走云端」的两种正常态,它们不是失败
+        if (up.message == CloudResultStore.MSG_SKIPPED_NEVER ||
+            up.message == CloudResultStore.MSG_SKIPPED_NOT_DUE) return@LaunchedEffect
+        val text = if (up.code != null) {
+            getString(Res.string.cloud_sync_failed_with_code, up.message ?: "", up.code)
+        } else {
+            getString(Res.string.cloud_sync_failed, up.message ?: "")
+        }
+        snackbarHostState.showSnackbar(text)
+    }
+    ```
+    🔴 文案键已存在(strings.xml,勿改):`cloud_sync_failed` = 「云端同步失败:%1$s」、
+    `cloud_sync_failed_with_code` = 「云端同步失败:%1$s(错误码 %2$d)」。
+    🔴 `LaunchedEffect` 的 key 用 `lastUpload?.atMs`,保证同一次失败只弹一次、新的失败会再弹。
+    🔴 `MSG_SKIPPED_*` 常量在 `CloudResultStore.Companion`,直接引用(同包无需 import 则不用)。
+    注意 MyScreen 在 `ui/screens/my`,需要 import `com.gimw.arco.ui.sync.LocalCloudStatus` 与
+    `com.gimw.arco.data.cloud.CloudResultStore`;`getString` 是 suspend(已有 import 就复用)。
+
+[改前闸门] `git diff --quiet -- <11 个文件>`;非 0 ⇒ 停手贴 diff + 探针 blocked + 报主代理。
+[硬性禁止] 改 strings.xml / 改 PlatformEnv / 改 ArcoLog / 顺手重构 SyncOrchestrator / 改 RLS 或 SQL /
+  改上传口径(pendingCloudMatches 不动)/ 给失败态加 Toast(用户指定 Snackbar)。
+[验收门槛] 本工程约定:**子代理不跑 gradlew**。自检(写进探针):
+  ① `grep -n "sincePlayAtSec" CloudGateway.kt CloudBaseGateway.kt SyncOrchestrator.kt` ⇒ 三处都有;
+  ② `grep -n "play_at=gte" CloudBaseGateway.kt` ⇒ 1 处,且在 pagedSelect 的 query 串里;
+  ③ `grep -rn "code" CloudGateway.kt CloudResultStore.kt SyncContract.kt | grep -c "Long?"` ≥ 3;
+  ④ `grep -rn "#code" CloudResultStore.android.kt CloudResultStore.desktop.kt` ⇒ 两个实现都有;
+  ⑤ `grep -n "cloud_sync_failed" MyScreen.kt` ⇒ 两个键都在;
+  ⑥ `grep -n "LocalCloudStatus" MyScreen.kt` ⇒ 有;
+  ⑦ `grep -n "MSG_SKIPPED" MyScreen.kt` ⇒ 两个常量都判了。
+[提交] 三步各一笔:`git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确路径>`;🔴 严禁 `git add -A`;🔴 严禁任何 git 写操作。
+[增量落盘] 探针开工 doing;每步更新;收工 done。
+[收工] 报告 ≤200 字:`T-CLOUD done。三步:下行增量 / 错误码 / snackbar。验证:自检七条。commit <hash…>。问题:<一行或"无">。`
+[停止] 达标即停。派单外问题只登记一行。

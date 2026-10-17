@@ -1,0 +1,63 @@
+[角色] 你是 T-LOG 子代理;工作目录 D:\AndroidStudioProjects\Arco;Kotlin Multiplatform(expect/actual)。
+[必读] 开工前必读 .task/SUBAGENT_HANDBOOK.md(约 3 分钟)。你的探针:.task/progress/T-LOG.md
+
+[独占文件] 只有这 4 个(其它一律不碰):
+  1 shared/src/commonMain/kotlin/com/gimw/arco/platform/PlatformEnv.kt
+  2 shared/src/androidMain/kotlin/com/gimw/arco/platform/PlatformEnv.android.kt
+  3 shared/src/desktopMain/kotlin/com/gimw/arco/platform/PlatformEnv.desktop.kt
+  4 shared/src/desktopMain/kotlin/com/gimw/arco/platform/ArcoLog.desktop.kt
+  🔴 不许改 `ArcoLog.android.kt`(Android 走 logcat,本来就不落盘)。
+
+[背景 · 用户 2026-10-17 裁决]
+「失败呈现为 snackbar,仅调试阶段日志落盘,正式版不落盘,仅有 snackbar 提示失败和错误码」。
+现状:`ArcoLog.desktop` 全部是 `println` ⇒ jpackage 打包版从资源管理器启动时**没有控制台,日志全部消失**
+⇒ 线上排障零痕迹(这正是「手动同步静默失败」查不下去的原因之一)。
+
+[要做什么]
+
+## 1. PlatformEnv 增加 `isDebug`
+`PlatformEnv.kt` 接口里加(放在 `versionCode` 之后):
+```kotlin
+/**
+ * 是否调试构建。🔴 只用于「日志是否落盘」这类开发期开关,不得参与任何业务分支。
+ * Android 取 ApplicationInfo.FLAG_DEBUGGABLE;桌面取环境变量 ARCO_DEBUG=1
+ * (jpackage 打包版从资源管理器启动时没有该变量 ⇒ false,即「正式版不落盘」)。
+ */
+val isDebug: Boolean
+```
+
+## 2. Android actual
+`PlatformEnv.android.kt`:`override val isDebug: Boolean` 用既有取 context 的方式拿 `ApplicationInfo`,
+判 `(info.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0`。
+🔴 读不到 context 时**返回 false**(release 语义安全),不要抛。
+
+## 3. 桌面 actual
+`PlatformEnv.desktop.kt`:`override val isDebug: Boolean = System.getenv("ARCO_DEBUG") == "1"`。
+
+## 4. ArcoLog.desktop:debug 时额外落盘
+在既有 `println` **之后**追加文件 sink(不改变 stdout 行为):
+- 目录:`System.getenv("APPDATA")` + `\Arco\logs\`(取不到 APPDATA ⇒ 退 `System.getProperty("user.home")` + `\.arco\logs\`),
+  目录不存在则创建;创建失败**静默降级为只 println**(绝不让日志把 App 弄崩)。
+- 文件名:`arco-yyyy-MM-dd.log`(按天切)。
+- 格式:与 stdout **逐字相同**的一行(含时间戳/级别/标签)。
+- 🔴 只在 `ArcoRuntime.platform.isDebug == true` 时写文件;release 一个字节都不写。
+  (若 `ArcoRuntime.platform` 在该文件里不便引用,可直接用 `System.getenv("ARCO_DEBUG") == "1"`,语义等价,二选一。)
+- 🔴 保留最近 **7** 个日志文件:每次新建当天文件时,顺手删掉同目录下更早的 `arco-*.log`(只删匹配该模式的)。
+- 🔴 写入必须**线程安全且不抛异常**:用 `synchronized` + `runCatching` 包住全部 I/O;
+  writer 懒初始化并复用(不要每条日志 open/close)。
+- `w(tag, msg, throwable)` 也要落盘(带异常摘要)。
+
+[改前闸门] `git diff --quiet -- <4 个文件>`;非 0 ⇒ 停手贴 diff + 探针 blocked + 报主代理。
+[硬性禁止] 改 ArcoLog.android.kt / 改业务逻辑 / 在 release 路径写文件 / 顺手改其它 actual /
+  给日志加新依赖 / 改 strings.xml。
+[验收门槛] 本工程约定:**子代理不跑 gradlew**。自检(写进探针):
+  ① `grep -n "val isDebug" PlatformEnv.kt PlatformEnv.android.kt PlatformEnv.desktop.kt` ⇒ 三处都有;
+  ② `grep -n "FLAG_DEBUGGABLE" PlatformEnv.android.kt` ⇒ 1 处;
+  ③ `grep -n "ARCO_DEBUG" PlatformEnv.desktop.kt` ⇒ 1 处;
+  ④ `grep -n "arco-" ArcoLog.desktop.kt` ⇒ 文件名模式存在;
+  ⑤ `grep -c "runCatching" ArcoLog.desktop.kt` ≥ 1(所有 I/O 有兜底);
+  ⑥ `grep -n "println" ArcoLog.desktop.kt` ⇒ **仍然保留**(stdout 行为不变)。
+[提交] `git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <4 个精确路径>`;🔴 严禁 `git add -A`;🔴 严禁任何 git 写操作。
+[增量落盘] 探针开工 doing;PlatformEnv 三处改完更新一次;ArcoLog 改完更新一次;收工 done。
+[收工] 报告 ≤200 字:`T-LOG done。改动:<4 文件>。验证:自检六条。commit <hash>。问题:<一行或"无">。`
+[停止] 达标即停。派单外问题只登记一行。
