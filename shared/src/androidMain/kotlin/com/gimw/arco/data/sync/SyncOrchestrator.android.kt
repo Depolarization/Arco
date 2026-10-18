@@ -15,16 +15,20 @@ import com.gimw.arco.data.gateway.LevelFullInfoClient
 import com.gimw.arco.data.gateway.OwnRecordsClient
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.platform.appContextOf
 
 // 🔴 单例引用属平台状态，只放 androidMain（照 ArcoDatabase 范式）；jvmSharedMain 零 android import。
 @Volatile
 private var instance: SyncOrchestrator? = null
 
 actual fun createSyncOrchestrator(context: Any?): SyncOrchestrator {
-    require(context is Context) {
-        "Android 侧取 SyncOrchestrator 必须传 android.content.Context，实际=$context"
-    }
-    val app = context.applicationContext
+    // 🔴 与 CredentialStore / DeviceIdProvider / CloudResultStore / KeepAlive 同范式：`Any?` 容错
+    //    靠 appContextOf——传了用它的 applicationContext，没传用 ArcoApp 装 PlatformEnv 时记下的
+    //    applicationContext（壳没装才 fail-fast）。
+    // 🔴 2026-10-18 装机实测：原来这里是 `require(context is Context)`，而 W5d 把 GateViewModel 搬进
+    //    jvmSharedMain 后 AppGate.kt 的 `SyncOrchestrator.get()` 是无参调用 ⇒ Android 冷启动必崩
+    //    （release 包装机后才暴露：桌面端冒烟过，Android 端从没装过移植后的包）。
+    val app = appContextOf(context)
     return instance ?: synchronized(SyncOrchestrator) {
         instance ?: create(app).also { instance = it }
     }
