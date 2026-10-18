@@ -1,0 +1,73 @@
+[角色] 你是 L3-CLOUD 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin KMP + OkHttp + Supabase PostgREST + JUnit4。
+[必读] 先读探针 .task/progress/L3-CLOUD.md（开工写 doing，完成即更新，收工写 done）。
+    🔴🔴 **本单禁止运行 gradle**（本机 CLI 跑构建必挂起）：改完+自检即收工，构建与测试由主代理统一跑。
+    设计权威：`ARCO-跨窗口同步与端外天梯-设计方案-2026-10-18.md` §2.1（云侧）、§2.2（上报挂点）。
+    云侧**已上线**（2026-10-18 15:0x，表 arco_ladder_scores + 3 RPC，见 `.agent_work/ladder.sql` §1-§3）。
+
+[独占文件] 只有这些可改：
+  1) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudGateway.kt
+  2) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudBaseGateway.kt
+  3) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/SyncOrchestrator.kt （只许动合并上行 work 块内、以及新增 ladder 相关 import）
+  4) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/settings/SettingsPreferences.kt （只许加 ladderVisible）
+  5) shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/cloud/CloudBaseGatewayTest.kt
+  6) .agent_work/ladder.sql （只许给 arco_ladder_ranking 加 p_include_uid 参数与自测；§1-§3 其它行禁止动）
+
+[背景] 已查证事实（主代理实测）：
+- `CloudBaseGateway` 有 `private suspend fun <T> call(gameUid, op: suspend (CloudToken)->T)` 票券包装（401 自动换票重放一次，op 必须幂等）；
+  `uploadNew/downloadCloudData` 等方法的 OkHttp 构造与 header 写法**照抄**（读文件，别猜）。常量区已有 TABLE_* 与 MESSAGE_*。
+- 三个 RPC 已上线（SECURITY DEFINER）：
+  · `arco_submit_ladder_score(p_season text, p_score bigint)` → void（**成功=HTTP 200 或 204，两者都算成功**——热度 workflow 踩过只认 200 的坑）
+  · `arco_set_ladder_visibility(p_visible boolean)` → void（同上）
+  · `arco_ladder_ranking(p_season text, p_limit int, p_before_score bigint, p_before_uid text)` → setof(game_uid text, score bigint, updated_at timestamptz)
+- 🔴 读榜是**公开**的（RLS select=true，anon 可读）⇒ `fetchLadderRanking` **不走** call(gameUid)/不带用户票，只用 anon key 头（看网关现有请求构造里 apikey 头的来源）。
+- 本地分数源：`LocalRepository.observeTierScores(gameUid): Flow<List<TierScoreEntity>>`（TierScoreEntity 有 seasonKey/endScore/computedAtMs）。
+- `SyncOrchestrator` 的合并上行 work 块（S1-MECH 改造后）结构：`UploadMerger.schedule { pending→listSeasons→cloud.uploadNew(...)→ if ok { markMatchesCloudSynced; record; setLastCloudSyncAtMs } }`。
+
+[要做什么]
+  A) CloudGateway.kt 接口新增（KDoc 写清「何时调/失败语义」）：
+     ```kotlin
+     data class LadderRow(val gameUid: String, val score: Long, val updatedAtIso: String?)
+     suspend fun submitLadderScore(gameUid: String, seasonKey: String, score: Long): Boolean
+     suspend fun setLadderVisibility(gameUid: String, visible: Boolean): Boolean
+     suspend fun fetchLadderRanking(seasonKey: String, limit: Int = 100, beforeScore: Long? = null, beforeUid: String? = null, includeUid: String? = null): List<LadderRow>
+     ```
+     （LadderRow 放本文件或同包新文件均可；接口默认实现不要编造，全部由 CloudBaseGateway 实现。）
+  B) CloudBaseGateway.kt 实现三方法：
+     - 写路（submit/visibility）：`call(gameUid) { token -> POST {SUPABASE_URL}/rest/v1/rpc/<name>，body JSON }`；
+       **判据 200|204 都算成功**；非 2xx 记 ArcoLog.w 并返回 false（不抛、不影响调用方 SyncOutcome）。
+     - 读路（fetchLadderRanking）：**不带用户票**，只带 apikey（anon）头；POST /rest/v1/rpc/arco_ladder_ranking，
+       body: {"p_season":..., "p_limit":..., "p_before_score":..., "p_before_uid":..., "p_include_uid":...}（null 字段直接省略或传 null 均可，
+       但**不要**把 limit 传超过 100——服务端会钳，客户端也别滥用）。
+       响应 JSON 数组 → List<LadderRow>；解析失败返回 emptyList 并 ArcoLog.w。
+     - 常量：RPC 名用 const val 集中（照 TABLE_* 风格）。
+  C) SettingsPreferences.kt：加 `val ladderVisible: Flow<Boolean>`（键 `ladder_visible`，缺失 ⇒ **true**）+ `suspend fun setLadderVisible(v: Boolean)`；
+     KDoc 写清与「云端备份」的耦合（备份关 ⇒ 有效值恒 false，判定在 UI/上层，不改本 Flow 语义）。
+  D) SyncOrchestrator.kt：合并上行 work 块里，**uploadNew 成功之后**追加天梯上报（best-effort）：
+     ```kotlin
+     if (settings.ladderVisible.first()) {
+         runCatching {
+             local.observeTierScores(gameUid).first().forEach { row ->
+                 cloud.submitLadderScore(gameUid, row.seasonKey, row.endScore)
+             }
+         }.onFailure { ArcoLog.w(TAG, "ladder submit failed", it) }
+     }
+     ```
+     规则：① 只在 cloudResult.ok 分支内（上行成功才报分，避免「备份失败但榜单更新」的不一致）；② 失败只 ArcoLog.w，
+     **不写 CloudResultStore**（UI 的云状态行只代表战绩备份，别被榜单污染）；③ 每次上报**全部有分的赛季**（1-2 行，服务端幂等 upsert）。
+  E) .agent_work/ladder.sql：给 `arco_ladder_ranking` 加 `p_include_uid text DEFAULT NULL`：
+     - 语义：p_include_uid 非空时，若该 uid 的行**不在**本页结果里，则**追加到结果尾部**（不改排序、不改 limit 语义——尾部追加行不受 limit 约束）；
+     - 实现建议：函数体改为 plpgsql 或 sql + `union all` 包装（保持 visible 过滤；被 include 的行也必须是 visible=true 才返回）；
+     - 自测段（§4）补一组：造 5 行可见 + 1 行不可见，`p_include_uid` 指向第 5 行 ⇒ 结果 = 本页 N 行 + 追加 1 行；指向不可见行 ⇒ 不追加；
+     - 🔴 只许改这一个函数与对应自测，§1/§2/§3.1/§3.2 一行不动；改完在文件头「变更记录」注释里加一行（日期+原因）。
+  F) CloudBaseGatewayTest.kt：照现有 mock-server 范式给三个新方法各写 1-2 个用例（成功 204/200、非 2xx 返回 false、ranking 解析）。
+
+[改前闸门] `git diff --quiet -- <六个文件>`；非 0 → 停手报 blocked。
+[硬性禁止] 跑 gradle / 改其它文件 / 动 arco_matches 相关上行逻辑 / 动 S1 的合并窗口语义 / git add -A / 对线上库执行任何 SQL（SQL 由主代理审后应用）。
+[验收门槛] 自检（输出贴探针）：
+  - `grep -n "arco_submit_ladder_score\|arco_set_ladder_visibility\|arco_ladder_ranking" -r shared/src | wc -l` ≥ 6；
+  - `grep -n "200\b.*204\|204.*200" CloudBaseGateway.kt` 能看到双判据；
+  - `git diff --stat` 只含这六个文件。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确路径>；分 2 条 commit（云侧 SQL / 客户端）。
+[增量落盘] 探针 doing → A/B → C/D → E → F 每段更新。
+[收工] 探针 done + 报告 ≤180 字（结论 + commit hash + 关键判据输出）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

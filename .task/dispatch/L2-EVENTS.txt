@@ -1,0 +1,59 @@
+[角色] 你是 L2-EVENTS 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin + Compose Desktop（1.8.2）+ Android Activity 生命周期。
+[必读] 先读你的探针 .task/progress/L2-EVENTS.md（开工写 doing，完成即更新，收工写 done）。
+    🔴🔴 **本单禁止运行 gradle**（环境里 CLI 跑构建必然挂起）：改完+自检 grep 即收工，构建与测试由主代理统一跑。
+[独占文件] 只有这两个可改，其它一律不碰：
+  1) desktop/src/main/kotlin/com/gimw/arco/desktop/Main.kt
+  2) app/src/main/java/com/gimw/arco/MainActivity.kt
+
+[背景] 已查证事实（主代理 2026-10-18 实测）：
+- 共享入口已存在：`com.gimw.arco.data.sync.EventSyncTrigger.fromEvent()`（suspend，jvmSharedMain，S1-UI 抽出）：
+  内部做 10min 事件冷却（shouldTriggerEventSync）+ 先落时间戳 + `SyncOrchestrator.get().sync(force = false)`。
+  冷却未过时静默 return。两端壳**各只需 3-5 行**调它，不接触 GateViewModel。
+- 桌面：`Main.kt` 的结构是 `Window(...) { ... ArcoTheme { DesktopShellRoot(...) } }`；DesktopShellRoot 就在 Window 内容里
+  ⇒ 可直接用 `WindowScope.window`（ComposeWindow，本质 AWT Window）。壳里已有范式：`LaunchedEffect`/`DisposableEffect`
+  绑窗口生命周期（见 SyncTicker 与其注释），照抄风格。
+- 安卓：`MainActivity` 是裸 `ComponentActivity` + `setContent { ArcoTheme { AppGate() } }`，`enableEdgeToEdge()`。
+  工程已依赖 androidx.lifecycle（lifecycle-runtime-ktx/Compose 均在用，直接 import 即可）。
+- 启动路径不受事件冷却约束（`GateViewModel.autoSync(fromEvent=false)` 永远放行）；本单两个钩子只加「回前台」这一次触发。
+
+[要做什么]：
+  A) MainActivity.kt：`onCreate` 里（setContent 之后）加：
+     ```kotlin
+     lifecycle.addObserver(LifecycleEventObserver { _, event ->
+         if (event == Lifecycle.Event.ON_RESUME) {
+             lifecycleScope.launch { EventSyncTrigger.fromEvent() }
+         }
+     })
+     ```
+     需要的 import：androidx.lifecycle.Lifecycle、LifecycleEventObserver、lifecycleScope、kotlinx.coroutines.launch、com.gimw.arco.data.sync.EventSyncTrigger。
+     注释写清：冷启动首帧也会触发一次 ON_RESUME ⇒ EventSyncTrigger 与启动路径由 SyncOrchestrator 的 runMutex 单飞去重，无双重同步。
+  B) Main.kt：在 `DesktopShellRoot` 内（SyncTicker 旁边）加桌面焦点监听：
+     ```kotlin
+     val scope = rememberCoroutineScope()
+     DisposableEffect(Unit) {
+         val l = object : java.awt.event.WindowFocusListener {
+             override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
+                 scope.launch { EventSyncTrigger.fromEvent() }
+             }
+             override fun windowLostFocus(e: java.awt.event.WindowEvent?) = Unit
+         }
+         window.addWindowFocusListener(l)
+         onDispose { window.removeWindowFocusListener(l) }
+     }
+     ```
+     注意：DisposableEffect 放在 DesktopShellRoot 的组合作用域（该函数在 Window 内容内，`window` 可见；若编译器提示不可见，
+     把监听内联进 `Window(...)` 的内容 lambda 顶层，行文不变）。`rememberCoroutineScope` import 若缺则补。
+     🔴 只监听 focusGained，不监听 focusLost；不监听 minimize/restore 之类——还原窗口天然伴随 focusGained。
+  C) 两处注释都写「这是什么、为什么、与冷却的关系」三要素，风格对齐壳里现有中文注释。
+  D) 不收尾任何其它东西；不许「顺手」加窗口关闭冲刷、开机自启等 spec 明确 Non-Goal 的东西。
+
+[改前闸门] `git diff --quiet -- desktop/src/main/kotlin/com/gimw/arco/desktop/Main.kt app/src/main/java/com/gimw/arco/MainActivity.kt`；非 0 → 停手报 blocked。
+[硬性禁止] 跑 gradle（任何任务） / 改其它文件 / 动 EventSyncTrigger 或 SyncOrchestrator / git add -A。
+[验收门槛] 你自检（提交前把输出贴探针）：
+  - grep -n "EventSyncTrigger" 两个文件各有 ≥1 处调用；
+  - grep -rn "focusLost\|windowLostFocus" Main.kt 确认只空实现不做动作；
+  - git diff --stat 只有这两个文件。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <两个精确路径>；一条 commit。
+[增量落盘] 探针 doing → 写完 A/B 即更新 → 收工 done。
+[收工] 探针 done + 报告 ≤150 字（结论 + commit hash + diff --stat 行）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。
