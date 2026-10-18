@@ -491,6 +491,13 @@ class SyncOrchestrator internal constructor(
                     if (restoreOutcome !is CloudRestoreOutcome.Failed) {
                         settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
                     }
+                    // 端外天梯上报（方案 §2.2：唯一挂点 = 合并上行成功之后；recomputeRanks 已在上方跑完，
+                    // 本地 tier_scores 此刻是全工程最新的）。
+                    // 🔴 三条纪律：
+                    //   ① 只在 cloudResult.ok 分支内——「备份失败但榜单更新」是不一致，宁可不报；
+                    //   ② 失败只 ArcoLog.w，**绝不写 cloudResults**（UI 云状态行只代表战绩备份）；
+                    //   ③ 全部有分赛季逐行报（正常 1-2 行），服务端是幂等 upsert。
+                    reportLadderScores(gameUid)
                 } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
                     // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
                     ArcoLog.w(TAG, "Cloud upload failed: ${cloudResult.message}")
@@ -532,6 +539,29 @@ class SyncOrchestrator internal constructor(
         )
 
         return SyncOutcome.Success(fetched, inserted, oldestAgeDays, startedMs)
+    }
+
+    /**
+     * 端外天梯分数上报（方案 §2.2，best-effort，**不改变 SyncOutcome**）。
+     *
+     * 🔴 只在「合并上行成功」之后被调用一次，且调用点已确认云端备份为开 ⇒ 这里只剩上榜开关一判。
+     *    失败一律吞成一条 `ArcoLog.w`：榜单是社交功能，绝不该把战绩备份的成功/失败判定搅浑。
+     *
+     * 逐行报全部有分赛季（正常 1-2 行）：服务端 `arco_submit_ladder_score` 是幂等 upsert，
+     * 重复上报同一 (game_uid, season_key) 只会覆盖成同值。
+     */
+    private suspend fun reportLadderScores(gameUid: String) {
+        try {
+            if (!settings.ladderVisible.first()) return
+            val rows = local.observeTierScores(gameUid).first()
+            rows.forEach { row ->
+                cloud.submitLadderScore(gameUid, row.seasonKey, row.endScore)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "ladder submit failed", e)
+        }
     }
 
     /**

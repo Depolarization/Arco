@@ -4,16 +4,21 @@ import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.domain.ArcoConstants
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -23,6 +28,23 @@ import org.junit.Test
  * 由「Disabled 一票不发」「401 只重取一张票」两类用例替代。
  */
 class CloudBaseGatewayTest {
+
+    /** 天梯 RPC 走本类自带 OkHttp（`CloudBaseHttp` 无 RPC 路）⇒ 这三段用真 MockWebServer 打桩。 */
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun gateway(tokens: CloudTokens = FakeTokens()): CloudBaseGateway =
+        CloudBaseGateway(FakeHttp(), tokens, baseUrl = server.url("").toString().trimEnd('/'))
 
     private class FakeHttp : CloudBaseHttp {
         var unauthorizedTimes = 0
@@ -433,6 +455,165 @@ class CloudBaseGatewayTest {
 
         val empty = emptyMap<String, Any?>()
         assertNull(mapPublicGameRow(empty))
+    }
+
+    // ------------------------------------------------------------------ 端外天梯 · 上报
+
+    @Test
+    fun ladderSubmit_204_isSuccess() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(gateway().submitLadderScore(GAME_UID, "4.2", 12345L))
+
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("${ArcoConstants.SUPABASE_REST_PREFIX}/rpc/arco_submit_ladder_score", req.path)
+        assertEquals("写路必须带用户票", "Bearer jwt-1", req.getHeader("Authorization"))
+        assertEquals(ArcoConstants.SUPABASE_ANON_KEY, req.getHeader("apikey"))
+        val body = req.body.readUtf8()
+        assertTrue(body, body.contains("\"p_season\":\"4.2\""))
+        assertTrue(body, body.contains("\"p_score\":12345"))
+    }
+
+    /** 🔴 判据回归：void RPC 成功既可能是 204 也可能是 200（热度 workflow 踩过「只认 200」的坑）。 */
+    @Test
+    fun ladderSubmit_200_isAlsoSuccess() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(""))
+        assertTrue(gateway().submitLadderScore(GAME_UID, "4.2", 7L))
+    }
+
+    @Test
+    fun ladderSubmit_500_returnsFalse_andNeverThrows() = runTest {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"boom"}"""))
+        assertFalse(gateway().submitLadderScore(GAME_UID, "4.2", 7L))
+        assertEquals("失败绝不重试（上报是幂等的，重试交由下一轮合并上行）", 1, server.requestCount)
+    }
+
+    @Test
+    fun ladderSubmit_401_refetchesOneTicket_andReplaysOnce() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(204))
+        val tokens = FakeTokens()
+        assertTrue(gateway(tokens).submitLadderScore(GAME_UID, "4.2", 7L))
+        assertEquals("首张 + 重取一张", 2, tokens.calls)
+        assertEquals(1, tokens.invalidations)
+    }
+
+    @Test
+    fun ladderSubmit_still401AfterRefetch_returnsFalse() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(401))
+        val tokens = FakeTokens()
+        assertFalse(gateway(tokens).submitLadderScore(GAME_UID, "4.2", 7L))
+        assertEquals("绝不重试风暴：两次封顶", 2, tokens.calls)
+    }
+
+    /** 拿不到票 ⇒ 一个请求都不发（与 uploadNew 同级纪律）。 */
+    @Test
+    fun ladderSubmit_noTicket_sendsNothing_andReturnsFalse() = runTest {
+        val ok = gateway(FakeTokens(token = null)).submitLadderScore(GAME_UID, "4.2", 7L)
+        assertFalse(ok)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun ladderVisibility_sendsPVisible_andAccepts204() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(gateway().setLadderVisibility(GAME_UID, false))
+
+        val req = server.takeRequest()
+        assertEquals("${ArcoConstants.SUPABASE_REST_PREFIX}/rpc/arco_set_ladder_visibility", req.path)
+        assertEquals("Bearer jwt-1", req.getHeader("Authorization"))
+        val body = req.body.readUtf8()
+        assertTrue(body, body.contains("\"p_visible\":false"))
+    }
+
+    @Test
+    fun ladderVisibility_403_returnsFalse() = runTest {
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertFalse(gateway().setLadderVisibility(GAME_UID, true))
+    }
+
+    // ------------------------------------------------------------------ 端外天梯 · 读榜
+
+    /** 🔴 读榜是公开的（RLS select=true）⇒ 不带用户票，只带 apikey。 */
+    @Test
+    fun ladderRanking_parsesRows_withoutUserTicket() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(
+            """[{"game_uid":"1","score":900,"updated_at":"2026-10-18T10:00:00+00:00"},
+                {"game_uid":"2","score":800,"updated_at":"2026-10-18T09:00:00+00:00"}]""",
+        ))
+
+        val rows = gateway().fetchLadderRanking("4.2")
+
+        assertEquals(2, rows.size)
+        assertEquals("1", rows[0].gameUid)
+        assertEquals(900L, rows[0].score)
+        assertEquals("2026-10-18T10:00:00+00:00", rows[0].updatedAtIso)
+        assertEquals(800L, rows[1].score)
+
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("${ArcoConstants.SUPABASE_REST_PREFIX}/rpc/arco_ladder_ranking", req.path)
+        assertEquals(ArcoConstants.SUPABASE_ANON_KEY, req.getHeader("apikey"))
+        assertNull("读榜绝不能带用户票", req.getHeader("Authorization"))
+    }
+
+    @Test
+    fun ladderRanking_clampsLimit_andOmitsNullParams() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        gateway().fetchLadderRanking("4.2", limit = 9999)
+
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"p_limit\":100"))
+        assertFalse(body, body.contains("p_before_score"))
+        assertFalse(body, body.contains("p_before_uid"))
+        assertFalse(body, body.contains("p_include_uid"))
+    }
+
+    @Test
+    fun ladderRanking_sendsKeysetCursorAndIncludeUid() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        gateway().fetchLadderRanking("4.2", limit = 20, beforeScore = 300L, beforeUid = "u1", includeUid = "me")
+
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"p_limit\":20"))
+        assertTrue(body, body.contains("\"p_before_score\":300"))
+        assertTrue(body, body.contains("\"p_before_uid\":\"u1\""))
+        assertTrue(body, body.contains("\"p_include_uid\":\"me\""))
+    }
+
+    @Test
+    fun ladderRanking_malformedBody_yieldsEmptyAndDoesNotThrow() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{not json"))
+        assertTrue(gateway().fetchLadderRanking("4.2").isEmpty())
+    }
+
+    @Test
+    fun ladderRanking_500_yieldsEmptyAndDoesNotThrow() = runTest {
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertTrue(gateway().fetchLadderRanking("4.2").isEmpty())
+    }
+
+    @Test
+    fun ladderRanking_skipsRowsMissingUidOrScore() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(
+            """[{"score":10},{"game_uid":"3"},{"game_uid":"4","score":40,"updated_at":null}]""",
+        ))
+        val rows = gateway().fetchLadderRanking("4.2")
+        assertEquals(1, rows.size)
+        assertEquals("4", rows[0].gameUid)
+        assertEquals(40L, rows[0].score)
+        assertNull(rows[0].updatedAtIso)
+    }
+
+    @Test
+    fun mapLadderRow_keepsStringUidAndRejectsBadShapes() {
+        assertNotNull(mapLadderRow(buildJsonObject {
+            put("game_uid", "888"); put("score", 777); put("updated_at", "2026-10-18T00:00:00Z")
+        }))
+        assertNull(mapLadderRow(buildJsonObject { put("score", 1L) }))
+        assertNull(mapLadderRow(buildJsonObject { put("game_uid", "888") }))
+        assertNull(mapLadderRow(buildJsonObject { put("game_uid", "888"); put("score", "abc") }))
     }
 
     // ------------------------------------------------------------------ helpers

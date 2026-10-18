@@ -17,6 +17,9 @@ const val DEFAULT_BOUNDARY_HOUR = 4
 /** R-06：「忽略完成对局」默认打开——只影响可见性，本地/云端照常存储、照常上传。 */
 const val DEFAULT_IGNORE_FINISHED = true
 
+/** 端外天梯上榜开关默认开（方案 §2.5：用户没表态过就默认上榜，反隐私设计要先动它）。 */
+const val DEFAULT_LADDER_VISIBLE = true
+
 class SettingsPreferences internal constructor() {
 
     private val store = ArcoDataStores.settings
@@ -95,6 +98,25 @@ class SettingsPreferences internal constructor() {
     suspend fun setLastEventSyncAtMs(atMs: Long) {
         store.edit { prefs -> prefs[Keys.LAST_EVENT_SYNC_AT] = atMs }
     }
+
+    /**
+     * 端外天梯上榜开关（方案 §2.5）；键缺失 ⇒ 默认 [DEFAULT_LADDER_VISIBLE]（true，开榜）。
+     *
+     * 🔴 **与「云端备份」的耦合刻意不在本 Flow 内做**：云端备份关 ⇒ 有效值恒为 false，
+     *    但那是**产品语义（UI 置灰 + 客户端补一次下榜 RPC）**，判定归上层，别把两个独立开关
+     *    在持久层揉成一个值——否则用户重新打开备份时会连同他当初的选择一起被抹掉。
+     *    本 Flow 只如实反映「用户选了什么」，读取方负责 `cloudBackupEnabled && ladderVisible` 的合取。
+     *
+     * 🔴 本开关**不直接写云**：它是本地偏好，切换时由 UI 直连 `CloudGateway.setLadderVisibility`
+     *    （可见性专线，不受同步窗口 / 合并上行门控）。
+     */
+    val ladderVisible: Flow<Boolean> = store.data.map { prefs ->
+        prefs[Keys.LADDER_VISIBLE] ?: DEFAULT_LADDER_VISIBLE
+    }
+
+    suspend fun setLadderVisible(value: Boolean) {
+        store.edit { prefs -> prefs[Keys.LADDER_VISIBLE] = value }
+    }
 }
 
 private object Keys {
@@ -107,6 +129,9 @@ private object Keys {
     val CLOUD_SYNC_INTERVAL_DAYS = intPreferencesKey("cloud_sync_interval_days")
     val CLOUD_BACKUP_ENABLED = booleanPreferencesKey("cloud_backup_enabled")
     val LAST_EVENT_SYNC_AT = longPreferencesKey("last_event_sync_at")
+
+    /** 端外天梯上榜开关（方案 §2.5）；缺失 ⇒ [DEFAULT_LADDER_VISIBLE]。 */
+    val LADDER_VISIBLE = booleanPreferencesKey("ladder_visible")
 
     /** 动态键：每个 gameUid 一条上次云端同步时刻。 */
     fun cloudSyncAt(gameUid: String) = longPreferencesKey("cloud_sync_at_$gameUid")

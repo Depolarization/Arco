@@ -4,11 +4,23 @@ import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.domain.ArcoConstants
+import com.gimw.arco.platform.ArcoLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Supabase PostgREST 网关（规格 §4.2 / §4.2.1 / §5.6 / §12.5）——`CloudGateway` 的真实现。
@@ -28,6 +40,13 @@ import kotlinx.serialization.json.put
 class CloudBaseGateway(
     private val http: CloudBaseHttp,
     private val tokens: CloudTokens = CloudAccess.Shared,
+    /**
+     * 🔴 天梯 RPC 走**本类自带**的 OkHttp 调用（`CloudBaseHttp` 只有 insert/select 两条表路，没有 RPC 路），
+     * 因此这里自带 baseUrl + client 两条带默认值的构造参数：生产取 Supabase 常量、单测注入 MockWebServer，
+     * 既不改既有调用点（全部具名/位置参数都在前两位），也不让单测碰外网。
+     */
+    private val baseUrl: String = ArcoConstants.SUPABASE_URL,
+    private val client: OkHttpClient = CloudBaseHttpImpl.defaultClient(),
 ) : CloudGateway {
 
     companion object {
@@ -36,6 +55,11 @@ class CloudBaseGateway(
         const val TABLE_ACCOUNTS = "arco_accounts"
         const val TABLE_SEASONS = "arco_seasons"
         const val TABLE_PUBLIC_GAMES = "arco_public_games"
+
+        /** 端外天梯三个 RPC（照 TABLE_* 风格集中，URL 拼装处不写字面量）。 */
+        const val RPC_SUBMIT_LADDER_SCORE = "arco_submit_ladder_score"
+        const val RPC_SET_LADDER_VISIBILITY = "arco_set_ladder_visibility"
+        const val RPC_LADDER_RANKING = "arco_ladder_ranking"
 
         const val MESSAGE_DISABLED = "cloud_disabled"
         const val MESSAGE_NOTHING_TO_UPLOAD = "nothing_to_upload"
@@ -48,7 +72,16 @@ class CloudBaseGateway(
 
         /** 单次下行分页上限：只防「网关忽略 limit ⇒ 死循环」。 */
         const val MAX_PAGES = 1_000
+
+        /** 读榜单页上限：服务端也钳到 [1,100]，客户端先钳一道免得多传无意义的数。 */
+        const val LADDER_RANKING_MAX_LIMIT = 100
+
+        private const val TAG = "ArcoCloud"
+
+        private const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
     }
+
+    private val rpcJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /**
      * 带票执行 [op]；票被网关拒（[CloudException.Unauthorized]）就作废重取一张、**只重放一次**。
@@ -141,6 +174,135 @@ class CloudBaseGateway(
         } catch (e: CloudException) {
             PublicGamesResult(ok = false, message = e.message)
         }
+    }
+
+    // ------------------------------------------------------------------ 端外天梯（方案 A：客户端自算上报）
+
+    /**
+     * 上报本人分数。云侧是幂等 upsert ⇒ 401 换票后重放一次（[call]）也不会写出重复行。
+     */
+    override suspend fun submitLadderScore(gameUid: String, seasonKey: String, score: Long): Boolean =
+        postRpcVoid(
+            gameUid,
+            RPC_SUBMIT_LADDER_SCORE,
+            buildJsonObject {
+                put("p_season", seasonKey)
+                put("p_score", score)
+            },
+            "submit ladder score",
+        )
+
+    /** 上榜开关（§2.5 可见性专线）：同样幂等（整表置一个布尔）。 */
+    override suspend fun setLadderVisibility(gameUid: String, visible: Boolean): Boolean =
+        postRpcVoid(
+            gameUid,
+            RPC_SET_LADDER_VISIBILITY,
+            buildJsonObject { put("p_visible", visible) },
+            "set ladder visibility",
+        )
+
+    /**
+     * 读榜：🔴 **不带用户票**，只带 anon（apikey）头——榜单是公开的（RLS `select=true`），
+     * 未登录也得能看。null 参数直接不出现在 body 里（PostgREST 对 RPC 缺参数按默认值填）。
+     */
+    override suspend fun fetchLadderRanking(
+        seasonKey: String,
+        limit: Int,
+        beforeScore: Long?,
+        beforeUid: String?,
+        includeUid: String?,
+    ): List<LadderRow> {
+        val body = buildJsonObject {
+            put("p_season", seasonKey)
+            put("p_limit", limit.coerceIn(1, LADDER_RANKING_MAX_LIMIT))
+            beforeScore?.let { put("p_before_score", it) }
+            beforeUid?.let { put("p_before_uid", it) }
+            includeUid?.let { put("p_include_uid", it) }
+        }
+        return try {
+            when (val element = executeRpc(RPC_LADDER_RANKING, body, jwt = null, anonOnly = true)) {
+                is JsonArray -> element.mapNotNull { (it as? JsonObject)?.let(::mapLadderRow) }
+                // 空榜时 PostgREST 回 `[]`；回非数组 = 协议变了，宁可空榜也不给上层半个结构。
+                else -> {
+                    ArcoLog.w(TAG, "ladder ranking: unexpected rpc body, treat as empty")
+                    emptyList()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "ladder ranking fetch failed", e)
+            emptyList()
+        }
+    }
+
+    /**
+     * void 写路的统一壳：**200|204 都算成功**（🔴 2026-10-18 热度 workflow 踩过「只认 200」的坑）。
+     * 其余一律吞成 `false` + `ArcoLog.w`——调用方是 best-effort 挂点，异常绝不能冒到同步主链路。
+     */
+    private suspend fun postRpcVoid(
+        gameUid: String,
+        rpc: String,
+        body: JsonObject,
+        what: String,
+    ): Boolean = try {
+        call(gameUid) { token -> executeRpc(rpc, body, jwt = token.jwt, anonOnly = false) }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: CloudException.Disabled) {
+        // 没票 = 未登录 / 凭据不可得，正常状态不必 warn（与 uploadNew 的 Disabled 同级处理）。
+        ArcoLog.i(TAG, "ladder $what skipped: cloud channel disabled")
+        false
+    } catch (e: Exception) {
+        ArcoLog.w(TAG, "ladder $what failed", e)
+        false
+    }
+
+    /**
+     * `POST {baseUrl}/rest/v1/rpc/{rpc}`。
+     *
+     * 头与 [CloudBaseHttpImpl.authenticate] 同款：`apikey` + `Accept` + `Content-Type`；
+     * [anonOnly]=true（读榜）时**不**带 `Authorization`。
+     *
+     * 🔴 异常消息脱敏（同 CloudBaseHttpImpl）：不外传 URL / JWT / 响应原文。
+     */
+    private suspend fun executeRpc(
+        rpc: String,
+        body: JsonObject,
+        jwt: String?,
+        anonOnly: Boolean,
+    ): JsonElement = withContext(Dispatchers.IO) {
+        val builder = Request.Builder()
+            .url(baseUrl + ArcoConstants.SUPABASE_REST_PREFIX + "/rpc/" + rpc)
+            .header("apikey", ArcoConstants.SUPABASE_ANON_KEY)
+            .header("Accept", "application/json")
+            .header("Content-Type", JSON_MEDIA_TYPE)
+        if (!anonOnly && jwt != null) {
+            builder.header("Authorization", "Bearer $jwt")
+        }
+        val request = builder.post(body.toString().toRequestBody(JSON_MEDIA_TYPE.toMediaType())).build()
+        try {
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                // 🔴 void RPC 成功 = 204（也有 200）——两者都必须收，否则报成功会被误判成失败。
+                if (response.code != 200 && response.code != 204) throw classifyRpcStatus(response.code)
+                if (text.isBlank()) JsonObject(emptyMap())
+                else runCatching { rpcJson.parseToJsonElement(text) }.getOrElse { JsonObject(emptyMap()) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CloudException) {
+            throw e
+        } catch (e: Exception) {
+            throw CloudException.Transport(null)
+        }
+    }
+
+    /** 写路 401/403 归一为 [CloudException.Unauthorized]（换票重放只认这一个信号）。 */
+    private fun classifyRpcStatus(status: Int): CloudException = when (status) {
+        401, 403 -> CloudException.Unauthorized
+        else -> CloudException.Transport(status)
     }
 
     // ------------------------------------------------------------------ 写：唯一出口
@@ -276,4 +438,21 @@ private fun textOf(value: Any?): String? = when (value) {
     null -> null
     is String -> value
     else -> value.toString()
+}
+
+/**
+ * 天梯 RPC 行 → [LadderRow]；`game_uid` / `score` 缺一或类型不对即整行丢弃
+ * （主键 / 分数是这一行仅有的意义，残行进不了 UI）。
+ *
+ * `updated_at` 允许缺失或为 JSON null（服务端 timestamptz 理论上必有，容错不猜值）。
+ */
+internal fun mapLadderRow(obj: JsonObject): LadderRow? {
+    val uid = (obj["game_uid"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: (obj["game_uid"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        ?: return null
+    val score = (obj["score"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return null
+    val updatedAt = (obj["updated_at"] as? JsonPrimitive)
+        ?.takeIf { it.isString || it.content != "null" }
+        ?.content
+    return LadderRow(gameUid = uid, score = score, updatedAtIso = updatedAt)
 }
