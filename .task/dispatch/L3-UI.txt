@@ -1,0 +1,79 @@
+[角色] 你是 L3-UI 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin + Compose Multiplatform（androidMain/desktopMain 各自导航）。
+[必读] 先读探针 .task/progress/L3-UI.md（开工写 doing，完成即更新，收工写 done）。
+    🔴🔴 **本单禁止运行 gradle**：改完+自检即收工，构建与测试由主代理统一跑。
+    设计权威：`ARCO-跨窗口同步与端外天梯-设计方案-2026-10-18.md` §2.2（展示页）、§2.5（开关+披露）。
+    上游已完成：L1-CLOUD（云表+3 RPC 已上线）、L3-CLOUD（`CloudGateway.fetchLadderRanking/submitLadderScore/setLadderVisibility` +
+    `SettingsPreferences.ladderVisible` + 合并上行后报分；`arco_ladder_ranking` 已支持 `p_include_uid`）。
+
+[独占文件] 只有这些可改/新建：
+  1) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt （新建）
+  2) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt （新建）
+  3) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt （只加「上榜」开关行）
+  4) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/about/AboutScreen.kt （只加披露段）
+  5) shared/src/androidMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHost.kt
+  6) shared/src/desktopMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHostRoot.desktop.kt
+  7) shared/src/commonMain/composeResources/values/strings.xml
+  8) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/SyncOrchestrator.kt （只加一个委托方法，见 C）
+
+[背景] 已查证事实（主代理实测）：
+- 导航：两端各自 `private const val ROUTE_*` + `destinations` 列表 + `composable(ROUTE_X)` 注册。
+  照 `ROUTE_RANK` 全套抄一遍：常量、destinations 条目（图标建议 `Icons.Outlined.Leaderboard` 或 `EmojiEvents`，二选一且两端一致）、composable 注册。
+  底栏/侧栏宽度固定 4 项——加第 5 项后若拥挤，**不要**改布局算法，只按现有 `RAIL_BREAKPOINT`/权重逻辑自然排布。
+- 现有同类页参照：`ui/screens/rank/`（RankViewModel + RankScreen）——赛季选择、空态、错误态、列表样式全部照抄其范式。
+- 本地赛季源：`LocalRepository.listSeasons()`（或 `observeSeasons()`，读 RankViewModel 怎么取就怎么取）；
+  「当前赛季」判据与段位页同一套（`seasonCoversToday` / `show_start` 最近），**抽共享函数或直接复用段位页的既有函数**，不许另写一套。
+- 段位名+星换算：`com.gimw.arco.domain.rank.locate(score)` 已有。
+- 云端读榜：`CloudGateway.fetchLadderRanking(seasonKey, limit, beforeScore, beforeUid, includeUid)`（anon 可读，不需要登录态）。
+- `SettingsPreferences.ladderVisible`（Flow<Boolean>，默认 true）+ `setLadderVisible(v)`（L3-CLOUD 已加）。
+- MyScreen 的 `CloudSyncCard` 里已有「云端备份」Switch 行（S1-UI 加），**上榜开关加在它下面**。
+
+[要做什么]
+  A) LadderViewModel.kt（照 RankViewModel 范式，含 Contract/State 若该页范式需要）：
+     - `seasons: StateFlow<List<SeasonRow>>`（全部赛季，按 playStart 升序；含已结束）
+     - `selectedSeason: StateFlow<String?>`，默认 = 当前进行中赛季（复用段位页判据）；无赛季 ⇒ 空态
+     - `rows: StateFlow<List<LadderRow>>` + `myUid: String?`（当前账号 gameUid，用于高亮）
+     - `loading/error` 状态照 RankViewModel；`refresh()` = 只重拉榜单（**不触发战绩同步**）；`selectSeason(key)` = 切榜并重拉
+     - 首次进入 `init` 拉一次；`limit = 100`（服务端钳制上限，别传更大）；`includeUid = myUid`（「我的排名」尾部追加）
+  B) LadderScreen.kt：与段位页视觉一致（Card/列表行/空态/错误态照抄）：
+     - 顶部标题「端外天梯」+ 赛季选择器（全部赛季；已结束的项在标签后加「（已结束）」）
+     - 列表行：排名序号 / game_uid / 分数（大号）+ `locate(score)` 换算的段位名与星 / updated_at 相对时间（复用工程既有相对时间函数）
+     - 我的行高亮（背景色用 `MaterialTheme.colorScheme.primaryContainer.copy(alpha=…)` 或既有强调样式）
+     - 空态：「本赛季暂无上榜玩家」；错误态照抄段位页 + 重试
+     - 🔴 不显示昵称（决议：仅 UID）；不做分页加载更多（limit=100 足够，YAGNI）
+  C) SyncOrchestrator.kt：只加一个委托方法（给 MyScreen 用）：
+     ```kotlin
+     /** 上榜开关的云侧落点：直接调 RPC（不受同步门控——可见性是专线，spec §2.5）。失败只 ArcoLog.w。 */
+     suspend fun setLadderVisibility(visible: Boolean) {
+         val gameUid = auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid } ?: return
+         runCatching { cloud.setLadderVisibility(gameUid, visible) }
+             .onFailure { ArcoLog.w(TAG, "setLadderVisibility failed", it) }
+     }
+     ```
+     （`auth`/`cloud` 均为本类既有字段，读文件确认访问方式；不改其它任何行。）
+  D) MyScreen.kt：在「云端备份」行下方加「上榜」Switch 行（样式照抄备份行：整行 clickable + semantics Role.Switch）：
+     - 有效值 = `backupEnabled && ladderVisible`；`backupEnabled == false` ⇒ 开关**强制显示关**且**置灰不可点**，
+       小字「云端备份关闭时不可上榜」；`backupEnabled == true` ⇒ 可点，小字「关闭后你的段位分数将从端外天梯隐藏」
+     - 切换：`prefs.setLadderVisible(!ladderVisible)` + `scope.launch { SyncOrchestrator.get().setLadderVisibility(newValue) }`（best-effort）
+     - 🔴 把「云端备份」开关的关闭动作**补一条**：关备份时同时 `scope.launch { SyncOrchestrator.get().setLadderVisibility(false) }`（撤榜，spec §2.5）
+     - 不动备份行其它逻辑
+  E) AboutScreen.kt：加一段「端外天梯说明」（样式照抄相邻 about_* 段），文案键 `about_ladder_note_title/body`：
+     正文（照抄，勿改写）：「端外天梯的分数由各玩家客户端自行计算并上传。若某玩家在新赛季补传了包含旧赛季对局的数据，其旧赛季分数会重算，已结束赛季的排行榜也可能随之变动。我们以该赛季结束时的最终上报分数作为结算口径，但不保证其永久不变。」
+  F) 两个导航文件：ROUTE_LADDER = "ladder"、destination（label 用 `nav_ladder` = 「端外天梯」）、composable 注册到 LadderScreen。
+     🔴 两端常量/图标/文案保持一致；底栏第 5 项文案过长时用「天梯」（label 键仍 nav_ladder，两处同一个键，别写死中文）。
+  G) strings.xml：`nav_ladder`（端外天梯）、`ladder_title`（端外天梯）、`ladder_season_ended_suffix`（（已结束））、
+     `ladder_empty`（本赛季暂无上榜玩家）、`ladder_my_row`（我）、`my_ladder_visible_title`（上榜）、
+     `my_ladder_visible_summary`（关闭后你的段位分数将从端外天梯隐藏）、`my_ladder_blocked_summary`（云端备份关闭时不可上榜）、
+     `about_ladder_note_title`（端外天梯说明）、`about_ladder_note_body`（E 的正文）。
+
+[改前闸门] `git diff --quiet -- <8 个文件>`（新文件不存在即视为 clean）；非 0 → 停手报 blocked。
+[硬性禁止] 跑 gradle / 改 CloudGateway/CloudBaseGateway/SettingsPreferences（L3-CLOUD 的产物，已定稿）/ 改 HomeScreen/RecordsScreen /
+  动底栏布局算法 / 显示昵称 / 加分页加载 / git add -A。
+[验收门槛] 自检（输出贴探针）：
+  - `grep -c "ROUTE_LADDER" 两个导航文件` 各 ≥ 3（常量+destination+composable）；
+  - `grep -n "ladderVisible\|setLadderVisibility" MyScreen.kt SyncOrchestrator.kt` 能看到四处接线；
+  - 新增 strings 键逐个 `grep -rn "<键>"` 有使用处（无死键）；
+  - `git diff --stat` 只含本单文件 + 两个新文件。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确路径>；分 2 条（页面+VM / 开关+披露+导航+文案）。
+[增量落盘] 探针 doing → A/B → C/D → E/F/G 每段更新。
+[收工] 探针 done + 报告 ≤180 字（结论 + commit hash + 判据输出）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。
