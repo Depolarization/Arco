@@ -129,6 +129,19 @@ GRANT SELECT ON public.arco_ladder_scores TO anon, authenticated;
 -- §3.1 上报
 --   🔴 game_uid **不接受客户端入参**：从 arco_accounts(cloud_uid → game_uid) 反查。
 --      查不到 ⇒ 拒（未同步过的账号不许上榜，杜绝冒名写他人行）。
+--
+--   🔴 **归属闸的真实语义（2026-10-18 用户质疑后核实，务必按此理解）**
+--      反查对象是 `arco_accounts`，**不是 `arco_matches`**：本函数**不校验该玩家是否已有战绩**。
+--      但客户端侧 `CloudBaseGateway.uploadNew()` 里 `arco_accounts` 与 `arco_matches`
+--      是**同一个方法、同一个成功单元**（account 行甚至排在 matches 之后写），
+--      上行失败就整批不成功、下一轮重试会重写两条 ⇒ 实际不存在「账号已落库、战绩没落库」的中间态。
+--      所以「数据没到云端也能上榜」只在**极端竞态**下才可能（accounts 写成功那一瞬、matches
+--      批次失败）：此时会短暂出现一条「有分数、无战绩」的榜行，下一轮同步成功后自动被覆盖为正确值
+--      （本函数是幂等 upsert）⇒ **可自愈，不需额外校验**。
+--      ⇒ 结论：用户说的「数据没抵达云端那也没办法上榜啊」在**结果上成立**，
+--        因为归属反查已经把「完全没同步过的账号」挡在门外；差别只在**时序**，
+--        而这个时序差是自愈的。
+--
 --   配额（§2.1 L106）内联在此，**不做触发器**——表无 cloud_uid 列，
 --      语句级触发器拿不到归属；且写路径已收敛到本函数，触发器是重复闸。
 --   updated_at 单调：ON CONFLICT ... DO UPDATE ... WHERE updated_at <= now()

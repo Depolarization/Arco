@@ -8,7 +8,7 @@
 对齐来源（全部已读源码）：
   RankTables.kt      TIER_BASE=[0,400,800,1300,1800,2400,3000]
                      TIER_MAX_STAR=[3,3,4,4,5,5,999]
-                     FIRST_TRACKED_SEASON_START_SCORE=1100
+                     FIRST_TRACKED_SEASON_START_SCORE=0（2026-10-18 裁决，旧值 1100 已作废）
   RankLocate.kt      locate(score): tier=最后一个 TIER_BASE[i]<=score; star=(score-base)//100, 上限 MAX_STAR
                      scoreOfRankLowerBound(tier,star)=TIER_BASE[tier]+star*100
   RankInherit.kt     INHERIT_TABLE 33 条; tier==6 短路 -> Rank(2,3)
@@ -16,7 +16,7 @@
   RankSimulation.kt  DELTA_WIN=80 / DELTA_LOSE=-20 / DELTA_UNFINISHED=-80
                      NEWBIE_PROTECT_SCORE=800, 仅 LOSE 且 currentScore<800 时 delta=0
                      逐局 score += matchDelta(result, score)（禁止计数求和）
-  ScoreAfterMatch.kt 同源，赛季按 playStartSec 升序，首季 1100，后续季继承
+  ScoreAfterMatch.kt 同源，赛季按 playStartSec 升序，首季 0（初程 0 星），后续季继承
 
 result_raw 映射（LevelFieldMapping.kt）: 0=FINISHED / 1=WIN / 2=LOSE / 3=UNFINISHED
 """
@@ -26,7 +26,7 @@ import sys
 TIER_BASE = [0, 400, 800, 1300, 1800, 2400, 3000]
 TIER_MAX_STAR = [3, 3, 4, 4, 5, 5, 999]
 TIER_NAME = ["初程", "新星", "中坚", "菁英", "宗师", "巨匠", "传奇"]
-FIRST_TRACKED_SEASON_START_SCORE = 1100
+FIRST_TRACKED_SEASON_START_SCORE = 0   # 2026-10-18 裁决：初程 0 星 = 0 分（原 1100 已作废）
 
 DELTA_WIN = 80
 DELTA_LOSE = -20
@@ -142,7 +142,7 @@ def main():
 
     res = simulate_seasons(seasons, by_uid)
 
-    # 只输出有对局的 (uid, season) 行
+    # 只输出有对局的 (uid, season) 行（simulate 已保证零对局赛季不出行，这里再兜一层）
     rows = []
     for uid, srows in res.items():
         for r in srows:
@@ -151,25 +151,74 @@ def main():
 
     rows.sort(key=lambda x: (x[1]["season_key"], -x[1]["end"]))
 
-    print("%-12s %-14s %6s %6s %7s %7s %7s  %-12s %s" % (
-        "game_uid", "season", "n", "start", "delta", "end", "rank", "updated_at", "评"))
-    for uid, r in rows:
-        import datetime
-        upd = datetime.datetime.utcfromtimestamp(r["last_play"]).strftime("%Y-%m-%d %H:%M") if r["last_play"] else "-"
-        note = "" if r["start"] == 1100 else ("继承初分%d(上季末%d)" % (r["start"], r["start"]))
-        print("%-12s %-14s %6d %6d %+7d %7d %7s  %-12s %s" % (
-            uid, r["season_key"], r["matches"], r["start"], r["delta"], r["end"], fmt_rank(r["end"]), upd, note))
+    import datetime
 
-    print("\n合计 %d 行（uid x 有对局的赛季）" % len(rows))
-    print("distinct uid 总数 =", len(by_uid))
+    def upd_of(r):
+        return (datetime.datetime.utcfromtimestamp(r["last_play"]).strftime("%Y-%m-%d %H:%M")
+                if r["last_play"] else "-")
 
-    # 单调性自检：同 uid 相邻赛季，后季初分应 <= 1100
+    season_keys = [k for k, _, _ in sorted(seasons, key=lambda s: (s[1] is None, s[1] or 0))]
+
+    print("=" * 110)
+    print("天梯回填预演（口径：首季 = 初程 0 星 = 0 分，零对局赛季不出行）")
+    print("=" * 110)
+
+    total = 0
+    for sk in season_keys:
+        sub = [(u, r) for u, r in rows if r["season_key"] == sk]
+        sub.sort(key=lambda x: -x[1]["end"])
+        print("\n" + "-" * 110)
+        print("【%s】%d 行" % (sk, len(sub)))
+        print("-" * 110)
+        print("%-4s %-11s %5s %7s %8s %8s %-11s %-16s %s" % (
+            "No", "game_uid", "n", "start", "delta", "end", "rank", "updated_at", "起点"))
+        for i, (uid, r) in enumerate(sub, 1):
+            origin = ("锚点 0（本季为最早参与赛季）" if r["start"] == FIRST_TRACKED_SEASON_START_SCORE
+                      else "继承 %d" % r["start"])
+            print("%-4d %-11s %5d %7d %+8d %8d %-11s %-16s %s" % (
+                i, uid, r["matches"], r["start"], r["delta"], r["end"],
+                fmt_rank(r["end"]), upd_of(r), origin))
+        total += len(sub)
+
+    print("\n" + "=" * 110)
+    print("合计 %d 行 / distinct game_uid = %d / 赛季数 = %d" % (total, len(by_uid), len(season_keys)))
+
+    # ---- 自检 1：继承起点不得超过中坚 3 星（1100）----
     bad = []
     for uid, srows in res.items():
-        for i in range(1, len(srows)):
-            if srows[i]["matches"] > 0 and srows[i]["start"] > 1100:
-                bad.append((uid, srows[i]["season_key"], srows[i]["start"]))
-    print("继承上限违例 =", bad if bad else "0（全部 <= 1100，符合中坚3星上限）")
+        for r in srows:
+            if r["start"] > 1100:
+                bad.append((uid, r["season_key"], r["start"]))
+    print("自检1 继承上限违例（start>1100）= %s" % (bad if bad else "0 ✅"))
+
+    # ---- 自检 2：零对局赛季不产出行 ----
+    zero_bad = []
+    for uid, srows in res.items():
+        got = {r["season_key"] for r in srows}
+        allm = by_uid.get(uid, [])
+        for key, st, en in seasons:
+            if st is None or en is None:
+                continue
+            has = any(st <= pa <= en for pa, _ in allm)
+            if has != (key in got):
+                zero_bad.append((uid, key, has, key in got))
+    print("自检2 零对局赛季一致性        = %s" % (zero_bad if zero_bad else "0 ✅"))
+
+    # ---- 自检 3：起点分布 ----
+    from collections import Counter
+    cnt = Counter(r["start"] for _, r in rows)
+    print("自检3 起点分布                = %s" % dict(sorted(cnt.items())))
+
+    # ---- 自检 4：逐 uid 的赛季连续性（后季 start 必须等于 inherit(前季 end)）----
+    cont_bad = []
+    for uid, srows in res.items():
+        srows_sorted = sorted(srows, key=lambda r: r["season_key"])
+        for i in range(1, len(srows_sorted)):
+            expect = inherited_start_score(srows_sorted[i - 1]["end"])
+            if srows_sorted[i]["start"] != expect:
+                cont_bad.append((uid, srows_sorted[i]["season_key"],
+                                 srows_sorted[i]["start"], expect))
+    print("自检4 继承链连续性违例        = %s" % (cont_bad if cont_bad else "0 ✅"))
 
 
 if __name__ == "__main__":

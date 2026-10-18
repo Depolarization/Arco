@@ -14,10 +14,10 @@ import com.gimw.arco.domain.rank.RankTables.FIRST_TRACKED_SEASON_START_SCORE
  *    **每个逐局分都继承同一有误差的初值**。只有单季内的 delta 序列是干净的。
  *
  * 规则与 [simulate] **同源**（复用 [matchDelta] 唯一规则源 + 新手保护 + [inherit] 继承，不复制实现）：
- * - 赛季按 playStartSec 升序（null 排最前）；首季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（1100）；
+ * - 赛季按 playStartSec 升序（null 排最前）；首季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（初程 0 星 = 0 分）；
  *   后续季 startScore = [inheritedStartScore]([locate](上季末分))；
  * - 每局若落在某赛季 [playStartSec, playEndSec] **闭区间** → score += [matchDelta](result, score)，记 playAt -> score；
- * - 🔴 **零对局赛季既不产出、也不推进继承链**（与 [simulate] 同一裁决，见其 KDoc 的「为什么必须整季跳过」）；
+ * - 🔴 **零对局赛季既不产出、也不推进继承链**（与 [simulate] 同一裁决）；
  * - 🔴 **边界局不出列（不猜值）**：playStartSec/playEndSec 缺、或该局不属任何赛季 → 不进 map（调用方显示 `/`）。
  *
  * 同一 playAt 若命中多局（同一账号 playAt 唯一，理论上不会）以最后写入为准。

@@ -19,56 +19,58 @@ class ScoreAfterMatchTest {
     fun winAlwaysAdds80() {
         val season = listOf(SeasonInput("s1", 0L, 100_000L))
         val scores = scoreAfterEachMatch(season, s(1L to "WIN", 2L to "WIN", 3L to "WIN"))
-        assertEquals(mapOf(1L to 1180L, 2L to 1260L, 3L to 1340L), scores)
+        assertEquals(mapOf(1L to 80L, 2L to 160L, 3L to 240L), scores)
     }
 
     @Test
-    fun loseAbove800Deducts20() {
+    fun loseAt0ProtectedTo0() {
+        // 0 分 < 800 ⇒ 新手保护生效，LOSE 不扣
         val season = listOf(SeasonInput("s1", 0L, 100_000L))
         val scores = scoreAfterEachMatch(season, s(1L to "LOSE"))
-        assertEquals(1080L, scores[1L])
+        assertEquals(0L, scores[1L])
     }
 
     @Test
     fun finishedKeepsScoreUnchanged() {
         val season = listOf(SeasonInput("s1", 0L, 100_000L))
         val scores = scoreAfterEachMatch(season, s(1L to "FINISHED", 2L to null))
-        assertEquals(1100L, scores[1L])
-        assertEquals(1100L, scores[2L])
+        assertEquals(0L, scores[1L])
+        assertEquals(0L, scores[2L])
     }
 
-    /** 连打 16 个 LOSE 从 1100 → 780；第 17 个在 780 触发新手保护 = 0 不扣。 */
+    /** 从 0 分起：10 个 WIN 冲到 800，第 11 个 LOSE 在 800 处扣 -20 → 780，第 12 个在 780 受保护。 */
     @Test
     fun loseNewbieProtectionFloorAt800() {
         val season = listOf(SeasonInput("s1", 0L, 100_000L))
-        val losses = (1L..18L).map { MatchInput(it, "LOSE") }
-        val scores = scoreAfterEachMatch(season, losses)
-        assertEquals(800L, scores[15L]) // 1100 - 20*15 = 800
-        assertEquals(780L, scores[16L]) // 800 处仍扣 -20 → 780
-        assertEquals(780L, scores[17L]) // 780 (<800) 受保护 → 不扣
-        assertEquals(780L, scores[18L])
+        val matches = (1L..10L).map { MatchInput(it, "WIN") } +
+            (11L..13L).map { MatchInput(it, "LOSE") }
+        val scores = scoreAfterEachMatch(season, matches)
+        assertEquals(800L, scores[10L])  // 10 * 80
+        assertEquals(780L, scores[11L])  // 800 处仍扣 -20
+        assertEquals(780L, scores[12L])  // 780 (<800) 受保护 → 不扣
+        assertEquals(780L, scores[13L])
     }
 
-    /** 🔴 UNFINISHED 不豁免：780 处 UNFINISHED 仍 -80 → 700。 */
+    /** 🔴 UNFINISHED 不豁免：即便低于 800 保护线，UNFINISHED 仍 -80。 */
     @Test
     fun unfinishedNeverExempted() {
         val season = listOf(SeasonInput("s1", 0L, 100_000L))
-        val matches = (1L..18L).map { MatchInput(it, "LOSE") } + MatchInput(19L, "UNFINISHED")
+        val matches = (1L..10L).map { MatchInput(it, "WIN") } + MatchInput(11L, "UNFINISHED")
         val scores = scoreAfterEachMatch(season, matches)
-        assertEquals(780L, scores[18L])
-        assertEquals(700L, scores[19L])
+        assertEquals(800L, scores[10L])
+        assertEquals(720L, scores[11L])  // 800 - 80
     }
 
     // ── 跨赛季连续 ────────────────────────────────────────────────
 
-    /** 上季 24 胜 → 末分 3020（传奇0星）⇒ 下季继承下界 1100 ⇒ 首胜 1180。 */
+    /** 上季 24 胜 → 末分 1920（宗师0星）⇒ 下季继承 中坚0星（800）⇒ 首胜 880。 */
     @Test
     fun crossSeasonInheritanceContinuity() {
         val seasons = listOf(SeasonInput("s1", 0L, 1000L), SeasonInput("s2", 1001L, 2000L))
         val wins1 = (1L..24L).map { MatchInput(it, "WIN") } // 全落 s1（<=1000）
         val scores = scoreAfterEachMatch(seasons, wins1 + MatchInput(1001L, "WIN"))
-        assertEquals(3020L, scores[24L])  // s1 末局 = endScore
-        assertEquals(1180L, scores[1001L]) // s2 继承 1100 起 + 80
+        assertEquals(1920L, scores[24L])   // s1 末局 = endScore
+        assertEquals(880L, scores[1001L])  // s2 继承 800 起 + 80
     }
 
     // ── 边界局 / 赛季外 ──────────────────────────────────────────
@@ -83,14 +85,14 @@ class ScoreAfterMatchTest {
         assertFalse(scores.containsKey(2000L))
     }
 
-    /** 🔴 2026-10-18 改语义：null 边界赛季不出分**且不推进继承链**，其后实边界赛季从 1100 起。 */
+    /** 🔴 2026-10-18 改语义：null 边界赛季不出分**且不推进继承链**，其后实边界赛季从初程 0 星起。 */
     @Test
     fun nullBoundarySeasonEmitsNothingAndDoesNotAdvanceChain() {
         val seasons = listOf(SeasonInput("null", null, null), SeasonInput("real", 100L, 200L))
         val scores = scoreAfterEachMatch(seasons, s(150L to "WIN"))
         assertEquals(1, scores.size)
-        // 旧行为「null 季产 1100 → 继承 500 → +80 = 580」已作废；现为 1100 + 80 = 1180
-        assertEquals(1180L, scores[150L])
+        // 旧行为「null 季产一行 → 继承」已作废；现为 初程 0 星 + 80 = 80
+        assertEquals(80L, scores[150L])
     }
 
     /** 只有 null 边界赛季 ⇒ 全 map 空。 */

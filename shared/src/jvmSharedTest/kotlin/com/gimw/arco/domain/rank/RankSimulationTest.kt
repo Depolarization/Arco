@@ -42,46 +42,50 @@ class RankSimulationTest {
     // ── simulate ──
 
     @Test
-    fun firstSeasonStartsAt1100Crossing800() {
-        // 纯 WIN/LOSE 序列：1100 起，15 个 LOSE → 800，第 16 个 LOSE → 780，
-        // 第 17/18 个 LOSE 在 780 受新手保护 = 0；随后 WIN→860、LOSE→840、WIN→920。
+    fun firstSeasonStartsAt0AndNewbieProtectionAppliesImmediately() {
+        // 🔴 2026-10-18 裁决后起点 = 初程 0 星 = 0 分（原 1100 已作废）。
+        // 0 分已在 800 保护线之下 ⇒ 前 10 个 LOSE 全部不扣分；WIN 冲出保护线后才开始扣。
         val matches = buildList {
-            (1..18).forEach { add(MatchInput(it.toLong(), "LOSE")) }
-            add(MatchInput(19, "WIN"))
-            add(MatchInput(20, "LOSE"))
-            add(MatchInput(21, "WIN"))
+            (1..10).forEach { add(MatchInput(it.toLong(), "LOSE")) }   // 全在 <800，0 扣
+            (11..20).forEach { add(MatchInput(it.toLong(), "WIN")) }   // 0 → 800
+            add(MatchInput(21, "LOSE"))                                // 800 处仍扣 -20 → 780
+            add(MatchInput(22, "LOSE"))                                // 780 <800 受保护 → 780
         }
         val result = simulate(listOf(SeasonInput("s1", 0L, 1000L)), matches).single()
-        assertEquals(1100L, result.startScore)
-        // 保护消失前（800 及以上）16 个 LOSE 生效 = -320；保护后 2 个 LOSE = 0；
-        // 两个 WIN = +160；860 处 LOSE = -20 ⇒ delta=-180
-        assertEquals(-180L, result.delta)
-        assertEquals(920L, result.endScore)
+        assertEquals(0L, result.startScore)
+        // 10 LOSE 全免 = 0；10 WIN = +800；800 处 LOSE = -20；780 处 LOSE 免 = 0
+        assertEquals(780L, result.delta)
+        assertEquals(780L, result.endScore)
     }
 
     @Test
     fun twoSeasonInheritanceChain() {
         // 🔴 两个赛季都必须有对局，才能验继承链（零对局赛季不产出行，见 zeroMatchSeasonProducesNoRow...）
-        // 链 A：上赛季 24 个 WIN → endScore=3020（传奇0星）⇒ 下赛季 startScore=1100
+        // 链 A：s1 窗口 0..1000 内有 24 局 WIN（playAt=1..24）→ endScore = 0 + 24*80 = 1920
+        //       playAt=1500 那局落在 s2（1001..2000），是本季唯一的对局，贡献 +80。
         val winsA = (1..24).map { MatchInput(it.toLong(), "WIN") } + MatchInput(1500, "WIN")
         val seasonsA = listOf(SeasonInput("s1", 0L, 1000L), SeasonInput("s2", 1001L, 2000L))
         val resultA = simulate(seasonsA, winsA)
-        assertEquals(3020L, resultA[0].endScore)
-        assertEquals(Rank(6, 0), locate(resultA[0].endScore))
-        // 传奇任意星 → 中坚3星 → 1100
-        assertEquals(1100L, resultA[1].startScore)
+        assertEquals(2, resultA.size)
+        assertEquals(1920L, resultA[0].endScore)
+        // 起点 0 ⇒ 1920 落在宗师区间 [1800,2400)，(1920-1800)/100 = 1 → 宗师1星
+        assertEquals(Rank(4, 1), locate(resultA[0].endScore))
+        // 宗师1星 → 继承 中坚0星 → 下界 800
+        assertEquals(800L, resultA[1].startScore)
         assertEquals(80L, resultA[1].delta)
-        assertEquals(1180L, resultA[1].endScore)
+        assertEquals(880L, resultA[1].endScore)
 
-        // 链 B（§3.3 权威表）：上赛季 20 个 WIN → endScore=2700（巨匠3星）⇒ 下赛季 startScore=1000
+        // 链 B（§3.3 权威表）：s1 内 20 局 WIN → endScore = 1600（菁英3星）⇒ 下赛季 startScore=800
         val winsB = (1..20).map { MatchInput(it.toLong(), "WIN") } + MatchInput(1500, "WIN")
         val resultB = simulate(
             listOf(SeasonInput("s1", 0L, 1000L), SeasonInput("s2", 1001L, 2000L)),
             winsB,
         )
-        assertEquals(2700L, resultB[0].endScore)
-        assertEquals(Rank(5, 3), locate(resultB[0].endScore))
-        assertEquals(1000L, resultB[1].startScore)
+        assertEquals(1600L, resultB[0].endScore)
+        // 起点 0 ⇒ 1600 落在菁英区间 [1300,1800)，(1600-1300)/100 = 3 → 菁英3星
+        assertEquals(Rank(3, 3), locate(1600L))
+        // 菁英3星 → 继承 中坚0星 → 800
+        assertEquals(800L, resultB[1].startScore)
     }
 
     @Test
@@ -94,8 +98,9 @@ class RankSimulationTest {
             MatchInput(2001, "LOSE"),  // 展示期：不计
         )
         val result = simulate(listOf(SeasonInput("s1", 1000L, 2000L)), matches).single()
+        assertEquals(0L, result.startScore)   // 初程 0 星
         assertEquals(160L, result.delta)
-        assertEquals(1260L, result.endScore)
+        assertEquals(160L, result.endScore)
     }
 
     @Test
@@ -110,10 +115,10 @@ class RankSimulationTest {
         simulate(listOf(SeasonInput("s1", 0L, 1000L)), matches).forEach {
             assertEquals(it.endScore, it.startScore + it.delta)
         }
-        // 1100: +80=1180, -20=1160, -80=1080, 后两局 +0
+        // 0 起：WIN +80=80；LOSE 在 80<800 受保护 =0；UNFINISHED -80=0；后两局 +0 ⇒ delta=0
         val r = simulate(listOf(SeasonInput("s1", 0L, 1000L)), matches).single()
-        assertEquals(-20L, r.delta)
-        assertEquals(1080L, r.endScore)
+        assertEquals(0L, r.delta)
+        assertEquals(0L, r.endScore)
     }
 
     @Test
@@ -127,10 +132,10 @@ class RankSimulationTest {
         val result = simulate(seasons, listOf(MatchInput(150, "WIN")))
         assertEquals(1, result.size)
         assertEquals("real", result.single().seasonKey)
-        // 首个**参与**赛季 = 目标赛季起点 1100（不再被空赛季拉低）
-        assertEquals(1100L, result.single().startScore)
+        // 首个**参与**赛季 = 起点 初程 0 星（不被空赛季影响）
+        assertEquals(0L, result.single().startScore)
         assertEquals(80L, result.single().delta)
-        assertEquals(1180L, result.single().endScore)
+        assertEquals(80L, result.single().endScore)
 
         // 只有 null 赛季且无对局 ⇒ 零行
         assertEquals(emptyList<SeasonRankResult>(), simulate(listOf(SeasonInput("only", null, null)), emptyList()))
@@ -141,20 +146,20 @@ class RankSimulationTest {
     fun zeroMatchSeasonProducesNoRowAndDoesNotAdvanceChain() {
         val seasons = listOf(SeasonInput("s1", 0L, 1000L), SeasonInput("s2", 1001L, 2000L))
 
-        // 只在 s2 打过 ⇒ 只有 s2 一行，且起点是 1100（不是被 s1 的空行拉到 500）
+        // 只在 s2 打过 ⇒ 只有 s2 一行，且起点是 初程 0 星（"上赛季没玩就是没玩"）
         val newUser = simulate(seasons, listOf(MatchInput(1500, "WIN")))
         assertEquals(1, newUser.size)
         assertEquals("s2", newUser.single().seasonKey)
-        assertEquals(1100L, newUser.single().startScore)
-        assertEquals(1180L, newUser.single().endScore)
+        assertEquals(0L, newUser.single().startScore)
+        assertEquals(80L, newUser.single().endScore)
 
         // 老用户：只在 s1 打过，s2 刚开还没打 ⇒ 只保留 s1 一行，不得凭空产出 s2 的继承行
         val oldUser = simulate(seasons, listOf(MatchInput(500, "WIN")))
         assertEquals(1, oldUser.size)
         assertEquals("s1", oldUser.single().seasonKey)
-        assertEquals(1180L, oldUser.single().endScore)
+        assertEquals(80L, oldUser.single().endScore)
 
-        // 完全零对局 ⇒ 零行（否则会让「一场没打却有 1100 分」的条目被上报到天梯）
+        // 完全零对局 ⇒ 零行（否则会让「一场没打却有分」的条目被上报到天梯）
         assertEquals(emptyList<SeasonRankResult>(), simulate(seasons, emptyList()))
     }
 
@@ -166,13 +171,13 @@ class RankSimulationTest {
             SeasonInput("s2", 1001L, 2000L),   // 空
             SeasonInput("s3", 2001L, 3000L),
         )
-        // s1 打 20 个 WIN → 2700 → 巨匠3星 → 继承 1000
+        // s1 打 20 个 WIN → 1600 → 菁英3星 → 继承 中坚0星 = 800
         val matches = (1..20).map { MatchInput(it.toLong(), "WIN") } + MatchInput(2500, "WIN")
         val result = simulate(seasons, matches)
         assertEquals(listOf("s1", "s3"), result.map { it.seasonKey })
-        assertEquals(2700L, result[0].endScore)
-        assertEquals(1000L, result[1].startScore)
-        assertEquals(1080L, result[1].endScore)
+        assertEquals(1600L, result[0].endScore)
+        assertEquals(800L, result[1].startScore)
+        assertEquals(880L, result[1].endScore)
     }
 
     @Test
@@ -184,13 +189,13 @@ class RankSimulationTest {
         val result = simulate(seasons, listOf(MatchInput(500, "WIN")))
         // 「late」零对局 ⇒ 只剩 early 一行
         assertEquals(listOf("early"), result.map { it.seasonKey })
-        assertEquals(1180L, result[0].endScore)
+        assertEquals(80L, result[0].endScore)
 
         // 两季都有对局时才输出两行，且顺序按 playStart 升序
         val both = simulate(seasons, listOf(MatchInput(500, "WIN"), MatchInput(2500, "WIN")))
         assertEquals(listOf("early", "late"), both.map { it.seasonKey })
-        // locate(1180)=中坚3星 → 新星1星 → 500
-        assertEquals(500L, both[1].startScore)
+        // locate(80)=初程0星 → 继承 初程0星 → 0
+        assertEquals(0L, both[1].startScore)
 
         // 空赛季 → 空结果
         assertEquals(emptyList<SeasonRankResult>(), simulate(emptyList(), emptyList()))
