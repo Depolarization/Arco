@@ -41,6 +41,11 @@
 - 🔴 **天梯上报挂点 = `recomputeRanks()` 之后、`UploadMerger` 之外**。旧纪律「备份失败就不上榜」**已作废**；保留 `cloudBackupEnabled` 总闸。
 - 🔴 **`arco_submit_ladder_score` 的归属闸只反查 `arco_accounts`，不校验是否有战绩**；而 `CloudBaseGateway.uploadNew()` 里 accounts 与 matches 是**同一成功单元**（accounts 还排在 matches 之后写）⇒ 不存在「账号落了、战绩没落」的稳态；极端竞态下短暂出现「有分无战绩」的榜行，下轮幂等 upsert 自愈。
 - 🔴 `UploadMerger` 是 **debounce 非 throttle**、`flushNow` 零调用方 ⇒ **任何「必须发生」的动作都不许挂进它的闭包**。
+- 🔴 **天梯榜 v3（2026-10-18）= 头像 + 昵称**：云侧新表 `arco_profiles(game_uid PK, nickname, avatar_type, avatar_thumb_key, updated_at)`，公开读、写全关，只走 `arco_submit_profile(text,text,int,text)`（claims.sub 反查 `arco_accounts` 校验归属 ⇒ **只能报自己**，报别人 42501）。`arco_ladder_ranking` 返回 6 列并 LEFT JOIN 该表。
+  - 🔴 **返回列变化必须 `DROP FUNCTION` + `CREATE`**（`CREATE OR REPLACE` 改不了 OUT 列），DROP 后**权限要重授**。
+  - 🔴 **昵称/头像无法代他人上报** ⇒ 只能「各端上报自己」+「本端后台查 `creator/home_info` 补拉别人」；补拉结果只落本地 `profiles` 缓存，**不写云**。
+  - UI 口径（用户 2026-10-18 裁决）：赛季卡**固定不滚动**、**删掉卡片下方的赛季 chip 行**、赛季切换走卡片点击 → `ModalBottomSheet`（对齐首页 `WindowBar`/`WindowSheet`）；榜单用扁平行 + `HorizontalDivider`，不是一人一张卡。
+- 🔴 **云端恢复水位必须在「抓取/落库之前」快照**（`4360f5b`）：同步顺序是「抓 → 落库 → 恢复」，若在恢复时才 `local.maxPlayAt()`，刚抓的 300 条已把水位顶到最新 ⇒「本机无数据 ⇒ 全量」分支**永远不可达** ⇒ 重装/换机后只补回最近 1 天。修法 = `restoreSinceOf(watermarkBeforeFetch, overlap)` 纯函数 + 调用方传 since。
 
 ## 云侧（Supabase `auvlvmmvelfdovwbhlvv`）
 - 模型 = RLS + 触发器 + CHECK，服务端代码 0 份。
