@@ -72,3 +72,18 @@
 | 上榜开关：关榜→ranking 不返 A、表内行数不变 | L524（LADDER-PASS-09） |
 | 配额 seasons+4，第 N+1 行被拒 | L548（LADDER-PASS-10） |
 | 试跑净零 | L563（`ROLLBACK;`） |
+---
+
+## 主代理验收记录（2026-10-18 15:0x，独立复算，不采信自述）
+
+- **静态复审**：通读 599 行 SQL；与 spec §2.1/§2.5 及派单逐条一致。9 处显式偏离均合理（写路径收敛 RPC、配额内联、DO 块幂等建策略等），已在派单阶段确认或由主代理修正。
+- **主代理修正 2 处（应用前）**：
+  1. `arco_set_ladder_visibility` 原 INSERT/UPDATE 顺带 `updated_at=now()` ⇒ 开关行为会污染榜单「最后更新时间」语义 ⇒ 已改为只动 `visible`（ladder.sql §3.2 注释留痕）。
+  2. 登记遗漏：spec §2.1 的「我的排名」`p_include_uid` 参数派单时漏写 ⇒ 交 L3-LADDER 补齐（加参数 + union 本人行）。
+- **运行时试跑（MCP 单事务 BEGIN…ROLLBACK，子代理无写凭据做不了此步）**：
+  - 第 1 跑即抓到测试段 bug：`UPDATE ... s SET s.score = 1` 带表别名 ⇒ PG 42703。修：SET 目标用裸列名。
+  - 第 2 跑抓到：`SELECT INTO` 只取结果集首行，测试要的是第 1 页**末行**（游标）⇒ 页内逆序 LIMIT 1。修。
+  - 第 3 跑**全绿**：10 组断言零 FAIL；§5 计数 table=1/index=1/policy=1/policy_write=0/func=3；随后 ROLLBACK，另开会话核验 table_exists=0/funcs=0 ⇒ **零污染**。
+- **正式应用（15:0x）**：§1–§3 正片单事务 COMMIT 已上线；线上终验 table=1/index=1/policy_all=1/policy_write=0/func=3/rls_enabled=1。
+- **结论：L1-CLOUD 通过验收并已部署。** 表与 3 RPC 可供 L3-LADDER 开发联调。
+- 遗留 watch item：`arco_submit_ladder_score` 新行插入时 `count(*)` 全表扫描，万行级后可换 reltuples 估算（当前 5 千行无感）。

@@ -201,6 +201,8 @@ END $$;
 -- ----------------------------------------------------------------------------
 -- §3.2 上榜开关（§2.5）
 --   一键改写本人**全部**行的 visible；与分数上报同表不同路，随时可调。
+--   🔴 2026-10-18 主代理复审修正：**不碰 updated_at**——它是「分数最后更新时间」，
+--      开关行为不该让榜单上的时间戳看起来刚刷新过（只改 visible）。
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.arco_set_ladder_visibility(p_visible boolean)
 RETURNS void
@@ -229,7 +231,7 @@ BEGIN
   END IF;
 
   UPDATE public.arco_ladder_scores s
-     SET visible = p_visible, updated_at = now()
+     SET visible = p_visible
    WHERE s.game_uid = v_uid;
 END $$;
 
@@ -408,7 +410,7 @@ BEGIN
     END;
     BEGIN
       SET LOCAL ROLE authenticated;
-      UPDATE public.arco_ladder_scores s SET s.score = 1 WHERE s.game_uid = v_gu_a;
+      UPDATE public.arco_ladder_scores SET score = 1 WHERE game_uid = v_gu_a;
       RAISE EXCEPTION 'LADDER-FAIL-05b: 直写 UPDATE 竟然被接受';
     EXCEPTION WHEN OTHERS THEN
       GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
@@ -479,8 +481,11 @@ BEGIN
   RAISE NOTICE 'LADDER-PASS-07: limit 钳制正确（9999→5 行 / 0→1 / -7→1；下榜行已排除）';
 
   -- 第 1 页（2 行）末行 = (400, pgtest-2)
+  --   🔴 SELECT INTO 只取结果集第一行 ⇒ 先在页内按榜序的逆序（score ASC, game_uid DESC）取 1 行
   SELECT s.game_uid, s.score INTO v_last_uid, v_last_sc
-    FROM public.arco_ladder_ranking(PGSEASON, 2) s;
+    FROM public.arco_ladder_ranking(PGSEASON, 2) s
+   ORDER BY s.score ASC, s.game_uid DESC
+   LIMIT 1;
   IF v_last_uid <> 'pgtest-2' OR v_last_sc <> 400 THEN
     RAISE EXCEPTION 'LADDER-FAIL-07d: 第 1 页末行 = (%, %)，期望 (pgtest-2, 400)', v_last_uid, v_last_sc;
   END IF;
