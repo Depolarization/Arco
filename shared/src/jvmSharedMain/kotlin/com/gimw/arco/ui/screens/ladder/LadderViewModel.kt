@@ -34,6 +34,11 @@ data class SeasonRow(
     val label: String,
     /** playEnd 已过 ⇒ 已结束（标签后加「（已结束）」小标，设计 §2.2）。边界缺失一律当作未结束，不编造。 */
     val ended: Boolean,
+    /** 赛季时间区间（epoch 秒，取自 [SeasonEntity] 同名字段，供顶部区间卡渲染）。🔴 缺失即 null，展示层不编造边界。 */
+    val playStartSec: Long?,
+    val playEndSec: Long?,
+    val wholeStartSec: Long?,
+    val wholeEndSec: Long?,
 )
 
 class LadderViewModel(
@@ -131,6 +136,10 @@ class LadderViewModel(
                 key = entity.seasonKey,
                 label = entity.name.ifBlank { entity.seasonKey },
                 ended = entity.playEnd != null && now > entity.playEnd,
+                playStartSec = entity.playStart,
+                playEndSec = entity.playEnd,
+                wholeStartSec = entity.wholeStart,
+                wholeEndSec = entity.wholeEnd,
             )
         }
     }

@@ -21,15 +21,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Leaderboard
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.data.cloud.LadderRow
+import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.rank.locate
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
@@ -58,6 +58,11 @@ import com.gimw.arco.ui.login.SyncAge
 import com.gimw.arco.ui.login.syncAge
 import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** 区间日期格式：与首页 [com.gimw.arco.ui.screens.home.rangeDateFormatter] 同款（全工程唯一区间写法）。 */
+private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
 
 private const val EM_DASH = "—"
 
@@ -103,14 +108,25 @@ private fun LadderContent(vm: LadderViewModel) {
             contentPadding = PaddingValues(ArcoSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
         ) {
-            item(key = "header") {
-                HeaderCard(
-                    seasons = seasons,
-                    selected = selected,
-                    refreshing = loading,
-                    onSelect = vm::selectSeason,
-                    onRefresh = vm::refresh,
-                )
+            item(key = "window") {
+                SeasonWindowCard(seasons = seasons, selected = selected)
+            }
+
+            item(key = "seasons") {
+                // 赛季是**全部**历史赛季，数量不定 ⇒ 横向可滚，不挤成多行。
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+                ) {
+                    seasons.forEach { season ->
+                        SeasonChip(
+                            label = season.label,
+                            ended = season.ended,
+                            selected = season.key == selected,
+                            onClick = { vm.selectSeason(season.key) },
+                        )
+                    }
+                }
             }
 
             when {
@@ -130,51 +146,79 @@ private fun LadderContent(vm: LadderViewModel) {
     }
 }
 
-// ── 顶部：标题 + 赛季选择器（设计 §2.2）──────────────────────────
+// ── 顶部：赛季区间卡（照首页 WindowBar 范式，§2.2）────────────────
+/**
+ * 当前选中赛季的时间区间卡。🔴 **不可点击**：本页只有一个「当前选中赛季」，没有选择弹层
+ * （选择发生在下方 chip 行），因此不画展开箭头、不挂 onClick——不可点就别给可点暗示。
+ */
 @Composable
-private fun HeaderCard(
-    seasons: List<SeasonRow>,
-    selected: String?,
-    refreshing: Boolean,
-    onSelect: (String) -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Card(shape = RoundedCornerShape(ArcoShapes.card)) {
-        Column(
+private fun SeasonWindowCard(seasons: List<SeasonRow>, selected: String?) {
+    val season = seasons.firstOrNull { it.key == selected }
+    val range = season?.let { seasonRangeText(it) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ArcoShapes.card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(
             modifier = Modifier.fillMaxWidth().padding(ArcoSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Outlined.EmojiEvents,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(end = ArcoSpacing.sm),
+            )
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(Res.string.ladder_title),
+                    text = season?.let {
+                        it.label + if (it.ended) stringResource(Res.string.ladder_season_ended_suffix) else ""
+                    } ?: stringResource(Res.string.ladder_title),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                // 🔴 下拉手势在桌面端不可达（鼠标滚轮产生不了过滚，见两端导航壳注释）⇒ 给一枚恒在的刷新入口。
-                IconButton(onClick = onRefresh, enabled = !refreshing && selected != null) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = stringResource(Res.string.home_action_refresh),
-                    )
-                }
-            }
-            // 赛季是**全部**历史赛季，数量不定 ⇒ 横向可滚，不挤成多行。
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
-            ) {
-                seasons.forEach { season ->
-                    SeasonChip(
-                        label = season.label,
-                        ended = season.ended,
-                        selected = season.key == selected,
-                        onClick = { onSelect(season.key) },
+                // 🔴 边界缺失就不显示这一行（不是显示「—」）：缺边界时编造一个区间比空着更糟。
+                if (range != null) {
+                    Text(
+                        text = range,
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
     }
 }
+
+/**
+ * 赛季区间文案，回落规则（按序）：
+ *   ① playStart/playEnd 都有 ⇒ 用赛季 playable 区间；
+ *   ② 否则 wholeStart/wholeEnd 都有 ⇒ 用整赛季区间（含筹备期）；
+ *   ③ 都缺 ⇒ 返回 null，调用方不显示该行。
+ * 时区只取 [ArcoConstants.ZONE]（全工程唯一口径，PITFALLS B5），格式化照首页 [rangeDateFormatter]。
+ */
+@Composable
+private fun seasonRangeText(season: SeasonRow): String? {
+    val playFrom = season.playStartSec
+    val playTo = season.playEndSec
+    val wholeFrom = season.wholeStartSec
+    val wholeTo = season.wholeEndSec
+    val range = when {
+        playFrom != null && playTo != null -> playFrom to playTo
+        wholeFrom != null && wholeTo != null -> wholeFrom to wholeTo
+        else -> return null
+    }
+    return stringResource(
+        Res.string.home_window_range,
+        formatRangeDay(range.first),
+        formatRangeDay(range.second),
+    )
+}
+
+private fun formatRangeDay(epochSec: Long): String =
+    Instant.ofEpochSecond(epochSec).atZone(ArcoConstants.ZONE).toLocalDate().format(rangeDateFormatter)
 
 @Composable
 private fun SeasonChip(label: String, ended: Boolean, selected: Boolean, onClick: () -> Unit) {
@@ -317,8 +361,14 @@ private fun LoadingBody() {
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = ArcoSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
         CircularProgressIndicator()
+        Text(
+            text = stringResource(Res.string.ladder_loading),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
