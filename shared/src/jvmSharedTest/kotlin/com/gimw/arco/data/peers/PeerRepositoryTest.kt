@@ -52,7 +52,7 @@ class PeerRepositoryTest {
         // 端外天梯三方法：本测试只关心同玩者查询，天梯路一律给「空/失败」占位（不参与断言）。
         override suspend fun submitLadderScore(gameUid: String, seasonKey: String, score: Long): Boolean = false
 
-        override suspend fun setLadderVisibility(gameUid: String, visible: Boolean): Boolean = false
+        override suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean = false
 
         override suspend fun fetchLadderRanking(
             seasonKey: String,

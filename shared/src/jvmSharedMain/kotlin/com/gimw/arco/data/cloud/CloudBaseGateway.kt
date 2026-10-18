@@ -192,8 +192,14 @@ class CloudBaseGateway(
             "submit ladder score",
         )
 
-    /** 上榜开关（§2.5 可见性专线）：同样幂等（整表置一个布尔）。 */
-    override suspend fun setLadderVisibility(gameUid: String, visible: Boolean): Boolean =
+    /**
+     * 上榜开关（§2.5 可见性专线）：同样幂等（整表置一个 0/1）。
+     *
+     * 🔴 传 **`Int` 0/1**，不传 Boolean：云侧列已迁 `smallint`，RPC 主版签名 `p_visible smallint`，
+     *    `boolean` 兼容重载已按用户裁决删除（客户端在内测，无历史包）。传布尔会被 PostgREST
+     *    判「找不到候选函数」（42883/PGRST202）。
+     */
+    override suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean =
         postRpcVoid(
             gameUid,
             RPC_SET_LADDER_VISIBILITY,

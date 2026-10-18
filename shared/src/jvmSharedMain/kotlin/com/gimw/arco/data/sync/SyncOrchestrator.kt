@@ -9,6 +9,8 @@ import com.gimw.arco.data.cloud.CloudDataMapper
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.cloud.CloudSnapshot
+import com.gimw.arco.data.cloud.LADDER_VISIBLE_LISTED
+import com.gimw.arco.data.cloud.LADDER_VISIBLE_UNLISTED
 import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.gateway.GatewayClient
 import com.gimw.arco.data.gateway.LevelFullInfoClient
@@ -586,13 +588,20 @@ class SyncOrchestrator internal constructor(
      * 上榜开关的云侧落点（方案 §2.5 可见性专线）：直调 RPC，**不受同步门控**——
      * 可见性与分数上报是两段式，用户拨开关时必须立刻生效，不等 10min 合并窗口。
      *
+     * 🔴 本层保持 `Boolean` API（UI 语义就是开关），由这里**唯一**负责映射成云侧的 0/1：
+     *   云侧列是 `smallint`、RPC 主版签名 `p_visible smallint`，`boolean` 兼容重载已删除
+     *    （用户裁决：客户端还在内测，无需兼容）。映射只放这一处，避免 UI 层散落 `if (x) 1 else 0`。
+     *
      * best-effort：失败只 [ArcoLog.w]，绝不抛给 UI（本地偏好已经改了，云侧补一次即可）。
      * 🔴 `CancellationException` 显式重抛（同 [reportLadderScores]：`runCatching` 会吞掉协程取消）。
      */
     suspend fun setLadderVisibility(visible: Boolean) {
         val gameUid = auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid } ?: return
         try {
-            cloud.setLadderVisibility(gameUid, visible)
+            cloud.setLadderVisibility(
+                gameUid,
+                if (visible) LADDER_VISIBLE_LISTED else LADDER_VISIBLE_UNLISTED,
+            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

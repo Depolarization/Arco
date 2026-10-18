@@ -35,9 +35,9 @@
 --                  （单一口径，无回退链；用户 2026-10-18 19:12 定稿），见 §2.1 长注释
 --                  连带：ON CONFLICT 的单调闸由「拒更新」改为「分数总覆盖 + updated_at 取 GREATEST」
 --   [4] §2.2 arco_set_ladder_visibility：签名 boolean → smallint（新增 0/1 CHECK 校验）
---                  + **新增 boolean 兼容重载**（转发用，防止线上旧 App 直接 500）
+--                  🔴 **不保留 boolean 兼容重载**（用户裁决：客户端内测期，直接删）
 --   [5] §2.3 arco_ladder_ranking：WHERE s.visible → WHERE s.visible = 1（两处）
---   [6] §3 权限：新增/更新签名（小写 smallint 版本 + boolean 兼容版）逐个 REVOKE/GRANT
+--   [6] §3 权限：smallint 签名逐个 REVOKE/GRANT（boolean 兼容版已删，无第二条）
 --   [7] §4 自测段整体重写：新增类型/默认值/索引谓词/updated_at 口径/CHECK 越界断言
 --   ── 未变：表结构其余部分、RLS 策略 arco_ladder_scores_read、配额 A/B、
 --           claims 判据（current_setting('request.jwt.claims',true)::json->>'sub'）、
@@ -275,19 +275,15 @@ END $$;
 
 -- ----------------------------------------------------------------------------
 -- §2.2 arco_set_ladder_visibility（签名 boolean → smallint）
---   · 主版本 p_visible smallint，只接受 0 / 1；非法值 RAISE EXCEPTION（消息带实际值）
---   · **兼容重载 p_visible boolean**：只做 boolean→smallint 转发。
---     🔴 为什么必须有：线上 App 当前调用点（CloudBaseGateway.setLadderVisibility →
---        `put("p_visible", visible)`，visible: Boolean）传的是 **JSON boolean**。
---        PostgREST 按 JSON 值类型挑重载，若只留 smallint 版，未升级的线上包
---        会「找不到候选函数」直接 500，上榜开关全线崩。
---     🔴 下线条件（满足**全部**三条方可删除本重载）：
---        1) 线上 App 全量升级到「p_visible 传 0/1 数字」的版本（灰度 100% 且老版本
---           自然淘汰，版本分布核对无 boolean 调用方）；
---        2) 客户端 CloudBaseGateway 的 setLadderVisibility 签名改为 Int；
---        3) 应用后连跑一个完整赛季周期，PostgREST 日志无 boolean 形态的
---           arco_set_ladder_visibility 调用（判据：函数选择失败 42883/PGRST202 无新增）。
---        删除语句见 §5.2。
+--   · **唯一版本** p_visible smallint，只接受 0 / 1；非法值 RAISE EXCEPTION（消息带实际值）
+--   · 🔴 **不保留 boolean 兼容重载**（2026-10-18 用户裁决：「客户端目前还在内测阶段，
+--        bool 接口直接删，无需留兼容」）。
+--        早期版本曾加 `p_visible boolean` 转发重载，用于防止未升级的线上包调
+--        `put("p_visible", true)` 时被 PostgREST 判「找不到候选函数」（42883/PGRST202）。
+--        现因内测期无历史包留存包袱，该重载已删除；客户端
+--        `CloudGateway.setLadderVisibility` 签名同步改为 **Int**（0/1），
+--        布尔→0/1 的映射只放在 `SyncOrchestrator.setLadderVisibility` 一处。
+--        ⚠️ 若将来重新引入 boolean 调用方，必须先加回转发重载再发客户端，否则开关全线 42883。
 --   · 开关**只改 visible**，不碰 updated_at / score（沿用 v1 主代理修正）。
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.arco_set_ladder_visibility(p_visible smallint)
@@ -321,18 +317,6 @@ BEGIN
      SET visible = p_visible
    WHERE s.game_uid = v_uid;
 END $$;
-
--- 🔴 兼容重载（DeprecationNotice）：App 全量升级后删除，见上方「下线条件」与 §5.2
-CREATE OR REPLACE FUNCTION public.arco_set_ladder_visibility(p_visible boolean)
-RETURNS void
-LANGUAGE sql
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  -- 🔴 显式 ::smallint：PG 的 int4 → int2 是**赋值级**转换（非隐式），函数解析不吃它，
-  --    不写这个转换会 42883「function arco_set_ladder_visibility(integer) does not exist」。
-  SELECT public.arco_set_ladder_visibility((CASE WHEN p_visible THEN 1 ELSE 0 END)::smallint);
-$$;
 
 -- ----------------------------------------------------------------------------
 -- §2.3 arco_ladder_ranking（签名不变：text, int, bigint, text, text）
@@ -381,8 +365,8 @@ $$;
 --   · 公榜可读：anon + authenticated 的 SELECT 保留
 --   · 写路径：表级 INSERT/UPDATE/DELETE/TRUNCATE 对 anon/authenticated 全关（只走 RPC）
 --   · RPC：写路只给 authenticated；读榜给 anon + authenticated + service_role
---   · 🔴 本次 arco_set_ladder_visibility 变成**两个签名**，四条权限语句都要写全，
---     漏一条 = 留一条无授权（或旧授权残留）的函数。
+--   · 🔴 `arco_set_ladder_visibility` 现在**只有 smallint 一个签名**（boolean 兼容重载已删），
+--     权限语句只需一条；旧 boolean 签名的授权随 `DROP FUNCTION` 一起消失。
 -- ============================================================================
 
 REVOKE ALL ON public.arco_ladder_scores FROM PUBLIC;
@@ -392,13 +376,10 @@ GRANT SELECT ON public.arco_ladder_scores TO anon, authenticated;
 
 REVOKE EXECUTE ON FUNCTION public.arco_submit_ladder_score(text, bigint)  FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(smallint)   FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean)    FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text, text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.arco_submit_ladder_score(text, bigint)  TO authenticated;
 GRANT EXECUTE ON FUNCTION public.arco_set_ladder_visibility(smallint)   TO authenticated;
--- 兼容重载同样授给 authenticated（否则老 App 拿到 401/403 而不是被 PostgREST 选错函数）
-GRANT EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean)    TO authenticated;
 
 GRANT EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text, text)
   TO anon, authenticated, service_role;
@@ -412,7 +393,7 @@ GRANT EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text, te
 --
 --   覆盖：§4.1 类型/默认值 · §4.2 CHECK 约束 · §4.3 索引谓词 · §4.4 A 上报 + updated_at 口径
 --        §4.5 B（无映射）被拒 · §4.6 角色直写被拒 · §4.7 权限矩阵 · §4.8 visible=0 不上榜
---        §4.9 limit 钳制 + keyset 连续性 · §4.10 开关 smallint/boolean 双入口
+--        §4.9 limit 钳制 + keyset 连续性 · §4.10 开关仅 smallint 入口 + boolean 已 42883
 -- ============================================================================
 
 DO $t$
@@ -670,13 +651,14 @@ BEGIN
   IF NOT has_function_privilege('authenticated', 'public.arco_set_ladder_visibility(smallint)', 'EXECUTE') THEN
     RAISE EXCEPTION 'LADDER-FAIL-07f: authenticated 无 smallint 版 set_ladder_visibility 执行权（期望 true）';
   END IF;
-  IF NOT has_function_privilege('authenticated', 'public.arco_set_ladder_visibility(boolean)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'LADDER-FAIL-07g: authenticated 无 boolean 兼容版 set_ladder_visibility 执行权（期望 true）';
+  -- 🔴 boolean 兼容重载已按用户裁决删除 ⇒ 这里必须断言它**不存在**（防误加回来）
+  IF to_regprocedure('public.arco_set_ladder_visibility(boolean)') IS NOT NULL THEN
+    RAISE EXCEPTION 'LADDER-FAIL-07g: boolean 兼容重载仍存在（用户裁决要求删除；传布尔会绕过 0/1 校验）';
   END IF;
   IF has_function_privilege('anon', 'public.arco_submit_ladder_score(text,bigint)', 'EXECUTE') THEN
     RAISE EXCEPTION 'LADDER-FAIL-07h: anon 持有 submit_ladder_score 执行权（期望 false）';
   END IF;
-  RAISE NOTICE 'LADDER-PASS-07: 权限矩阵正确（表读=anon+auth / 表写=全关 / RPC 写路=auth / 兼容重载已授）';
+  RAISE NOTICE 'LADDER-PASS-07: 权限矩阵正确（表读=anon+auth / 表写=全关 / RPC 写路=auth / boolean 重载已删）';
 
   ---------------------------------------------------------------------------
   -- 4.8 visible=0 的行不出现于 ranking（造数：5 可见 + 1 下榜，分数最高那个下榜）
@@ -728,7 +710,7 @@ BEGIN
   RAISE NOTICE 'LADDER-PASS-09: limit 钳制（9999→5 行 / 0→1 / -7→1）+ keyset 连续（第1页末=(400,pgtest-2) < 第2页首=(300,pgtest-3)）';
 
   ---------------------------------------------------------------------------
-  -- 4.10 上榜开关：smallint 主版本 + boolean 兼容重载 双入口都要能用
+  -- 4.10 上榜开关：**只有 smallint 0/1 一个入口**（boolean 兼容重载已按用户裁决删除）
   ---------------------------------------------------------------------------
   SELECT count(*) INTO v_rows_a FROM public.arco_ladder_scores s WHERE s.game_uid = v_gu_a;
   -- 🔴 字面量显式 ::smallint（int4→int2 是赋值级转换，函数解析不吃）
@@ -749,18 +731,17 @@ BEGIN
     RAISE EXCEPTION 'LADDER-FAIL-10c: set_ladder_visibility(1) 后 A 不在榜（命中 % 行，期望 1）', v_n;
   END IF;
 
-  -- boolean 兼容重载：false 等价 0、true 等价 1（老 App 路径）
-  PERFORM public.arco_set_ladder_visibility(false);
-  SELECT count(*) INTO v_n
-    FROM public.arco_ladder_ranking(v_season) s WHERE s.game_uid = v_gu_a;
-  IF v_n <> 0 THEN
-    RAISE EXCEPTION 'LADDER-FAIL-10d: boolean 重载 false 未生效（A 仍在榜，命中 % 行，期望 0）', v_n;
-  END IF;
-  PERFORM public.arco_set_ladder_visibility(true);
-  SELECT count(*) INTO v_n
-    FROM public.arco_ladder_ranking(v_season) s WHERE s.game_uid = v_gu_a;
-  IF v_n <> 1 THEN
-    RAISE EXCEPTION 'LADDER-FAIL-10e: boolean 重载 true 未生效（A 不在榜，命中 % 行，期望 1）', v_n;
+  -- 🔴 boolean 形态现在必须**调不通**（重载已删）：这是内测期删接口的回归闸。
+  --    注意：PL/pgSQL 里 `arco_set_ladder_visibility(false)` 会先尝试隐式把 boolean 转 smallint
+  --    —— PG 没有这种隐式转换 ⇒ 必然是 undefined_function（42883）。
+  v_ok := false;
+  BEGIN
+    PERFORM public.arco_set_ladder_visibility(false);
+  EXCEPTION WHEN undefined_function THEN
+    v_ok := true;
+  END;
+  IF NOT v_ok THEN
+    RAISE EXCEPTION 'LADDER-FAIL-10d: boolean 入口仍可调用（重载未删干净）';
   END IF;
 
   -- 非法值必须被拒且消息带实际值
@@ -777,7 +758,7 @@ BEGIN
   IF NOT v_ok THEN
     RAISE EXCEPTION 'LADDER-FAIL-10f: p_visible=7（越界）竟然被接受';
   END IF;
-  RAISE NOTICE 'LADDER-PASS-10: 上榜开关正确（smallint 0/1 + boolean 兼容重载 + 越界 7 被拒: %）', v_msg;
+  RAISE NOTICE 'LADDER-PASS-10: 上榜开关正确（仅 smallint 0/1 入口；boolean 已 42883；越界 7 被拒: %）', v_msg;
 
   ---------------------------------------------------------------------------
   -- 4.11 配额：本人行数 ≤ seasons + 4（沿用 v1）
@@ -839,16 +820,18 @@ ROLLBACK;
 -- --   逐条重跑一遍即可（签名一致，无需 DROP）。
 
 -- ============================================================================
--- §5.2 兼容重载下线（App 全量升级后，见 §2.2「下线条件」三条全满足时）
+-- §5.2 兼容重载下线（🔴 **2026-10-18 已执行**：用户裁决「客户端还在内测阶段，
+--      bool 接口直接删，无需留兼容」）
+--   保留此段作为可重复执行的收口语句与历史留痕：重复执行是幂等的（IF EXISTS）。
 -- ============================================================================
--- REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean) FROM PUBLIC;
--- REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean) FROM authenticated;
--- DROP FUNCTION IF EXISTS public.arco_set_ladder_visibility(boolean);
+REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean) FROM authenticated;
+DROP FUNCTION IF EXISTS public.arco_set_ladder_visibility(boolean);
 
 -- ============================================================================
 -- §6 只读核对段（可在 §4 的 ROLLBACK 之后单独执行；纯 SELECT，不写任何东西）
---   期望：visible=smallint / default=1 / idx_pred 含 visible = 1 / func=4（3 RPC + 1 兼容重载）
---         policy_all=1 / policy_write=0
+--   期望：visible=smallint / default=1 / idx_pred 含 visible = 1 /
+--         func=3（3 个 RPC，**boolean 兼容重载已删**）/ policy_all=1 / policy_write=0
 -- ============================================================================
 SELECT c.data_type AS visible_type,
        c.column_default AS visible_default,

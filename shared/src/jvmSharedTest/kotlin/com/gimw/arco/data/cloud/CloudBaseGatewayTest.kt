@@ -516,21 +516,34 @@ class CloudBaseGatewayTest {
     }
 
     @Test
-    fun ladderVisibility_sendsPVisible_andAccepts204() = runTest {
+    fun ladderVisibility_sendsPVisibleZeroAndAccepts204() = runTest {
         server.enqueue(MockResponse().setResponseCode(204))
-        assertTrue(gateway().setLadderVisibility(GAME_UID, false))
+        assertTrue(gateway().setLadderVisibility(GAME_UID, LADDER_VISIBLE_UNLISTED))
 
         val req = server.takeRequest()
         assertEquals("${ArcoConstants.SUPABASE_REST_PREFIX}/rpc/arco_set_ladder_visibility", req.path)
         assertEquals("Bearer jwt-1", req.getHeader("Authorization"))
         val body = req.body.readUtf8()
-        assertTrue(body, body.contains("\"p_visible\":false"))
+        // 🔴 必须是数字 0，不是布尔 false：云侧 p_visible 是 smallint，boolean 兼容重载已删除。
+        //    传布尔会被 PostgREST 判「找不到候选函数」（42883/PGRST202）。
+        assertTrue(body, body.contains("\"p_visible\":0"))
+        assertFalse("不得出现布尔形态：$body", body.contains("\"p_visible\":false"))
+    }
+
+    @Test
+    fun ladderVisibility_sendsPVisibleOne() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(gateway().setLadderVisibility(GAME_UID, LADDER_VISIBLE_LISTED))
+
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"p_visible\":1"))
+        assertFalse("不得出现布尔形态：$body", body.contains("\"p_visible\":true"))
     }
 
     @Test
     fun ladderVisibility_403_returnsFalse() = runTest {
         server.enqueue(MockResponse().setResponseCode(403))
-        assertFalse(gateway().setLadderVisibility(GAME_UID, true))
+        assertFalse(gateway().setLadderVisibility(GAME_UID, LADDER_VISIBLE_LISTED))
     }
 
     // ------------------------------------------------------------------ 端外天梯 · 读榜

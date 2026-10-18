@@ -5,6 +5,18 @@ import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
 
+/**
+ * 端外天梯「上榜状态」的云侧取值（对应 `arco_ladder_scores.visible smallint` + `CHECK IN (0,1)`）。
+ *
+ * 🔴 云侧是 **smallint 0/1，不是 boolean**（2026-10-18 v2 迁移）；`arco_set_ladder_visibility`
+ *    的主版签名是 `p_visible smallint`，曾经的 `p_visible boolean` 兼容重载**已按用户裁决删除**
+ *    （客户端仍在内测，无历史包需要兼容）⇒ 传布尔会被 PostgREST 判「找不到候选函数」（42883/PGRST202）。
+ */
+const val LADDER_VISIBLE_LISTED: Int = 1
+
+/** 下榜：该玩家全部赛季行不进榜，也不占榜索引（见 partial index `WHERE visible = 1`）。 */
+const val LADDER_VISIBLE_UNLISTED: Int = 0
+
 data class CloudUploadResult(
     val ok: Boolean,
     val uploadedMatches: Int = 0,
@@ -88,9 +100,17 @@ interface CloudGateway {
      * **何时调**：用户在「我的」页拨动上榜开关时——**直连、不受同步窗口/合并上行/云端备份总闸门控**，
      *   可见性随时可改，与分数上报是两段式。关 ⇒ 把本人**全部**赛季行的 `visible` 置 false。
      *
+     * 🔴 **入参是 `Int`（0/1），不是 `Boolean`**（2026-10-18 用户裁决）：
+     *   云侧 `visible` 列已迁移为 `smallint(0/1)`，RPC 主版签名是 `p_visible smallint`。
+     *   曾经的 `p_visible boolean` 兼容重载**已按用户裁决删除**（客户端仍在内测，无历史包需要兼容）。
+     *   ⇒ PostgREST 按 JSON 值类型挑重载，传 `true/false` 会「找不到候选函数」（42883/PGRST202）。
+     *   调用方负责把 UI 的开关状态映射成 [visible] = 1 / 0。
+     *
      * **失败语义**：同 [submitLadderScore]——返回 `false` 而不抛，调用方负责提示/重试。
+     *
+     * @param visible `1` = 上榜，`0` = 下榜；其它值会被服务端 CHECK 拒绝
      */
-    suspend fun setLadderVisibility(gameUid: String, visible: Boolean): Boolean
+    suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean
 
     /**
      * 读榜（云侧 `arco_ladder_ranking`）。
