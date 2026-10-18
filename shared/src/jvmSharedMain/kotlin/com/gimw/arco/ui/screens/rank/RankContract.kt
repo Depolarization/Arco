@@ -59,22 +59,35 @@ data class RankUiState(
     val history: List<RankHistoryEntry> = emptyList(),
 )
 
-/** 赛季排序键：游玩期起点优先，缺失退到全程起点（边界缺失赛季仍可比，退到 null）。 */
+/**
+ * 赛季排序键：**赛季完整阶段起点优先**，缺失退到游玩期起点（边界缺失赛季仍可比，退到 null）。
+ *
+ * 🔴 2026-10-18 用户裁决（规格 §2.3.1）：从逻辑到 UI 的赛季时间区间一律用「赛季完整阶段」。
+ *    赛季首尾相接（`7.0.wholeEnd == 7.1.wholeStart`），whole 起点才是赛季真正的排序基准。
+ */
 private fun seasonTimeKey(season: SeasonEntity?): Long? =
-    season?.playStart ?: season?.wholeStart
+    season?.wholeStart ?: season?.playStart
 
 /**
- * 当前赛季判定：`playStart <= now <= playEnd` 者；都不满足则取 playStart 最大者（null 视作最小）。
- * 无赛季 → null。
+ * 当前赛季判定：`wholeStart <= now <= wholeEnd` 者（**赛季完整阶段**，含准备期/展示期）；
+ * 都不满足则取 [seasonTimeKey] 最大者（null 视作最小）。无赛季 → null。
+ *
+ * 🔴 2026-10-18 改为 whole 口径（规格 §2.3.1）。旧实现只看 `playStart..playEnd`，会在
+ *    「本季展示期 + 下季准备期」这段空档里判错：例如 7.0 展示期（09-21 20:00 ~ 09-22 23:00）
+ *    内没有赛季的 play 窗口覆盖今天 ⇒ 退化到「playStart 最大者」= 7.1，
+ *    但此时 7.0 尚未结束（`7.0.whole_end` = 09-22 23:00），当前赛季应是 **7.0**。
+ *    whole 口径下这段区间天然归 7.0，无空档、无错位。
  */
 fun currentSeasonOf(seasons: List<SeasonEntity>, nowSec: Long): SeasonEntity? {
     if (seasons.isEmpty()) return null
-    val playing = seasons.filter { season ->
-        val start = season.playStart
-        val end = season.playEnd
+    val active = seasons.filter { season ->
+        val start = season.wholeStart ?: season.playStart
+        val end = season.wholeEnd ?: season.playEnd
         start != null && end != null && nowSec in start..end
     }
-    if (playing.isNotEmpty()) return playing.maxByOrNull { it.playStart ?: 0L }
+    if (active.isNotEmpty()) {
+        return active.maxByOrNull { seasonTimeKey(it) ?: Long.MIN_VALUE }
+    }
     // 边界缺失的赛季排序键为 null，视作最小（注释口径）；显式给非空 Comparable 供 maxByOrNull 使用。
     return seasons.maxByOrNull { seasonTimeKey(it) ?: Long.MIN_VALUE }
 }

@@ -131,11 +131,15 @@ class LadderViewModel(
 
     private fun List<SeasonEntity>.toSeasonRows(): List<SeasonRow> {
         val now = nowSec()
-        return sortedWith(compareBy(nullsLast()) { it.playStart ?: it.wholeStart }).map { entity ->
+        // 🔴 排序与「已结束」判定一律用**赛季完整阶段**（2026-10-18 用户裁决，规格 §2.3.1）：
+        //    赛季首尾相接（7.0.wholeEnd == 7.1.wholeStart），whole 才是真基准；
+        //    用 play 排序会在「本季展示期 + 下季准备期」错位。whole 缺失才退化到 play。
+        return sortedWith(compareBy(nullsLast()) { it.wholeStart ?: it.playStart }).map { entity ->
             SeasonRow(
                 key = entity.seasonKey,
                 label = entity.name.ifBlank { entity.seasonKey },
-                ended = entity.playEnd != null && now > entity.playEnd,
+                // 结束判定同理：whole_end 过了才算真正结束（展示期仍属本季）。
+                ended = (entity.wholeEnd ?: entity.playEnd)?.let { now > it } ?: false,
                 playStartSec = entity.playStart,
                 playEndSec = entity.playEnd,
                 wholeStartSec = entity.wholeStart,

@@ -71,6 +71,8 @@
     <string name="season_field_prep">准备期</string>
     <string name="season_field_play">游玩期</string>
     <string name="season_field_show">展示期</string>
+    <!-- 赛季完整阶段（准备期起 ~ 展示期止）。🔴 2026-10-18 裁决：从逻辑到 UI 的赛季区间一律用本口径。 -->
+    <string name="season_field_whole">赛季全程</string>
     <string name="season_ann_id">ann_id %1$d</string>
 
     <!-- ── M6 · 关于页（精简：作者 + 检查更新）── -->

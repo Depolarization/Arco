@@ -193,10 +193,19 @@ private fun SeasonWindowCard(seasons: List<SeasonRow>, selected: String?) {
 }
 
 /**
- * 赛季区间文案，回落规则（按序）：
- *   ① playStart/playEnd 都有 ⇒ 用赛季 playable 区间；
- *   ② 否则 wholeStart/wholeEnd 都有 ⇒ 用整赛季区间（含筹备期）；
+ * 赛季区间文案。
+ *
+ * 🔴 **一律用「赛季完整阶段」`[wholeStart, wholeEnd]`**（2026-10-18 用户裁决，
+ *    规格 §2.3.1）：「从逻辑到 UI 的赛季时间区间一律统一为赛季完整阶段，赛季交接无断档。」
+ *
+ * 回落规则（按序）：
+ *   ① wholeStart/wholeEnd 都有 ⇒ 用整赛季区间（准备期起 ~ 展示期止）—— **主口径**；
+ *   ② 否则 playStart/playEnd 都有 ⇒ 退化用游玩期（老数据未抓全时段时仍能显示）；
  *   ③ 都缺 ⇒ 返回 null，调用方不显示该行。
+ *
+ * ⚠️ 顺序不可颠倒：游玩期是本季 whole 的**真子集**，优先显示游玩期会让玩家看到
+ *    「区间外的对局却计了分」（展示期/准备期的局属于本季），与算分口径自相矛盾。
+ *
  * 时区只取 [ArcoConstants.ZONE]（全工程唯一口径，PITFALLS B5），格式化照首页 [rangeDateFormatter]。
  */
 @Composable
@@ -206,8 +215,8 @@ private fun seasonRangeText(season: SeasonRow): String? {
     val wholeFrom = season.wholeStartSec
     val wholeTo = season.wholeEndSec
     val range = when {
-        playFrom != null && playTo != null -> playFrom to playTo
         wholeFrom != null && wholeTo != null -> wholeFrom to wholeTo
+        playFrom != null && playTo != null -> playFrom to playTo
         else -> return null
     }
     return stringResource(

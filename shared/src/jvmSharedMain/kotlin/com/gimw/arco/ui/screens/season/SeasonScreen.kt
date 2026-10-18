@@ -194,6 +194,9 @@ private fun SeasonCard(season: SeasonEntity) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 🔴 赛季全程放**第一位**（2026-10-18 裁决，规格 §2.3.1）：全程是主口径，
+            //    下面三行是它的明细拆分（准备期 + 游玩期 + 展示期 = 全程，首尾相接无断档）。
+            ScheduleLine(Res.string.season_field_whole, season.wholeStart, season.wholeEnd)
             ScheduleLine(Res.string.season_field_prep, season.prepStart, season.prepEnd)
             ScheduleLine(Res.string.season_field_play, season.playStart, season.playEnd)
             ScheduleLine(Res.string.season_field_show, season.showStart, season.showEnd)
