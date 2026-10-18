@@ -236,6 +236,9 @@
     <string name="nav_ladder">端外天梯</string>
     <string name="ladder_title">端外天梯</string>
     <string name="ladder_season_ended_suffix">（已结束）</string>
+    <string name="ladder_season_sheet_title">选择赛季</string>
+    <!-- 榜单行副文本：昵称已显示时，UID 降为可辨识补充（同名玩家靠它区分）。 -->
+    <string name="ladder_uid_inline">UID %1$s</string>
     <string name="ladder_empty">本赛季暂无排名数据</string>
     <!-- 天梯页加载态副文案（榜单拉取中，标题之外的说明行） -->
     <string name="ladder_loading">正在拉取榜单…</string>

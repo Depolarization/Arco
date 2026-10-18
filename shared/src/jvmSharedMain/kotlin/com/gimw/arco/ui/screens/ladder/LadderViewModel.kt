@@ -1,7 +1,11 @@
 // 端外天梯展示页 ViewModel（设计 §2.2）：本地 seasons 表出赛季选择器 + 云端 `arco_ladder_ranking` 出榜单。
 // 🔴 本页**不下拉战绩、不触发同步**：[refresh] 只重拉榜单——榜单是社交功能，绝不该牵动备份链路。
 // 🔴 「当前赛季」判据直接复用段位页的 [currentSeasonOf]（同判据，两处数字/选中项必须一致），本类不另写一套。
-// 🔴 榜单只认 game_uid：展示层不给昵称位（决议：仅 UID）。
+// 🔴 昵称/头像（v3，2026-10-18）：云侧 `arco_profiles` 只存「各人自己上报的那条」⇒ 可能为空。
+//    补显分两级，**都只读不写云**（替他人写云会被归属闸 42501 拒）：
+//      ① 本地 profiles 缓存（同玩者/本人）——同步返回，零网络；
+//      ② 仍缺的逐個查 `creator/home_info`（每轮上限 [MAX_LADDER_PROFILE_FETCHES]），
+//         结果落本地缓存供下次直接用；**后台渐进刷新**，不阻塞首屏。
 package com.gimw.arco.ui.screens.ladder
 
 import androidx.lifecycle.ViewModel
@@ -12,8 +16,11 @@ import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.LadderRow
+import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.ui.screens.rank.currentSeasonOf
 import kotlinx.coroutines.CancellationException
@@ -27,6 +34,14 @@ import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 
 private const val TAG = "ArcoLadder"
+
+/**
+ * 每轮补拉资料的家数上限。
+ *
+ * 一页榜最多 100 人，但昵称/头像属「锦上添花」：**不为了显示名字打一百次网关**。
+ * 取 20 与本工程 `MAX_PEER_PROFILE_FETCHES` 同口径；超出的下次进页接着补（已有本地缓存的不再打）。
+ */
+private const val MAX_LADDER_PROFILE_FETCHES = 20
 
 /** 赛季选择器的一行：全部赛季（含已结束），按 playStart 升序。 */
 data class SeasonRow(
@@ -44,6 +59,23 @@ data class SeasonRow(
 class LadderViewModel(
     private val gameUid: String,
     private val cloud: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl()),
+    /**
+     * 查任意玩家的 `creator/home_info`（昵称 + 千星头像）。
+     *
+     * 默认实现借同步链路的**同一个** [SyncOrchestrator]（共享 token 缓存与官方节流预算，
+     * 与 `createPeerRepository` 同口径）；单测可注入假实现。
+     * 🔴 失败一律吞成 null：补名字是锦上添花，绝不能让它把榜单打失败。
+     */
+    private val homeInfo: suspend (Long) -> CreatorHomeInfo? = { uid ->
+        try {
+            SyncOrchestrator.get().fetchHomeInfo(uid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "home_info failed uid=$uid", e)
+            null
+        }
+    },
 ) : ViewModel() {
 
     private val localRepo = LocalRepository()
@@ -72,7 +104,7 @@ class LadderViewModel(
     private val _error = MutableStateFlow(false)
     val error: StateFlow<Boolean> = _error.asStateFlow()
 
-    /** 高亮判据 = 当前账号 gameUid（榜单只有 UID，没有昵称可对）。 */
+    /** 高亮判据 = 当前账号 gameUid。 */
     val myUid: String? = gameUid
 
     init {
@@ -112,11 +144,19 @@ class LadderViewModel(
         _loading.value = true
         _error.value = false
         try {
-            _rows.value = cloud.fetchLadderRanking(
+            val fetched = cloud.fetchLadderRanking(
                 seasonKey = seasonKey,
                 limit = CloudBaseGateway.LADDER_RANKING_MAX_LIMIT,
                 includeUid = gameUid,
             )
+            // ① 先用本地已缓存的资料即时补显（零网络）。② 仍缺的后台渐进补拉。
+            val seeded = applyLocalProfiles(fetched)
+            _rows.value = seeded
+            // 🔴 补拉必须**另起协程**，不能在 fetch 里 await：否则 loading 直到 20 次网关调用
+            //    全部结束才转 false，用户会盯着菊花等十几秒才看到已经拿到的榜单。
+            if (seeded.any { !it.hasNickname }) {
+                viewModelScope.launch { resolveMissingProfiles(seasonKey) }
+            }
         } catch (e: CancellationException) {
             // 🔴 取消必须重抛：兜底 catch 会把它一并吞掉，切榜/退页的协程取消就失效了。
             throw e
@@ -127,6 +167,84 @@ class LadderViewModel(
         } finally {
             _loading.value = false
         }
+    }
+
+    /** 用本地 profiles 缓存填昵称/头像（同玩者、本人）。纯映射，不写盘。 */
+    private suspend fun applyLocalProfiles(rows: List<LadderRow>): List<LadderRow> {
+        if (rows.isEmpty()) return rows
+        val known = try {
+            localRepo.listProfiles().associateBy { it.gameUid }
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "listProfiles failed", e)
+            emptyMap()
+        }
+        if (known.isEmpty()) return rows
+        return rows.map { row -> row.fillFrom(known[row.gameUid]) }
+    }
+
+    /**
+     * 后台补拉缺失的昵称/头像：每轮最多 [MAX_LADDER_PROFILE_FETCHES] 个，**逐个**更新到 UI。
+     *
+     * 🔴 只在仍是当前选中赛季时才写 `_rows`（切榜后旧榜的结果不许回流覆盖新榜）。
+     * 🔴 不写云端：服务端归属闸只允许上报自己，替他人写会被 42501 拒；结果只落本地缓存。
+     */
+    private suspend fun resolveMissingProfiles(seasonKey: String) {
+        val targets = _rows.value
+            .filter { !it.hasNickname }
+            .map { it.gameUid }
+            .distinct()
+            .take(MAX_LADDER_PROFILE_FETCHES)
+        if (targets.isEmpty()) return
+
+        val learned = ArrayList<ProfileEntity>(targets.size)
+        for (uid in targets) {
+            val numeric = uid.toLongOrNull() ?: continue
+            val info = homeInfo(numeric) ?: continue
+            val nick = info.nickname.orEmpty()
+            if (nick.isBlank()) continue
+            learned += ProfileEntity(
+                gameUid = uid,
+                nickname = nick,
+                avatarType = info.avatarType,
+                avatarFullKey = info.avatarFullKey,
+                avatarThumbKey = info.avatarThumbKey,
+                fetchedAt = System.currentTimeMillis(),
+            )
+            if (_selectedSeason.value == seasonKey) {
+                _rows.update { current ->
+                    current.map { row ->
+                        if (row.gameUid == uid) {
+                            row.copy(
+                                nickname = nick,
+                                avatarType = info.avatarType,
+                                avatarThumbKey = info.avatarThumbKey,
+                            )
+                        } else {
+                            row
+                        }
+                    }
+                }
+            }
+        }
+        if (learned.isNotEmpty()) {
+            try {
+                localRepo.insertPeerProfiles(learned)
+            } catch (e: Exception) {
+                ArcoLog.w(TAG, "cache profiles failed", e)
+            }
+        }
+    }
+
+    private fun LadderRow.fillFrom(profile: ProfileEntity?): LadderRow {
+        if (profile == null) return this
+        val nick = profile.nickname.orEmpty()
+        // 云端已有昵称时不被本地旧缓存覆盖（云端是各人自己报的，更新更权威）。
+        if (hasNickname || nick.isBlank()) return this
+        return copy(
+            nickname = nick,
+            avatarType = profile.avatarType ?: avatarType,
+            avatarThumbKey = profile.avatarThumbKey ?: avatarThumbKey,
+        )
     }
 
     private fun List<SeasonEntity>.toSeasonRows(): List<SeasonRow> {

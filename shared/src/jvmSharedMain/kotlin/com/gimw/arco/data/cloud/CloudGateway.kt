@@ -50,11 +50,24 @@ data class PublicGamesResult(
  * 🔴 只含对外可公开字段：**没有** K/D/A、没有昵称（与 `arco_public_games` 同口径按 game_uid 现拉）。
  * [updatedAtIso] 是服务端 `timestamptz` 的原文（ISO-8601），展示层负责相对时间换算，解析失败可为空。
  */
+/**
+ * 榜单一行。
+ *
+ * 🔴 [nickname]/[avatarType]/[avatarThumbKey] 来自云端 `arco_profiles`（v3 起 LEFT JOIN 回榜单）。
+ *    **可能为空**：该玩家还没在自己的客户端上过报过一次资料（或从未打开过新版本）。
+ *    展示层必须能优雅退化 —— 不得编造昵称、不得自造色块头像（规格 §8.4.1）。
+ */
 data class LadderRow(
     val gameUid: String,
     val score: Long,
     val updatedAtIso: String?,
-)
+    val nickname: String = "",
+    val avatarType: Int? = null,
+    val avatarThumbKey: String? = null,
+) {
+    /** 昵称去空白后可用；空串/全空白一律视为「暂无昵称」。 */
+    val hasNickname: Boolean get() = nickname.isNotBlank()
+}
 
 interface CloudGateway {
     suspend fun uploadNew(
@@ -111,6 +124,26 @@ interface CloudGateway {
      * @param visible `1` = 上榜，`0` = 下榜；其它值会被服务端 CHECK 拒绝
      */
     suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean
+
+    /**
+     * 上报**自己的**公开资料（昵称 + 千星头像），供天梯榜展示（v3，2026-10-18 新需求：
+     * 「天梯显示的都是 UID，没什么信息量」）。
+     *
+     * 🔴 **只能报自己**：服务端 `arco_submit_profile` 用 claims.sub 反查 `arco_accounts` 校验归属，
+     *    报别人的 gameUid 会 42501。所以别人的昵称/头像只能靠**他们各自的客户端**上报，
+     *    本地侧只做「已有资料的就地补显」，不试图替他人写云。
+     *
+     * **失败语义**：与 [submitLadderScore] 一致——返回 `false` 而不抛；调用方 best-effort，不得阻塞同步。
+     *
+     * 接口给**默认空实现**（返回 false）：仅为不打破既有测试替身（FakeGateway）——
+     * 生产实现 [CloudBaseGateway] 覆盖它。
+     */
+    suspend fun submitProfile(
+        gameUid: String,
+        nickname: String,
+        avatarType: Int?,
+        avatarThumbKey: String?,
+    ): Boolean = false
 
     /**
      * 读榜（云侧 `arco_ladder_ranking`）。

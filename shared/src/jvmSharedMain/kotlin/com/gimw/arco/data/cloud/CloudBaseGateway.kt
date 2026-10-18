@@ -61,6 +61,9 @@ class CloudBaseGateway(
         const val RPC_SET_LADDER_VISIBILITY = "arco_set_ladder_visibility"
         const val RPC_LADDER_RANKING = "arco_ladder_ranking"
 
+        /** 上报自己的公开资料（昵称/头像），v3 新增。 */
+        const val RPC_SUBMIT_PROFILE = "arco_submit_profile"
+
         const val MESSAGE_DISABLED = "cloud_disabled"
         const val MESSAGE_NOTHING_TO_UPLOAD = "nothing_to_upload"
 
@@ -205,6 +208,30 @@ class CloudBaseGateway(
             RPC_SET_LADDER_VISIBILITY,
             buildJsonObject { put("p_visible", visible) },
             "set ladder visibility",
+        )
+
+    /**
+     * 上报**自己的**昵称/头像（v3）。供天梯榜显示「头像 + 昵称」，替代纯 UID。
+     *
+     * 🔴 服务端按 claims.sub 反查 `arco_accounts` 校验归属 ⇒ 只能报自己；报别人会被 42501 拒。
+     * 🔴 best-effort：失败只 ArcoLog.w，**不抛**（资料缺了只影响显示，不影响任何数据正确性）。
+     */
+    override suspend fun submitProfile(
+        gameUid: String,
+        nickname: String,
+        avatarType: Int?,
+        avatarThumbKey: String?,
+    ): Boolean =
+        postRpcVoid(
+            gameUid,
+            RPC_SUBMIT_PROFILE,
+            buildJsonObject {
+                put("p_game_uid", gameUid)
+                put("p_nickname", nickname)
+                put("p_avatar_type", avatarType)
+                put("p_avatar_thumb_key", avatarThumbKey)
+            },
+            "submit profile",
         )
 
     /**
@@ -460,5 +487,23 @@ internal fun mapLadderRow(obj: JsonObject): LadderRow? {
     val updatedAt = (obj["updated_at"] as? JsonPrimitive)
         ?.takeIf { it.isString || it.content != "null" }
         ?.content
-    return LadderRow(gameUid = uid, score = score, updatedAtIso = updatedAt)
+    // v3 新增三列。缺失（旧服务端 / 未上报资料的玩家）一律落空值，由展示层退化，不编造。
+    val nickname = (obj["nickname"] as? JsonPrimitive)
+        ?.takeIf { it.isString }
+        ?.content
+        ?.takeIf { it.isNotBlank() }
+        ?: ""
+    val avatarType = (obj["avatar_type"] as? JsonPrimitive)?.content?.toIntOrNull()
+    val avatarThumbKey = (obj["avatar_thumb_key"] as? JsonPrimitive)
+        ?.takeIf { it.isString }
+        ?.content
+        ?.takeIf { it.isNotBlank() }
+    return LadderRow(
+        gameUid = uid,
+        score = score,
+        updatedAtIso = updatedAt,
+        nickname = nickname,
+        avatarType = avatarType,
+        avatarThumbKey = avatarThumbKey,
+    )
 }

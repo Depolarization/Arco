@@ -19,8 +19,8 @@ class DesktopPlatformEnvTest {
         // 裁决③：复用 Android :app 的版本号（1.0.2 / 5）。
         // 🔴 升版时必须三处同步：app/build.gradle.kts（权威）· 本文件断言的
         //    PlatformEnv.desktop 常量 · desktop/build.gradle.kts 的 arcoVersionName。
-        assertEquals("1.0.3", env.versionName)
-        assertEquals(6, env.versionCode)
+        assertEquals("1.0.4", env.versionName)
+        assertEquals(7, env.versionCode)
     }
 
     @Test
