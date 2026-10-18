@@ -15,14 +15,14 @@ import kotlinx.coroutines.runBlocking
  *   • 这里成功 ⇒ Orchestrator 层没问题，问题在 UI 层（Running 守卫 / 节流 / 状态呈现）
  *   • 这里抛/失败 ⇒ 拿到第一手异常与栈，就是根因
  *
- * 用法：`Arco.exe --sync-now [forceCloud]`（forceCloud 缺省 true）
+ * 用法：`Arco.exe --sync-now`（无参数；本地层强制全量，云端走合并窗口+备份总闸，不再有独立放行位）
  */
-fun runSyncProbe(forceCloud: Boolean) {
+fun runSyncProbe() {
     ArcoRuntime.install(DesktopPlatformEnv())
-    ArcoLog.i("ArcoSyncProbe", "开始：force=true forceCloud=$forceCloud（同一 SyncOrchestrator 栈，真实凭据/DB/网络）")
+    ArcoLog.i("ArcoSyncProbe", "开始：force=true（同一 SyncOrchestrator 栈，真实凭据/DB/网络）")
     val outcome = runBlocking {
         try {
-            SyncOrchestrator.get().sync(force = true, forceCloud = forceCloud) { restored, total ->
+            SyncOrchestrator.get().sync(force = true) { restored, total ->
                 ArcoLog.i("ArcoSyncProbe", "云恢复进度 $restored/$total")
             }
         } catch (t: Throwable) {

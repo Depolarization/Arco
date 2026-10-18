@@ -179,6 +179,47 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                     )
                 }
             }
+
+            // spec §1.4 透明化①：何时同步、同步什么——一句话概况，不暴露参数细节。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Column {
+                    Text(
+                        stringResource(Res.string.about_autosync_note_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.about_autosync_note_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // spec §1.4 透明化②：隐私出口（「我的」页「云端备份」开关即数据本地化开关）。
+            // 🔴 端外天梯的披露文案（§2.5）由 L3-LADDER 追加在下方，本单不加。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Column {
+                    Text(
+                        stringResource(Res.string.about_privacy_note_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.about_privacy_note_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         ArcoSnackbarHostBottom(snackbarHostState)

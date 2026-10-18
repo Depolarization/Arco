@@ -35,15 +35,8 @@ data class CloudStatus(
 val LocalSyncState = compositionLocalOf<SyncUiState> { error("LocalSyncState not provided") }
 
 interface SyncActions {
-    /** 米哈游层强制全量（下拉刷新 / 首页同步按钮）；**不会**顺带触发云端上行。 */
+    /** 米哈游层强制全量（下拉刷新 / 顶栏刷新图标）；**不会**顺带触发云端上行。 */
     fun syncNow()
-
-    /**
-     * 云端层强制同步（我的 → 云端同步 → [立即同步]）；同时强制米哈游层全量，
-     * 保证上传的是最新战绩。🔴 「永不」档下本方法不生效（用户裁决：彻底禁用云端）。
-     * 🔴 距该账号上次云上行成功不足 1 小时 ⇒ 只跑米哈游层全量，不发云上行。
-     */
-    fun syncCloudNow()
 }
 val LocalSyncActions = compositionLocalOf<SyncActions> { error("LocalSyncActions not provided") }
 

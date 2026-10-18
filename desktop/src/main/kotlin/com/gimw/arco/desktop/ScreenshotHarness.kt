@@ -222,7 +222,6 @@ private fun ProbeProviders(content: @Composable () -> Unit) {
         LocalSyncState provides SyncUiState.Idle(null),
         LocalSyncActions provides object : SyncActions {
             override fun syncNow() = Unit
-            override fun syncCloudNow() = Unit
         },
         LocalCloudStatus provides CloudStatus(enabled = false, account = null, lastUpload = null),
         LocalCloudRestoreAction provides { },

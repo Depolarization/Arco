@@ -98,13 +98,13 @@ class SyncOrchestrator internal constructor(
 
     /**
      * @param force 米哈游层：跳过「已是最新」探测，强制全量（下拉刷新 / 手动同步）。
-     * @param forceCloud 云端层的手动放行位。🔴 spec §1 重构后**云端不再有「档位到期」概念**，
-     *        上行走 10min 合并窗口、下行走 12h 节流，本参数已不再影响任何云端判据；
-     *        签名保留只为既有调用点（`AppGate.syncCloudNow`）零改动，S1-UI 下架按钮后一并删除。
+     *
+     * 🔴 spec §1 重构后**云端层不再有独立放行位**（旧 `forceCloud` 形参已随「立即同步」按钮下架删除）：
+     * 上行走 10min 合并窗口 +「云端备份」总闸，下行走 12h 节流（[shouldRestoreFromCloud]），
+     * 二者都不由本方法的调用方决定。
      */
     suspend fun sync(
         force: Boolean,
-        forceCloud: Boolean = false,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
     ): SyncOutcome = withContext(Dispatchers.IO) {
         // 🔴 2026-10-17 P0（用户实测「立即同步出加载但像没同步」）：本类全部网络是 OkHttp execute()
@@ -114,7 +114,7 @@ class SyncOrchestrator internal constructor(
         // 修在源头：入口统一切 IO，所有调用方（UI 层 / ticker / 诊断探针）一并受益。
         if (!runMutex.tryLock()) return@withContext SyncOutcome.Throttled
         try {
-            syncInternal(force, forceCloud, onCloudRestore)
+            syncInternal(force, onCloudRestore)
         } finally {
             runMutex.unlock()
         }
@@ -122,7 +122,6 @@ class SyncOrchestrator internal constructor(
 
     private suspend fun syncInternal(
         force: Boolean,
-        forceCloud: Boolean,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
     ): SyncOutcome {
         val levelId = ArcoConstants.LEVEL_ID
@@ -205,7 +204,7 @@ class SyncOrchestrator internal constructor(
         var l2RetryUsed = false
         while (l1Attempt <= 2) {
             try {
-                return runOnce(gameUid, levelId, mapping, startedMs, nowSec, onCloudRestore, forceCloud)
+                return runOnce(gameUid, levelId, mapping, startedMs, nowSec, onCloudRestore)
             } catch (e: GatewayClient.GatewayException) {
                 val msg = e.message ?: ""
                 // 🔴 必须匹配完整信号名：前缀匹配会误伤含 UGC_ERROR_ 的用户自撰关卡名（GIMW 实测坑）。
@@ -296,7 +295,6 @@ class SyncOrchestrator internal constructor(
         startedMs: Long,
         nowSec: Long,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
-        forceCloud: Boolean = false,
     ): SyncOutcome {
         // 幻演赛季人工补录（§5.3.1/§6.3）：runOnce 开头、S6 之前。廉价主键查询，幂等；
         // S6 抓当前赛季、seed 补前赛季，随后 recompute 两赛季都在。best-effort：异常只 ArcoLog.w。

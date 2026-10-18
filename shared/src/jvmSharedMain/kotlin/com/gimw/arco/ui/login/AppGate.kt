@@ -23,20 +23,16 @@ import com.gimw.arco.data.keepalive.AutostartPreference
 import com.gimw.arco.data.keepalive.cancelKeepAlive
 import com.gimw.arco.data.keepalive.scheduleKeepAlive
 import com.gimw.arco.data.local.LocalRepository
-import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.sync.CloudRestoreOutcome
+import com.gimw.arco.data.sync.EventSyncTrigger
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.data.sync.SyncOutcome
 import com.gimw.arco.data.update.AppVersionRepository
 import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
-import com.gimw.arco.domain.sync.CloudSyncInterval
-import com.gimw.arco.domain.sync.EVENT_SYNC_COOLDOWN_MS
-import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
-import com.gimw.arco.domain.sync.shouldTriggerEventSync
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.ui.navigation.ArcoNavHostRoot
@@ -75,7 +71,6 @@ class GateViewModel : ViewModel() {
         http = AuthHttp(),
     )
     private val local = LocalRepository()
-    private val settings = SettingsPreferences()
     private val orchestrator = SyncOrchestrator.get()
 
     private val _accounts = MutableStateFlow<List<ArcoAccount>>(emptyList())
@@ -178,7 +173,7 @@ class GateViewModel : ViewModel() {
                 probeCloudChannel()
                 // 方案 B（数据文档 §10.5.1）：切号即触发新账号自己的两段式同步。
                 // 活跃账户已切换，探测缓存按 gameUid 独立，必跑该账号的探测；不做 token 预热。
-                launchSync(force = false, forceCloud = false)
+                launchSync(force = false)
             } else {
                 reactivateUid = gameUid
                 _gateState.value = GateState.Main(true)
@@ -214,7 +209,7 @@ class GateViewModel : ViewModel() {
             } else if (wasActive) {
                 // 已自动切到剩余账号 ⇒ 按新账号重算通道 + 触发其两段式同步（与 switchAccount 同口径）。
                 probeCloudChannel()
-                launchSync(force = false, forceCloud = false)
+                launchSync(force = false)
             } else {
                 reloadSyncIdle()
             }
@@ -233,10 +228,10 @@ class GateViewModel : ViewModel() {
             _gateState.value = GateState.Main(false)
             scheduleKeepAlive()
             probeCloudChannel()
-            // 首登即同步：本次进程内刚完成登录 ⇒ 走 forceCloud 通道放行一次云上行
-            // （绕过节流与档位到期判定；「永不」档仍由 shouldSyncCloud 挡下）。
-            // 🔴 冷启动恢复已有会话不走这里，仍是 autoSync 的 forceCloud=false。
-            launchSync(force = true, forceCloud = true)
+            // 首登即同步：本次进程内刚完成登录 ⇒ 本地层强制全量（保证首屏就有战绩）。
+            // 🔴 冷启动恢复已有会话不走这里，仍是 autoSync 的 force=false。
+            // 🔴 云端**不**由本路径单独放行：新策略下上行只走合并窗口 +「云端备份」总闸。
+            launchSync(force = true)
         }
     }
 
@@ -269,58 +264,36 @@ class GateViewModel : ViewModel() {
     /**
      * 自动同步入口（spec §1.2 双端事件驱动）。
      *
-     * @param fromEvent true = 获焦 / resume 事件（L2 单的双端钩子回调）；受 10min 事件冷却。
+     * @param fromEvent true = 获焦 / resume 事件（[EventSyncTrigger] 的 VM 侧入口）；
      *        false = 启动（`LaunchedEffect(Unit)`）与账号激活等既有路径：**永远放行**，
      *        不受冷却——这修掉了「切回来被节流挡回、用户以为没同步」的体感问题。
      *
-     * 🔴 冷却未过时**直接 return**：不改 `_syncState`、不记同步状态，只是静默忽略这次事件。
+     * 🔴 `fromEvent = true` 只是**壳层回调的落点**：判据、时间戳回写与同步发起都在
+     * [EventSyncTrigger.fromEvent] 里（双端壳直接调它即可，不必经 VM）。冷却未过时它**静默 return**：
+     * 不改 `_syncState`、不记同步状态。
      */
     fun autoSync(fromEvent: Boolean = false) {
-        if (!fromEvent) {
-            launchSync(force = false, forceCloud = false)
+        if (fromEvent) {
+            viewModelScope.launch { EventSyncTrigger.fromEvent() }
             return
         }
-        viewModelScope.launch {
-            val activeKey = authManager.activeAccountKey() ?: return@launch
-            val gameUid = authManager.loadCredential(activeKey)?.gameUid ?: return@launch
-            val nowMs = System.currentTimeMillis()
-            val lastEventMs = settings.lastEventSyncAtMs.first()
-            if (!shouldTriggerEventSync(lastEventMs, nowMs)) {
-                ArcoLog.i("AppGate", "autoSync(fromEvent) suppressed: within ${EVENT_SYNC_COOLDOWN_MS}ms")
-                return@launch
-            }
-            // 先落时间戳再发同步：即便 launchSync 被 Running 守卫挡回，这次事件也算用掉了冷却。
-            settings.setLastEventSyncAtMs(nowMs)
-            launchSync(force = false, forceCloud = false)
-        }
+        launchSync(force = false)
     }
 
-    /** 米哈游层强制全量；云端仍按用户设定的间隔走（两层不传导）。 */
-    fun syncNow() = launchSync(force = true, forceCloud = false)
+    /**
+     * 米哈游层强制全量（首页下拉刷新 / 顶栏刷新图标）——spec §1.4 明确保留的唯一手动出口。
+     *
+     * 🔴 两层不传导：本地强制全量，但云端不受本调用影响——上行走 [EventSyncTrigger] 同链路的
+     *    合并上行窗口 +「云端备份」总闸，下行走 12h 节流。
+     */
+    fun syncNow() = launchSync(force = true)
 
-    /** 我的 → 云端同步 → [立即同步]：云端这一层也放行一次，受 1 小时手动节流。 */
-    fun syncCloudNow() {
-        viewModelScope.launch {
-            // 节流期内退化为「米哈游层全量、不发云端上行」：按钮照常刷新本地战绩，语义与 syncNow 一致。
-            // 🔴 launchSync 的 Running 守卫与置位之间无挂起点，连点不会双开。
-            launchSync(force = true, forceCloud = manualCloudAllowed())
-        }
-    }
-
-    /** 手动按钮是否放行本轮云上行；判据是纯函数，见 [shouldAllowManualCloudSync]。 */
-    private suspend fun manualCloudAllowed(): Boolean {
-        val uid = _accounts.value.firstOrNull { it.isCurrent }?.gameUid ?: return false
-        val intervalDays = settings.cloudSyncIntervalDays.first()
-        val lastCloudAtMs = settings.lastCloudSyncAtMs(uid).first()
-        return shouldAllowManualCloudSync(intervalDays, lastCloudAtMs, System.currentTimeMillis())
-    }
-
-    private fun launchSync(force: Boolean, forceCloud: Boolean) {
+    private fun launchSync(force: Boolean) {
         if (_syncState.value is SyncUiState.Running) return
         viewModelScope.launch {
             // 🔴 2026-10-17 诊断埋点（用户报「立即同步出加载但无同步无报错」）：catch 原来吞异常零日志、
             // Failed 态在云端卡也无任何呈现 ⇒ 故障完全静默。先把入口/异常/结局三处都落到 stdout。
-            ArcoLog.i("AppGate", "launchSync: force=$force forceCloud=$forceCloud")
+            ArcoLog.i("AppGate", "launchSync: force=$force")
             val prevLastMs = when (val s = _syncState.value) {
                 is SyncUiState.Idle -> s.lastSuccessAtMs
                 is SyncUiState.Failed -> s.lastSuccessAtMs
@@ -328,7 +301,7 @@ class GateViewModel : ViewModel() {
             }
             _syncState.value = SyncUiState.Running()
             val outcome = try {
-                orchestrator.sync(force = force, forceCloud = forceCloud) { restored, total ->
+                orchestrator.sync(force = force) { restored, total ->
                     _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
                 }
             } catch (e: Exception) {
@@ -449,22 +422,23 @@ fun AppGate() {
     val autostart by vm.autostart.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
 
-    // 云是否启用 = **运行期**用户选择（>0 天）∧ 云端通道可用。
+    // 云是否启用 = **运行期**用户选择（「云端备份」开关，默认开）∧ 云端通道可用。
     // 第二个操作数 = 换库后的判据「Edge Function 可达 ∧ JWT 获取成功」，读 [CloudAccess] 的缓存判定
-    // （探测在 VM 触发，这里不发请求）。第一个操作数是根本判据：选「永不」⇒ 云端入口整体消失（用户裁决：等同解绑）。
+    // （探测在 VM 触发，这里不发请求）。第一个操作数是根本判据：关「云端备份」⇒ 云端入口整体消失（用户裁决：等同解绑）。
+    // 🔴 spec §1.1/§1.6：频率档位（1/3/7/永不）已整体退役，读路径含存量迁移（缺失⇒开、旧 0⇒关）。
     val settings = remember { SettingsPreferences() }
-    val cloudIntervalDays by settings.cloudSyncIntervalDays
-        .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
+    val cloudBackupEnabled by settings.cloudBackupEnabled.collectAsStateWithLifecycle(initialValue = true)
     val cloudChannelReady by vm.cloudReady.collectAsStateWithLifecycle()
-    val cloudEnabled = CloudSyncInterval.isEnabled(cloudIntervalDays) && cloudChannelReady
+    val cloudEnabled = cloudBackupEnabled && cloudChannelReady
     val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
-    // R11：切到「永不」⇒ 清洗本地同玩者残留行（与关于页「永不 = 同玩者查询一并关闭」文案对齐）。
-    // 幂等：每次档位/账号变化都跑一次 DELETE（百行级，<10ms；已清过删 0 行）。
+    // R11：关「云端备份」⇒ 清洗本地同玩者残留行（与关于页「关备份 = 同玩者查询一并关闭」文案对齐）。
+    // 🔴 语义平移：旧版判据是「间隔 = 永不（0 天）」，新总闸等价于它（关 = 永不）。
+    // 幂等：每次开关/账号变化都跑一次 DELETE（百行级，<10ms；已清过删 0 行）。
     val selfUidsAll = remember(accounts, currentUid) {
         (accounts.map { it.gameUid } + listOfNotNull(currentUid)).toSet()
     }
-    LaunchedEffect(cloudIntervalDays, selfUidsAll) {
-        if (cloudIntervalDays <= 0) vm.purgePeerRows(selfUidsAll)
+    LaunchedEffect(cloudBackupEnabled, selfUidsAll) {
+        if (!cloudBackupEnabled) vm.purgePeerRows(selfUidsAll)
     }
     val cloudResultStore = remember { CloudResultStore() }
     val lastUpload = currentUid?.let { uid ->
@@ -488,7 +462,6 @@ fun AppGate() {
         LocalSyncState provides syncState,
         LocalSyncActions provides object : SyncActions {
             override fun syncNow() = vm.syncNow()
-            override fun syncCloudNow() = vm.syncCloudNow()
         },
         LocalCloudStatus provides cloudStatus,
         LocalCloudRestoreAction provides { vm.restoreFromCloud() },

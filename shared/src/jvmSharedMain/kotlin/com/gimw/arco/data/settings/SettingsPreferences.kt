@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
-import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.backupEnabledFromLegacyInterval
 import com.gimw.arco.platform.ArcoDataStores
 import kotlinx.coroutines.flow.Flow
@@ -17,9 +16,6 @@ const val DEFAULT_BOUNDARY_HOUR = 4
 
 /** R-06：「忽略完成对局」默认打开——只影响可见性，本地/云端照常存储、照常上传。 */
 const val DEFAULT_IGNORE_FINISHED = true
-
-/** 云端同步间隔默认档（用户裁决：7 天）；0 = 永不。判定逻辑见 [shouldSyncCloud]。 */
-const val DEFAULT_CLOUD_SYNC_INTERVAL_DAYS = CloudSyncInterval.DEFAULT
 
 class SettingsPreferences internal constructor() {
 
@@ -41,21 +37,6 @@ class SettingsPreferences internal constructor() {
 
     suspend fun setIgnoreFinished(value: Boolean) {
         store.edit { prefs -> prefs[Keys.IGNORE_FINISHED] = value }
-    }
-
-    /**
-     * 云端同步间隔（天）：3 / 7 / 20 / 0（永不，[CloudSyncInterval.NEVER]）。
-     * 键缺失 ⇒ 默认 [DEFAULT_CLOUD_SYNC_INTERVAL_DAYS]。
-     *
-     * 🔴 这是「云是否启用」的**运行期**判据，取代原先编译期看盐的写法；
-     * 只影响云端这一层，米哈游网关拉战绩不受它控制（两层拆分见 [shouldSyncCloud]）。
-     */
-    val cloudSyncIntervalDays: Flow<Int> = store.data.map { prefs ->
-        prefs[Keys.CLOUD_SYNC_INTERVAL_DAYS] ?: DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
-    }
-
-    suspend fun setCloudSyncIntervalDays(days: Int) {
-        store.edit { prefs -> prefs[Keys.CLOUD_SYNC_INTERVAL_DAYS] = days }
     }
 
     /**
@@ -119,6 +100,10 @@ class SettingsPreferences internal constructor() {
 private object Keys {
     val DAY_BOUNDARY_HOUR = intPreferencesKey("day_boundary_hour")
     val IGNORE_FINISHED = booleanPreferencesKey("ignore_finished")
+    /**
+     * 🔴 已废（spec §1.6）：只被 [cloudBackupEnabled] 的存量迁移**只读**消费。
+     * 永不清除——回滚老版本仍能读出用户原档位。
+     */
     val CLOUD_SYNC_INTERVAL_DAYS = intPreferencesKey("cloud_sync_interval_days")
     val CLOUD_BACKUP_ENABLED = booleanPreferencesKey("cloud_backup_enabled")
     val LAST_EVENT_SYNC_AT = longPreferencesKey("last_event_sync_at")

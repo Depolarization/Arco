@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -18,7 +17,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,11 +41,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gimw.arco.data.settings.DEFAULT_CLOUD_SYNC_INTERVAL_DAYS
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.domain.ArcoConstants
-import com.gimw.arco.domain.sync.CloudSyncInterval
-import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +59,6 @@ import com.gimw.arco.ui.login.syncAge
 import com.gimw.arco.ui.sync.CloudFailureBanner
 import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.cloudFailureBanner
-import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 import java.time.Instant
@@ -255,23 +249,25 @@ fun MyScreen(
 }
 
 /**
- * 「云端同步」分区（规格 §8.5.2 落地）：四档频率 + 上次本地同步 / 上次云同步 + 立即同步。
+ * 「云端同步」分区（spec §1.4 重写后）：**只剩一个控件**——「云端备份」开关。
  *
- * 🔴 这里控的**只有云端那一层**：米哈游网关拉战绩落本地不受它影响，
- * 所以选「永不」只是不再有云备份，App 照常能看战绩。
+ * 🔴 已删除（spec §1.1「频率概念彻底消失」）：四档分段控件、「立即同步」按钮、1h 手动节流置灰、
+ *    「永不」分支提示行。手动出口只剩首页下拉刷新 / 顶栏刷新（走 `SyncActions.syncNow`）。
+ *
+ * 🔴 本控件只控**云端那一层**：米哈游网关拉战绩落本地不受它影响，
+ *    所以关掉备份只是数据不再上云、App 照常能看战绩。
+ *
+ * 🔴 开关本体即可见性总闸（`SettingsPreferences.cloudBackupEnabled`）；端外天梯上榜开关
+ *    由 L3-LADDER 追加在**本行下方**（spec §2.5：备份关 ⇒ 上榜强制关且置灰）。
  */
 @Composable
 private fun CloudSyncCard(currentUid: String?) {
     val scope = rememberCoroutineScope()
     val prefs = remember { SettingsPreferences() }
-    val syncActions = LocalSyncActions.current
     val syncState = LocalSyncState.current
 
-    val storedIntervalDays by prefs.cloudSyncIntervalDays
-        .collectAsStateWithLifecycle(initialValue = DEFAULT_CLOUD_SYNC_INTERVAL_DAYS)
-    // 🔴 存量归一（用户 2026-10-17 裁决：20 天档下线、改为 1 天档）：
-    //    老用户存着 20 ⇒ 不在 OPTIONS 里 ⇒ 不归一的话分段控件一个都不高亮，用户会以为设置坏了。
-    val intervalDays = CloudSyncInterval.normalizeIntervalDays(storedIntervalDays)
+    // 🔴 spec §1.6：读路径含存量迁移（键缺失⇒开、旧 0「永不」⇒关），初值取默认「开」。
+    val backupEnabled by prefs.cloudBackupEnabled.collectAsStateWithLifecycle(initialValue = true)
     val lastCloudFlow = remember(currentUid, prefs) {
         currentUid?.let { prefs.lastCloudSyncAtMs(it) } ?: flowOf(null)
     }
@@ -301,93 +297,50 @@ private fun CloudSyncCard(currentUid: String?) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // 四档等权平分；真机 360dp 宽若挤压，按计划降级为列表单选行。
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-                val options = CloudSyncInterval.OPTIONS.map { it to cloudSyncIntervalLabel(it) }
-                options.forEachIndexed { index, (days, labelRes) ->
-                    SegmentedButton(
-                        selected = intervalDays == days,
-                        onClick = { scope.launch { prefs.setCloudSyncIntervalDays(days) } },
-                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(labelRes))
-                    }
-                }
-            }
         }
 
+        // 「云端备份」总闸：整行点击切换，Switch 自身不接收点击（照「忽略完成对局」行范式）。
         HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
-        if (!CloudSyncInterval.isEnabled(intervalDays)) {
-            // 用户裁决：「永不」= 彻底禁用，云端入口整体消失，只留一行说明。
-            Row(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable { scope.launch { prefs.setCloudBackupEnabled(!backupEnabled) } }
+                .semantics {
+                    role = Role.Switch
+                    toggleableState = if (backupEnabled) ToggleableState.On else ToggleableState.Off
+                }
+                .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(Res.string.my_cloud_sync_never_hint),
+                    stringResource(Res.string.my_cloud_backup_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    stringResource(
+                        if (backupEnabled) Res.string.my_cloud_backup_on_summary
+                        else Res.string.my_cloud_backup_off_summary,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
-            SyncTimeRow(Res.string.my_cloud_sync_last_local, lastLocalAtMs.value)
-            SyncTimeRow(Res.string.my_cloud_sync_last_cloud, lastCloudAtMs)
-            // 🔴 2026-10-17（用户报「立即同步出加载但无同步无报错」）：Failed 态此前在本卡零呈现 ⇒
-            // 同步失败完全静默。补一行错误提示（文案复用既有 sync_failed_retry；时刻行保留上一已知值）。
-            if (syncState is SyncUiState.Failed) {
-                Text(
-                    stringResource(Res.string.sync_failed_retry),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
-                )
-            }
-            HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
-            val isSyncing = syncState is SyncUiState.Running
-            // 限流判据取自 DataStore 持久化的 lastCloudSyncAtMs ⇒ 重启后仍为 disabled；
-            // 满一个节流窗口或本轮同步成功写入时刻后才恢复可点。
-            val canManualSync = shouldAllowManualCloudSync(
-                intervalDays = intervalDays,
-                lastCloudAtMs = lastCloudAtMs,
-                nowMs = System.currentTimeMillis(),
+            Switch(checked = backupEnabled, onCheckedChange = null)
+        }
+
+        SyncTimeRow(Res.string.my_cloud_sync_last_local, lastLocalAtMs.value)
+        SyncTimeRow(Res.string.my_cloud_sync_last_cloud, lastCloudAtMs)
+        // 🔴 2026-10-17（用户报「立即同步出加载但无同步无报错」）：Failed 态此前在本卡零呈现 ⇒
+        // 同步失败完全静默。补一行错误提示（文案复用既有 sync_failed_retry；时刻行保留上一已知值）。
+        if (syncState is SyncUiState.Failed) {
+            Text(
+                stringResource(Res.string.sync_failed_retry),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
             )
-            val enabled = !isSyncing && canManualSync
-            Row(
-                Modifier.fillMaxWidth()
-                    .clickable(enabled = enabled) { syncActions.syncCloudNow() }
-                    .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(Res.string.my_cloud_sync_now),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (enabled) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                    modifier = Modifier.weight(1f),
-                )
-                if (isSyncing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
         }
     }
-}
-
-/** 频率档位 → 文案键（用户 2026-10-17 裁决：1 / 3 / 7 / 永不；20 天已下线）。 */
-private fun cloudSyncIntervalLabel(days: Int): StringResource = when (days) {
-    CloudSyncInterval.ONE_DAY -> Res.string.my_cloud_sync_1d
-    CloudSyncInterval.THREE_DAYS -> Res.string.my_cloud_sync_3d
-    CloudSyncInterval.SEVEN_DAYS -> Res.string.my_cloud_sync_7d
-    CloudSyncInterval.NEVER -> Res.string.my_cloud_sync_never
-    else -> Res.string.my_cloud_sync_7d
 }
 
 /** 左标签、右时刻一行：时刻为空 ⇒ 走既有「从未」口径。 */

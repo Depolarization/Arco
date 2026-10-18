@@ -7,7 +7,10 @@ package com.gimw.arco.domain.sync
 //     · 事件冷却 [EVENT_SYNC_COOLDOWN_MS]  只挡获焦/resume，启动与账号激活永远放行；
 //     · 合并上行窗口 [MERGE_UPLOAD_WINDOW_MS] 多次变化合并成一次上行；
 //     · 下行恢复节流 [RESTORE_MIN_INTERVAL_MS] ≥12h/设备/账号，首启与换号必做。
-//   唯一的用户控件是「云端备份 开/关」= [backupEnabledFromLegacyInterval] 迁移过来的总闸。
+//   唯一的用户控件是「云端备份 开/关」，由 [backupEnabledFromLegacyInterval] 从旧档位迁移而来。
+//
+// 🔴 本文件**不得**再出现「天数/档位/手动节流」概念：旧档位只以**原始 int 值**的形式
+//    从 DataStore 读进 [backupEnabledFromLegacyInterval]，归一后全工程只剩一个布尔。
 
 // ── 写死常量（spec §1.3）──
 
@@ -90,90 +93,4 @@ fun shouldRestoreFromCloud(
 fun backupEnabledFromLegacyInterval(storedDays: Int?): Boolean {
     if (storedDays == null) return true
     return storedDays != 0
-}
-
-/** 一天毫秒数；仅本文件与单测使用（天→毫秒换算的唯一出口）。 */
-internal const val CLOUD_DAY_MS = 24L * 60L * 60L * 1000L
-
-// ── 以下为 S1-UI 撤掉「我的」页旧控件前的过渡保留物 ─────────────────────────────
-
-/** 云端同步间隔（天）。[NEVER] = 0 = 永不（彻底禁用云端）。 */
-@Deprecated("S1-UI 移除 UI 后删除；本期保留仅为 MyScreen 编译通过")
-object CloudSyncInterval {
-    const val NEVER = 0
-    const val ONE_DAY = 1
-    const val THREE_DAYS = 3
-    const val SEVEN_DAYS = 7
-
-    /**
-     * 🔴 已从 UI 移除（用户 2026-10-17 裁决：去掉 20 天档，改为 1 天档）。
-     * 常量保留**仅为读取存量偏好**（老用户可能存着 20），
-     * 读出来后必须经 [normalizeIntervalDays] 归一，否则分段控件会没有任何一项高亮。
-     */
-    @Deprecated("已从 UI 移除；存量值请用 normalizeIntervalDays 归一")
-    const val TWENTY_DAYS = 20
-
-    /** 默认档（用户裁决：7 天）。 */
-    const val DEFAULT = SEVEN_DAYS
-
-    /** UI 四档的呈现顺序：1 天 / 3 天 / 7 天 / 永不。 */
-    val OPTIONS: List<Int> = listOf(ONE_DAY, THREE_DAYS, SEVEN_DAYS, NEVER)
-
-    /** 是否开启云端；[NEVER] 下 UI 不再显示云入口（用户裁决：等同解绑）。 */
-    fun isEnabled(intervalDays: Int): Boolean = intervalDays > 0
-
-    /**
-     * 存量偏好归一：不在 [OPTIONS] 里的旧值（如已下线的 20 天）一律回落到 [DEFAULT]。
-     * 🔴 不归一 ⇒ `SegmentedButton` 一个都不选中，用户会以为设置坏了。
-     */
-    fun normalizeIntervalDays(stored: Int): Int = if (stored in OPTIONS) stored else DEFAULT
-}
-
-/**
- * 本轮是否要走云端（第二层）——**档位判据，已被新策略取代**。
- *
- * 🔴 新策略下生产代码不再调用：上行改走 [MERGE_UPLOAD_WINDOW_MS] 合并窗口 +「云端备份」总闸，
- *    下行走 [shouldRestoreFromCloud]。本函数保留仅为过渡期编译通过。
- *
- * @param intervalDays 用户选择的间隔天；<= 0 表示「永不」
- * @param lastAtMs 该账号上次**云端**同步成功的墙钟；null = 从未同步过
- * @param nowMs 本次墙钟
- * @param force 手动立即同步；🔴 不是「米哈游层的 force」，两者互不传导
- */
-@Deprecated("S1-UI 移除 UI 后删除；档位已废，请用 shouldRestoreFromCloud + cloudBackupEnabled")
-fun shouldSyncCloud(
-    intervalDays: Int,
-    lastAtMs: Long?,
-    nowMs: Long,
-    force: Boolean,
-): Boolean {
-    if (intervalDays <= 0) return false
-    if (force) return true
-    if (lastAtMs == null) return true
-    val elapsed = nowMs - lastAtMs
-    if (elapsed < 0) return true
-    return elapsed >= intervalDays.toLong() * CLOUD_DAY_MS
-}
-
-/** 手动「立即同步」的云上行节流窗口：1 小时。 */
-internal const val MANUAL_CLOUD_SYNC_THROTTLE_MS = 60L * 60L * 1000L
-
-/**
- * 手动「立即同步」本轮是否放行**云上行**——**按钮随 S1-UI 下架后一并删除**。
- *
- * 🔴 只作用于手动按钮，与 [shouldSyncCloud]（自动档位判定）互不影响：
- * 档位判定管「到期没到期」，本函数管「按钮按得太密」。
- */
-@Deprecated("S1-UI 移除「立即同步」按钮后删除；本期保留仅为 MyScreen 编译通过")
-fun shouldAllowManualCloudSync(
-    intervalDays: Int,
-    lastCloudAtMs: Long?,
-    nowMs: Long,
-    throttleMs: Long = MANUAL_CLOUD_SYNC_THROTTLE_MS,
-): Boolean {
-    if (intervalDays <= 0) return false
-    if (lastCloudAtMs == null) return true
-    val elapsed = nowMs - lastCloudAtMs
-    if (elapsed < 0) return true
-    return elapsed >= throttleMs
 }

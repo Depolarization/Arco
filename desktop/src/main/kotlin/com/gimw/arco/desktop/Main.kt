@@ -78,12 +78,11 @@ fun main(args: Array<String>) {
         return
     }
     // 🔴 同步直通诊断（2026-10-17，用户报「立即同步出加载但无同步无报错」取证专用）：
-    //    `Arco.exe --sync-now`（可带 forceCloud=false）绕过 UI 直跑同一 SyncOrchestrator 栈，
+    //    `Arco.exe --sync-now` 绕过 UI 直跑同一 SyncOrchestrator 栈，
     //    把 outcome / 异常完整打 stdout——分辨「Orchestrator 层挂/抛」还是「UI 层守卫/节流吞」。
     val syncIdx = args.indexOf("--sync-now")
     if (syncIdx >= 0) {
-        val fc = args.getOrElse(syncIdx + 1) { "true" }.toBooleanStrictOrNull() ?: true
-        runSyncProbe(fc)
+        runSyncProbe()
         return
     }
     application {

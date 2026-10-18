@@ -106,19 +106,16 @@
     <string name="update_force_body">当前版本已停止服务，请更新至最新版本继续使用</string>
     <string name="update_force_action">立即更新</string>
 
-    <!-- ── T17 · 我的页「云端同步」（规格 §8.5.2 落地）：四档频率 + 立即同步 ── -->
+    <!-- ── S1-UI · 我的页「云端同步」（spec §1.4 重写）：频率档位与「立即同步」下架，只留云端备份开关 ── -->
     <string name="my_section_cloud_sync">云端同步</string>
-    <string name="my_cloud_sync_title">自动同步频率</string>
-    <string name="my_cloud_sync_subtitle">战绩始终保存在本机；按这个频率与云端备份一次，用于备份和换机恢复。</string>
-    <string name="my_cloud_sync_3d">3 天</string>
-    <string name="my_cloud_sync_1d">1 天</string>
-    <string name="my_cloud_sync_7d">7 天</string>
-    <string name="my_cloud_sync_never">永不</string>
-    <string name="my_cloud_sync_never_hint">云同步已关闭，数据仅保存在本机。</string>
+    <string name="my_cloud_sync_title">自动同步</string>
+    <string name="my_cloud_sync_subtitle">打开应用、切换回应用窗口时会自动拉取最新战绩；云端备份在数据变化后自动完成，无需手动操作。</string>
+    <string name="my_cloud_backup_title">云端备份</string>
+    <string name="my_cloud_backup_on_summary">开启后自动备份到云端，可跨设备恢复。</string>
+    <string name="my_cloud_backup_off_summary">关闭后数据仅存本机；云端备份与端外天梯上榜将停用。</string>
     <string name="my_cloud_sync_last_local">上次本地同步</string>
     <string name="my_cloud_sync_last_cloud">上次云同步</string>
     <string name="my_cloud_sync_never_synced">从未</string>
-    <string name="my_cloud_sync_now">立即同步</string>
 
     <!-- ── M6 · 空/错态补全：W-03 久未同步提醒（≥21天）+ W-12 KDA 口径脚注 ── -->
     <string name="home_stale_sync_body">已有 %1$d 天未同步。官方仅保留最近约 30 天的逐局战绩，超过后无法找回。</string>
@@ -253,7 +250,13 @@
 
     <!-- ── 关于页 · 云端数据说明 ── -->
     <string name="about_cloud_note_title">云端数据说明</string>
-    <string name="about_cloud_note_body">云端同步按所选频率自动进行，手动同步限每小时一次；选择「永不」时，云同步与同玩者查询一并关闭，数据仅存本机。\n\n逐局记录中除本人外的玩家，匹配自其他用户上报且对局时间落入同一时间窗的公开对局，不要求同局。</string>
+    <string name="about_cloud_note_body">云端同步在数据变化后自动进行，不需要手动触发；关闭「云端备份」时，云同步与同玩者查询一并关闭，数据仅存本机。\n\n逐局记录中除本人外的玩家，匹配自其他用户上报且对局时间落入同一时间窗的公开对局，不要求同局。</string>
+
+    <!-- ── 关于页 · 自动同步策略 + 隐私出口（spec §1.4 透明化；端外天梯披露由 L3 追加）── -->
+    <string name="about_autosync_note_title">自动同步说明</string>
+    <string name="about_autosync_note_body">Arco 会在你每次打开应用、切换回应用窗口时自动拉取最新战绩；云端备份会在数据变化后自动完成，无需手动操作。</string>
+    <string name="about_privacy_note_title">数据只存本机</string>
+    <string name="about_privacy_note_body">如果你希望数据只保存在本机，可在「我的」页关闭「云端备份」。</string>
 
     <!-- ── F4-c · 数据管理（导出/导入）── -->
     <string name="my_section_data">数据管理</string>

@@ -8,8 +8,8 @@ import org.junit.Test
 /**
  * spec §1 全自动同步策略的三个纯函数边界。
  *
- * 🔴 旧档位判据（[shouldSyncCloud] / [shouldAllowManualCloudSync]）的用例已随策略变更整体清理：
- *    频率概念已从产品里消失，测它等于给一个要被删的函数上保险。
+ * 🔴 旧档位判据（档位天数判定 / 手动 1h 节流）的用例已随策略变更整体退役：
+ *    频率概念已从产品里消失，测它等于给一个已被 spec §1.6 明令删除的函数上保险。
  */
 class CloudSyncPolicyTest {
 
@@ -124,5 +124,18 @@ class CloudSyncPolicyTest {
         assertTrue(outcomes.all { it })
         assertEquals(1, outcomes.distinct().size)
         assertFalse(backupEnabledFromLegacyInterval(0))
+    }
+
+    @Test
+    fun `18 migration - fail-open is a deliberate decision - a known legacy value means enabled`() {
+        // 🔴 决策留痕（spec §1.6 硬要求的反向自证）：这条断言保护的不是某个天数，
+        //    而是「未知/已下架档位一律落开」这条**有意的** fail-open 策略本身——
+        //    「永不」的唯一来源是 0，任何非 0 值都不得被解释成「用户想要关」。
+        //    若将来有人图省事改成 `storedDays in OPTIONS`（或加一个 else = false），
+        //    本例会与 16 一起红，红的原因就是「备份可能被一条垃圾值静默关掉」。
+        assertTrue(backupEnabledFromLegacyInterval(1))
+        assertTrue(backupEnabledFromLegacyInterval(3))
+        assertTrue(backupEnabledFromLegacyInterval(7))
+        assertTrue(backupEnabledFromLegacyInterval(20))
     }
 }
