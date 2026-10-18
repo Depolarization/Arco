@@ -253,6 +253,12 @@ END $$;
 --     **不在本页**则追加到结果尾部——不改排序、不受 p_limit 约束（追加行不占 limit 额度），
 --     省掉 UI 第二次往返。已在页内则不重复追加；visible=false 一律不追加。
 -- ----------------------------------------------------------------------------
+-- 🔴 2026-10-18 主代理修正（应用前）：本函数签名 4 参 → 5 参（加 p_include_uid）。
+--    `CREATE OR REPLACE` **不会**替换旧签名的函数，只会新增一个 5 参重载，旧 4 参函数残留在库里
+--    ⇒ PostgREST 按参数名解析 RPC 时，省略 p_include_uid 的请求会同时匹配两个候选 ⇒ 可能报
+--    「Could not choose the best candidate function」。**必须先 DROP 旧签名**（同事务内，避免窗口期缺函数）。
+DROP FUNCTION IF EXISTS public.arco_ladder_ranking(text, int, bigint, text);
+
 CREATE OR REPLACE FUNCTION public.arco_ladder_ranking(
   p_season       text,
   p_limit        int      DEFAULT 100,
