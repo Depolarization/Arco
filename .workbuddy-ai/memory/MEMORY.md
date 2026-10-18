@@ -50,6 +50,10 @@
 - P0 三档闸：单次≤500 · 每用户≤50000 · 全表 5,000,000；🔴 **故意不加每分钟限流**。
 - 🔴 egress 按**组织**累计；仓库 🔴 **必须 public**（更新检查四镜像依赖）。
 - **PostgREST void RPC 成功 = 204** ⇒ 判据 `200|204` 都收。`execute_sql` 多语句只回最后一条 ⇒ 用 DO 块 + `RAISE EXCEPTION` 验中间值。
+- 🔴 **天梯云侧已上线（2026-10-18）**：`arco_ladder_scores.visible` 是 **`smallint(0/1)`，不是 boolean** + `CHECK IN (0,1)` + partial index `WHERE visible = 1`；`arco_set_ladder_visibility` 有 **smallint 主版 + boolean 兼容重载**两个签名；`arco_submit_ladder_score.updated_at` = 该玩家**全量** `max(play_at)`（不是 now()、也不按赛季截取）。
+- 🔴 **存量回填已执行**：41 行 / 26 uid（7.0 15 行 / 7.1 26 行），全部 `visible=1`。榜随玩家游玩自动变动，**无需再手工回填**。
+- 🔴 **手写 PG 脚本的 6 个坑**（改类型被 partial index 谓词卡死 / plpgsql 变量遮蔽表别名 / `generate_subscripts` 取下标 / `WITH` 只装饰一条语句 / 递归 CTE 多 `UNION ALL` 左结合 / 递归锚点不能用全表首段）—— 报错码与修法见 `2026-10-18.md` 第六轮，**写 SQL 前必查**。
+- 🔴 **「两套独立实现互证」必须真跑一次**：`ladder-init.sql` 标注「未经任何线上执行」，实际含 6 个**必崩**缺陷；不跑等于没有校验。
 
 ## 工程卫生
 - **`git log` 是进度最终 ground truth**；每区块完成即 commit。
