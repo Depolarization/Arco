@@ -143,6 +143,13 @@ android {
         minSdk = 24
     }
 
+    // 🔴 2026-10-18：android 单元测试里 `android.util.Log` 未 mock ⇒ 任何走到 ArcoLog 的生产路径
+    //    （如 CloudBaseGateway 的失败分支日志）会抛「Method w in android.util.Log not mocked」。
+    //    桌面变体走 stdout 不受影响，故此前从未暴露。返回默认值 = 单元测试标准做法（仅测试期生效）。
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         // domain 用 java.time，minSdk=24 ⇒ android 侧需 core library desugaring（与 :app 同版本 2.1.5）
         isCoreLibraryDesugaringEnabled = true

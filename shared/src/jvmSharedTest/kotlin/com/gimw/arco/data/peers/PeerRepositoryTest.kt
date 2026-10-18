@@ -3,6 +3,7 @@ package com.gimw.arco.data.peers
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.CloudSnapshot
 import com.gimw.arco.data.cloud.CloudUploadResult
+import com.gimw.arco.data.cloud.LadderRow
 import com.gimw.arco.data.cloud.PublicGameRow
 import com.gimw.arco.data.cloud.PublicGamesResult
 import com.gimw.arco.data.gateway.CreatorHomeInfo
@@ -47,6 +48,19 @@ class PeerRepositoryTest {
             lastToSec = toSec
             return result
         }
+
+        // 端外天梯三方法：本测试只关心同玩者查询，天梯路一律给「空/失败」占位（不参与断言）。
+        override suspend fun submitLadderScore(gameUid: String, seasonKey: String, score: Long): Boolean = false
+
+        override suspend fun setLadderVisibility(gameUid: String, visible: Boolean): Boolean = false
+
+        override suspend fun fetchLadderRanking(
+            seasonKey: String,
+            limit: Int,
+            beforeScore: Long?,
+            beforeUid: String?,
+            includeUid: String?,
+        ): List<LadderRow> = emptyList()
     }
 
     private class RecordingStore : PeerStore {
