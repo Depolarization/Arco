@@ -43,8 +43,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
-import com.gimw.arco.domain.ArcoConstants
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,16 +53,11 @@ import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
-import com.gimw.arco.ui.login.SyncAge
-import com.gimw.arco.ui.login.syncAge
 import com.gimw.arco.ui.sync.CloudFailureBanner
 import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.cloudFailureBanner
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
-import java.time.Instant
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.OutlinedButton
@@ -85,14 +78,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private val MyAccountAvatarSize = 48.dp
-
-/** 上次云端同步时刻的展示格式（与赛季页同一口径：上海墙上时间）。 */
-private val cloudSyncTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.US)
 
 @Composable
 fun MyScreen(
@@ -258,8 +247,8 @@ fun MyScreen(
  * 🔴 本控件只控**云端那一层**：米哈游网关拉战绩落本地不受它影响，
  *    所以关掉备份只是数据不再上云、App 照常能看战绩。
  *
- * 🔴 开关本体即可见性总闸（`SettingsPreferences.cloudBackupEnabled`）；其下方的端外天梯「上榜」开关
- *    （spec §2.5：备份关 ⇒ 上榜强制关且置灰；关备份时补一次下榜 RPC）同属本分区。
+ * 🔴 开关本体即可见性总闸（`SettingsPreferences.cloudBackupEnabled`）；其下方的端外天梯「参与端外天梯」开关
+ *    （spec §2.5：备份关 ⇒ 参与强制关且置灰；关备份时补一次下榜 RPC）同属本分区。
  */
 @Composable
 private fun CloudSyncCard(currentUid: String?) {
@@ -273,37 +262,8 @@ private fun CloudSyncCard(currentUid: String?) {
     // 备份关 ⇒ 有效值恒为 false 且开关置灰（持久层刻意不揉成一个值，见 SettingsPreferences.ladderVisible）。
     val ladderVisible by prefs.ladderVisible.collectAsStateWithLifecycle(initialValue = true)
     val ladderEffective = backupEnabled && ladderVisible
-    val lastCloudFlow = remember(currentUid, prefs) {
-        currentUid?.let { prefs.lastCloudSyncAtMs(it) } ?: flowOf(null)
-    }
-    val lastCloudAtMs by lastCloudFlow.collectAsStateWithLifecycle(initialValue = null)
-
-    // 行A：米哈游层本地落库成功时刻，只随本地同步推进；与行B（云上行）各自独立。
-    // Running 期间状态机不携带时刻 ⇒ 留住上一个已知值，避免同步过程中这一行闪成「从未」。
-    val lastLocalAtMs = remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(syncState) {
-        val atMs = when (val s = syncState) {
-            is SyncUiState.Idle -> s.lastSuccessAtMs
-            is SyncUiState.Success -> s.finishedAtMs
-            is SyncUiState.Failed -> s.lastSuccessAtMs
-            is SyncUiState.Running -> null
-        }
-        if (atMs != null) lastLocalAtMs.value = atMs
-    }
 
     SectionCard(title = stringResource(Res.string.my_section_cloud_sync)) {
-        Column(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
-        ) {
-            Text(stringResource(Res.string.my_cloud_sync_title), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                stringResource(Res.string.my_cloud_sync_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
         // 「云端备份」总闸：整行点击切换，Switch 自身不接收点击（照「忽略完成对局」行范式）。
         // 🔴 spec §2.5：从开切到关时顺手补一次下榜 RPC——把已在榜的行撤下（可见性专线，不等下次同步）。
         HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
@@ -340,7 +300,7 @@ private fun CloudSyncCard(currentUid: String?) {
             Switch(checked = backupEnabled, onCheckedChange = null)
         }
 
-        // 「上榜」开关（spec §2.5）：云端备份关 ⇒ 强制显示关且置灰不可点；备份开 ⇒ 可点。
+        // 「参与端外天梯」开关（spec §2.5）：云端备份关 ⇒ 强制显示关且置灰不可点；备份开 ⇒ 可点。
         HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
         Row(
             Modifier.fillMaxWidth()
@@ -381,10 +341,8 @@ private fun CloudSyncCard(currentUid: String?) {
             Switch(checked = ladderEffective, onCheckedChange = null, enabled = backupEnabled)
         }
 
-        SyncTimeRow(Res.string.my_cloud_sync_last_local, lastLocalAtMs.value)
-        SyncTimeRow(Res.string.my_cloud_sync_last_cloud, lastCloudAtMs)
         // 🔴 2026-10-17（用户报「立即同步出加载但无同步无报错」）：Failed 态此前在本卡零呈现 ⇒
-        // 同步失败完全静默。补一行错误提示（文案复用既有 sync_failed_retry；时刻行保留上一已知值）。
+        // 同步失败完全静默。补一行错误提示（文案复用既有 sync_failed_retry）。
         if (syncState is SyncUiState.Failed) {
             Text(
                 stringResource(Res.string.sync_failed_retry),
@@ -393,31 +351,6 @@ private fun CloudSyncCard(currentUid: String?) {
                 modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
             )
         }
-    }
-}
-
-/** 左标签、右时刻一行：时刻为空 ⇒ 走既有「从未」口径。 */
-@Composable
-private fun SyncTimeRow(labelRes: StringResource, atMs: Long?) {
-    Row(
-        Modifier.fillMaxWidth()
-            .padding(horizontal = ArcoSpacing.lg, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            stringResource(labelRes),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            atMs?.let { millis ->
-                ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis), ArcoConstants.ZONE)
-                    .format(cloudSyncTimeFormatter)
-            } ?: stringResource(Res.string.my_cloud_sync_never_synced),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -607,7 +540,7 @@ private fun AccountRow(
             modifier = Modifier
                 .weight(1f)
                 .padding(start = 12.dp),
-            // 昵称 / UID / 上次同步 三行之间给 2dp 呼吸，避免文字贴在一起
+            // 昵称 / UID 两行之间给 2dp 呼吸，避免文字贴在一起
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             account.nickname?.takeIf { it.isNotEmpty() }?.let {
@@ -620,22 +553,6 @@ private fun AccountRow(
             }
             Text(
                 stringResource(Res.string.account_uid, account.gameUid),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // 🔴 2026-10-17 用户裁决：**所有账号都显示**（原先 `if (!isCurrent)` 让当前账号永不显示，
-            //    而「新增账号」正好会切成当前账号 ⇒ 表现为「新账号没有同步时间」）。
-            //    从未同步过则显示「尚未同步」，不留空。
-            val relative = when (val age = syncAge(System.currentTimeMillis(), account.lastSyncedAt)) {
-                SyncAge.Never -> null
-                SyncAge.JustNow -> stringResource(Res.string.account_last_sync_just_now)
-                is SyncAge.Minutes -> stringResource(Res.string.account_last_sync_minutes, age.n)
-                is SyncAge.Hours -> stringResource(Res.string.account_last_sync_hours, age.n)
-                is SyncAge.Days -> stringResource(Res.string.account_last_sync_days, age.n)
-            }
-            Text(
-                if (relative == null) stringResource(Res.string.account_last_sync_never)
-                else stringResource(Res.string.account_last_sync, relative),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
