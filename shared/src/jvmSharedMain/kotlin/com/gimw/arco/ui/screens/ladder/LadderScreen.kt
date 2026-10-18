@@ -304,7 +304,12 @@ private fun LadderRowCard(rank: Int, row: LadderRow, mine: Boolean) {
 @Composable
 private fun updatedAtText(updatedAtIso: String?): String {
     val atMs = updatedAtIso?.let { iso ->
-        // PostgREST 的 timestamptz 原文可能是空格分隔（`2026-10-18 09:40:15+00`），ISO 解析器只吃 `T`。
+        // PostgREST 的 timestamptz JSON 原文形如 `2026-10-18T12:35:46.166772+00:00`
+        // （已带 `T` 与 `±HH:MM` 偏移），`Instant.parse` 直接吃；`Z` 也吃。
+        // replace 是给「空格分隔」的变体兜底（PG 的 `::text` 形如 `2026-10-18 12:35:46+00`）。
+        // 🔴 已实测（JDK 21）：`+00:00` / `Z` 通过；`+00`（**两位偏移，无分钟**）会抛
+        //    DateTimeParseException。真出现该形态会退化成「—」而不是错值——这是刻意选择：
+        //    宁可显示「—」也不猜时区。当前 PostgREST 不产出该形态，无需额外兜底分支。
         runCatching { Instant.parse(iso.replace(' ', 'T')).toEpochMilli() }.getOrNull()
     } ?: return EM_DASH
     return when (val age = syncAge(System.currentTimeMillis(), atMs)) {
