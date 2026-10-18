@@ -5,11 +5,11 @@ import java.io.File
 import java.net.URI
 
 // ⚠️ 版本号来源（用户裁决③：桌面复用 Android 的版本号）。
-// 值取自 :app/build.gradle.kts 的 defaultConfig.versionName / versionCode（当前 "1.0.0" / 3）。
+// 值取自 :app/build.gradle.kts 的 defaultConfig.versionName / versionCode（当前 "1.0.1" / 4）。
 // 🔴 改版本时同步改两处：① :app defaultConfig；② 本文件两个 DESKTOP_* 常量。
 // 桌面走 release 基线，不带 Android debug 变体的 "-debug" 后缀。
-private const val DESKTOP_VERSION_NAME = "1.0.0"
-private const val DESKTOP_VERSION_CODE = 3
+private const val DESKTOP_VERSION_NAME = "1.0.1"
+private const val DESKTOP_VERSION_CODE = 4
 
 /**
  * 桌面（Windows）平台环境 actual（W7a）。

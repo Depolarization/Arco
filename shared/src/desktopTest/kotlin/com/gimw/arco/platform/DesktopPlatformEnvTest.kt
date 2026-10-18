@@ -16,9 +16,9 @@ class DesktopPlatformEnvTest {
     fun platformContractValues() {
         val env = DesktopPlatformEnv()
         assertEquals("windows", env.platformName)
-        // 裁决③：复用 Android :app 的版本号（1.0.0 / 3）。
-        assertEquals("1.0.0", env.versionName)
-        assertEquals(3, env.versionCode)
+        // 裁决③：复用 Android :app 的版本号（1.0.1 / 4）。
+        assertEquals("1.0.1", env.versionName)
+        assertEquals(4, env.versionCode)
     }
 
     @Test
