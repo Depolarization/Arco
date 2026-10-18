@@ -77,6 +77,11 @@
 - 🔴 **RLS 一律用 `current_setting('request.jwt.claims',true)::json->>'sub'`，不用 `auth.uid()`**（后者返回 uuid，类型不符）。
 - P0 = 纯 SQL 三档闸：单次 ≤500 · 每用户 ≤50000 · 全表 5,000,000 · `raw_kv` ≤4096B · `cloud_uid` 复合索引；🔴 **故意不加每分钟限流**（正常使用绝不能触发）；`arco_seasons` 无 cloud_uid 是已知缺口。
 - **免费档可持续**（DB 12–14% / egress 0.8–5.6% / MAU 0.4%）；🔴 **egress 按组织累计不按项目**；真正风险是 7 天低活跃暂停 ⇒ keepalive workflow 在线；仓库 `Depolarization/Arco` 🔴 **必须保持 public**（App 更新检查四镜像依赖）。
+- 🔴 **数据可见性 ground truth(2026-10-18 实测)**:表 `arco_matches` RLS **own-only**;「公开 matches」= **视图** `arco_public_games`
+  (`SELECT play_at,game_uid,result_raw FROM arco_matches`,**普通视图非 security_invoker ⇒ 绕过 RLS**,anon 可全量读——同玩者功能的数据源,
+  也是端外天梯服务端算分的合法输入;隐私取舍待用户裁决)。公开表仅 `arco_seasons`(read=true)。
+- 段位分为纯函数模拟(domain/rank):WIN+80 / LOSE(<800 保 0,否则 -20)/ UNFINISHED -80 / 其他 0;首季 1100、后续季 locate 继承;
+  **只需 胜负+时间 ⇒ 服务端 SQL 化成本极低**(天梯方案 B 的依据)。
 - MCP `execute_sql` 多语句只回**最后一条** ⇒ 验中间结果用 DO 块 + `RAISE EXCEPTION` 把数字带进异常消息（异常即回滚 = 零污染线上测试法）。
 
 ## 🔴 工作量估算纪律（2026-10-16 因 Windows 移植估算偏差而立）
