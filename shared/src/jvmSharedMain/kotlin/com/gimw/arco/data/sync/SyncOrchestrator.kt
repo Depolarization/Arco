@@ -457,8 +457,25 @@ class SyncOrchestrator internal constructor(
 
         // 段位重算（§10.5.2 补丁 5）：必须在云恢复之后（云恢复也会补 matches/seasons）、
         // upsertSyncState 之前。派生数据，异常只 ArcoLog.w、不改变 SyncOutcome。
-        // 🔴 L3 的端外天梯上报将挂在本行之后（本地 tier_scores 此时已是最新）。
         recomputeRanks(gameUid, startedMs)
+
+        // ── 端外天梯上报（方案 §2.2，2026-10-18 改挂点）──
+        // 🔴 **必须留在同步主链路、不得再放回 UploadMerger 闭包内**。原因（实测事故）：
+        //    UploadMerger 是 **debounce 不是 throttle**——每次 schedule 都 cancel 重启 delay，
+        //    窗口内进程一死（用户切走/杀后台）即静默丢弃，且生产代码里 flushNow 零调用方、无重试。
+        //    结果「天梯分永远上不去」：代码上线当天线上 arco_ladder_scores 恒为 0 行。
+        // 🔴 **不再以「合并上行成功」为前提**（原注释纪律①「备份失败就不上榜」**已作废**）：
+        //    分数是**本地 matches 的确定性派生值**，与「战绩是否已推到云」是两件独立的事；
+        //    把两者绑死会让一个弱网/大包失败连带把榜单一起冻住。取「能保证上榜」优先。
+        //    仍然保留 `cloudBackupEnabled` 总闸（= 用户在「我的」页的云端备份开关），
+        //    它与上榜开关共同构成用户可见的隐私边界，语义是「不出端就不出榜」。
+        // 三条不变纪律：
+        //   ① 失败只 ArcoLog.w，**绝不写 cloudResults**（UI 云状态行只代表战绩备份）；
+        //   ② 绝不抛异常、不改变本轮 SyncOutcome（榜单是社交功能，不该搅浑备份判定）；
+        //   ③ 全部有分赛季逐行报，服务端 arco_submit_ladder_score 是幂等 upsert。
+        if (cloudBackupEnabled) {
+            reportLadderScores(gameUid)
+        }
 
         // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
         // 🔴 spec §1.2：上行不再内联在同步里，而是排进 10min 合并窗口——本机跑完立刻返回，
@@ -491,13 +508,7 @@ class SyncOrchestrator internal constructor(
                     if (restoreOutcome !is CloudRestoreOutcome.Failed) {
                         settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
                     }
-                    // 端外天梯上报（方案 §2.2：唯一挂点 = 合并上行成功之后；recomputeRanks 已在上方跑完，
-                    // 本地 tier_scores 此刻是全工程最新的）。
-                    // 🔴 三条纪律：
-                    //   ① 只在 cloudResult.ok 分支内——「备份失败但榜单更新」是不一致，宁可不报；
-                    //   ② 失败只 ArcoLog.w，**绝不写 cloudResults**（UI 云状态行只代表战绩备份）；
-                    //   ③ 全部有分赛季逐行报（正常 1-2 行），服务端是幂等 upsert。
-                    reportLadderScores(gameUid)
+                    // 🔴 天梯上报**已上移到本闭包之外**（见上方 recomputeRanks 之后），此处不再调用。
                 } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
                     // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
                     ArcoLog.w(TAG, "Cloud upload failed: ${cloudResult.message}")
@@ -544,11 +555,18 @@ class SyncOrchestrator internal constructor(
     /**
      * 端外天梯分数上报（方案 §2.2，best-effort，**不改变 SyncOutcome**）。
      *
-     * 🔴 只在「合并上行成功」之后被调用一次，且调用点已确认云端备份为开 ⇒ 这里只剩上榜开关一判。
+     * 🔴 调用点 = [recomputeRanks] **之后**、[UploadMerger] **之外**的同步主链路，每轮同步一次
+     *    （2026-10-18 从合并上行闭包内上移；原挂点导致线上 `arco_ladder_scores` 恒为 0 行）。
+     *    调用点已确认云端备份为开 ⇒ 这里只剩上榜开关一判。
+     * 🔴 **不以「合并上行成功」为前提**：分数是本地 matches 的确定性派生值，
+     *    与「战绩是否已推到云」正交。绑死会让一次上行失败连带冻住榜单。
      *    失败一律吞成一条 `ArcoLog.w`：榜单是社交功能，绝不该把战绩备份的成功/失败判定搅浑。
      *
      * 逐行报全部有分赛季（正常 1-2 行）：服务端 `arco_submit_ladder_score` 是幂等 upsert，
      * 重复上报同一 (game_uid, season_key) 只会覆盖成同值。
+     *
+     * 🔴 「有分赛季」的定义由 [com.gimw.arco.domain.rank.simulate] 保证：**零对局赛季不产出行**，
+     *    因此这里天然不会把「一场没打却有 1100 分」的虚假条目推上天梯。
      */
     private suspend fun reportLadderScores(gameUid: String) {
         try {

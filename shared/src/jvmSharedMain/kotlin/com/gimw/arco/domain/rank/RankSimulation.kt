@@ -53,12 +53,24 @@ fun matchDelta(result: String?, currentScore: Long): Long = when (result) {
 
 /**
  * 分赛季逐局模拟（§4.3 / §4.4）：
- * 1. 赛季按 playStartSec 升序（null 排最前；null 边界赛季 delta=0，仍出现在结果里）；
- * 2. 最早赛季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（1100，§6.2）；
- *    后续赛季 startScore = inheritedStartScore(locate(上赛季 endScore))；
- * 3. 每赛季仅计入两端点齐全且 playStart <= playAt <= playEnd（闭区间）的局，
- *    按 playAt 升序**逐局模拟**：score += matchDelta(result, score)（禁止计数求和）；
- * 4. endScore = startScore + delta；结果顺序与赛季排序一致。
+ * 1. 赛季按 playStartSec 升序（null 排最前）；
+ * 2. 「参与赛季」= 两端点齐全且该赛季内**至少有一局**（playStart <= playAt <= playEnd 闭区间）；
+ *    🔴 **零对局赛季既不产出行、也不推进继承链**（理由见下）；
+ * 3. 第一个参与赛季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（1100，§6.2）；
+ *    后续参与赛季 startScore = inheritedStartScore(locate(上一个参与赛季 endScore))；
+ * 4. 每赛季按 playAt 升序**逐局模拟**：score += matchDelta(result, score)（禁止计数求和）；
+ * 5. endScore = startScore + delta；结果顺序与赛季排序一致，**只含有对局的赛季**。
+ *
+ * 🔴 **为什么零对局赛季必须整季跳过（2026-10-18 裁决，不可回退）**：
+ *    旧实现「每季无条件产出一行」，会引起两处系统性错误：
+ *    ① **新用户起点被拉低**：系统中已存在历史赛季（如 7.0）时，新用户在该季 0 局仍产出
+ *       endScore=1100 → locate 为中坚3星 → inherit 得新星1星 → 本赛季起点变成 **500**。
+ *       结果「只打本赛季的新人」比「两季都打的老玩家」先天低 600 分。
+ *    ② **虚构出榜记录**：0 局赛季产出的一行会被 [reportLadderScores] 当作真分数上报，
+ *       天梯上出现「一场没打却有 1100 分」的条目；新赛季刚开启时全体老用户都会中招。
+ *    当前赛季尚未开打的老用户同理——没有对局就不该有分数。
+ *    ⚠️ 赛季切换一致性依赖本规则：新赛季第一局打完之前，旧赛季分数保持不变；
+ *       第一局打完后自动按继承规则开新行，无需任何手工干预。
  */
 fun simulate(
     seasons: List<SeasonInput>,
@@ -70,20 +82,22 @@ fun simulate(
     val results = ArrayList<SeasonRankResult>(orderedSeasons.size)
     var previousEndScore: Long? = null
     for (season in orderedSeasons) {
+        val start = season.playStartSec
+        val end = season.playEndSec
+        if (start == null || end == null) continue
+
+        // 先收齐本季对局；一局都没有 ⇒ 整季跳过（不产出、不推进继承链）。
+        val seasonMatches = orderedMatches.filter { it.playAtSec in start..end }
+        if (seasonMatches.isEmpty()) continue
+
         val startScore = if (previousEndScore == null) {
             FIRST_TRACKED_SEASON_START_SCORE.toLong()
         } else {
             inheritedStartScore(locate(previousEndScore))
         }
         var score = startScore
-        val start = season.playStartSec
-        val end = season.playEndSec
-        if (start != null && end != null) {
-            for (m in orderedMatches) {
-                if (m.playAtSec in start..end) {
-                    score += matchDelta(m.result, score)
-                }
-            }
+        for (m in seasonMatches) {
+            score += matchDelta(m.result, score)
         }
         results.add(
             SeasonRankResult(

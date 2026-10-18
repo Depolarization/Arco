@@ -17,6 +17,7 @@ import com.gimw.arco.domain.rank.RankTables.FIRST_TRACKED_SEASON_START_SCORE
  * - 赛季按 playStartSec 升序（null 排最前）；首季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（1100）；
  *   后续季 startScore = [inheritedStartScore]([locate](上季末分))；
  * - 每局若落在某赛季 [playStartSec, playEndSec] **闭区间** → score += [matchDelta](result, score)，记 playAt -> score；
+ * - 🔴 **零对局赛季既不产出、也不推进继承链**（与 [simulate] 同一裁决，见其 KDoc 的「为什么必须整季跳过」）；
  * - 🔴 **边界局不出列（不猜值）**：playStartSec/playEndSec 缺、或该局不属任何赛季 → 不进 map（调用方显示 `/`）。
  *
  * 同一 playAt 若命中多局（同一账号 playAt 唯一，理论上不会）以最后写入为准。
@@ -31,21 +32,22 @@ fun scoreAfterEachMatch(
     val scores = LinkedHashMap<Long, Long>()
     var previousEndScore: Long? = null
     for (season in orderedSeasons) {
+        val start = season.playStartSec
+        val end = season.playEndSec
+        if (start == null || end == null) continue
+
+        val seasonMatches = orderedMatches.filter { it.playAtSec in start..end }
+        if (seasonMatches.isEmpty()) continue
+
         val startScore = if (previousEndScore == null) {
             FIRST_TRACKED_SEASON_START_SCORE.toLong()
         } else {
             inheritedStartScore(locate(previousEndScore))
         }
         var score = startScore
-        val start = season.playStartSec
-        val end = season.playEndSec
-        if (start != null && end != null) {
-            for (m in orderedMatches) {
-                if (m.playAtSec in start..end) {
-                    score += matchDelta(m.result, score)
-                    scores[m.playAtSec] = score
-                }
-            }
+        for (m in seasonMatches) {
+            score += matchDelta(m.result, score)
+            scores[m.playAtSec] = score
         }
         previousEndScore = score
     }

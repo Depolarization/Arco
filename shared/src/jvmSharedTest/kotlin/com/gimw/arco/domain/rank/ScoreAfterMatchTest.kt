@@ -83,13 +83,14 @@ class ScoreAfterMatchTest {
         assertFalse(scores.containsKey(2000L))
     }
 
-    /** playStart/playEnd 缺失的赛季不出分；其后实边界赛季正常出分。 */
+    /** 🔴 2026-10-18 改语义：null 边界赛季不出分**且不推进继承链**，其后实边界赛季从 1100 起。 */
     @Test
-    fun nullBoundarySeasonEmitsNothing() {
+    fun nullBoundarySeasonEmitsNothingAndDoesNotAdvanceChain() {
         val seasons = listOf(SeasonInput("null", null, null), SeasonInput("real", 100L, 200L))
         val scores = scoreAfterEachMatch(seasons, s(150L to "WIN"))
         assertEquals(1, scores.size)
-        assertEquals(580L, scores[150L]) // null 季 delta0 前值 1100 → 继承 500 → +80
+        // 旧行为「null 季产 1100 → 继承 500 → +80 = 580」已作废；现为 1100 + 80 = 1180
+        assertEquals(1180L, scores[150L])
     }
 
     /** 只有 null 边界赛季 ⇒ 全 map 空。 */
