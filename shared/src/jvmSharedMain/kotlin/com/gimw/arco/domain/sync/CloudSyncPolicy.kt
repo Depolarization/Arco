@@ -94,3 +94,23 @@ fun backupEnabledFromLegacyInterval(storedDays: Int?): Boolean {
     if (storedDays == null) return true
     return storedDays != 0
 }
+
+/**
+ * 由「抓取前的本机最新对局时刻」推导本次云端下行水位。
+ *
+ * @param watermarkBeforeFetch **必须在任何本地写入之前**快照的 `local.maxPlayAt(gameUid)`：
+ *   - `null` ⇒ 本次同步开始时本机一局都没有（重装 / 换机 / 新账号）⇒ 返回 `null` = **全量**；
+ *   - 非 `null` ⇒ 返回 `watermark − overlapSec` = **增量**（含一段重叠窗，容忍另一设备补传略早的对局）。
+ *
+ * 🔴 **为什么这个函数必须存在、且参数必须叫「抓取前」**（2026-10-18 事故，规格 §5.6）：
+ *    同步主链路的顺序是「抓逐局 → 落库 → 云端恢复」，若在恢复时才现算 `local.maxPlayAt()`，
+ *    刚抓到的行（服务端一次最多回 300 条）已经把水位顶到最新 ⇒ 水位恒非空 ⇒
+ *    「本机无数据 ⇒ 全量」这条分支**永远不可达**。实测后果：重装后云端 10/01–10/17 的
+ *    86 局从未回补，天梯分按 300 局重算 7740 → 5740（名次第 8 → 第 13）。
+ *
+ * 本函数是**纯函数**，回归闸见 `CloudSyncPolicyTest.restoreSince*`。
+ */
+fun restoreSinceOf(watermarkBeforeFetch: Long?, overlapSec: Long): Long? {
+    if (watermarkBeforeFetch == null) return null
+    return watermarkBeforeFetch - overlapSec
+}

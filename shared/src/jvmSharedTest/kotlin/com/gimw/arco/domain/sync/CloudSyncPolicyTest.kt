@@ -2,6 +2,8 @@ package com.gimw.arco.domain.sync
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -137,5 +139,39 @@ class CloudSyncPolicyTest {
         assertTrue(backupEnabledFromLegacyInterval(3))
         assertTrue(backupEnabledFromLegacyInterval(7))
         assertTrue(backupEnabledFromLegacyInterval(20))
+    }
+
+    // ── 云端下行水位（规格 §5.6，2026-10-18 事故的回归闸）──
+
+    /**
+     * 🔴 **这条用例是那次事故的核心断言**：本机在「抓取前」一局都没有（重装/换机/新账号）
+     * ⇒ 必须返回 `null`（全量），否则云端更早的历史永远补不回来。
+     *
+     * 当年的 bug 形态：水位在恢复函数内部用 `local.maxPlayAt()` 现算，而调用顺序是
+     * 「先抓 300 条 → 先落库 → 再恢复」，于是这里拿到的永远不是 `null`，
+     * 「本机无数据 ⇒ 全量」变成**永不可达分支**。实测后果：重装后分数 7740 → 5740。
+     */
+    @Test
+    fun `restore since - empty local before fetch means FULL restore`() {
+        assertNull(restoreSinceOf(watermarkBeforeFetch = null, overlapSec = 86_400L))
+    }
+
+    /** 本机已有数据 ⇒ 增量，水位 = 抓取前最新对局 − 重叠窗。 */
+    @Test
+    fun `restore since - non-empty local before fetch means incremental with overlap`() {
+        val watermark = 1_792_329_700L
+        assertEquals(watermark - 86_400L, restoreSinceOf(watermark, overlapSec = 86_400L))
+    }
+
+    /**
+     * 🔴 **反例守卫**：把「抓取后」的最新对局当成水位（即当年的错误实现）会得到非 null，
+     * 本用例断言两者**不相等**——确保将来没人把参数换成「落库后的 maxPlayAt」还自我感觉正确。
+     */
+    @Test
+    fun `restore since - post-fetch watermark must NOT be used as full-restore trigger`() {
+        val beforeFetch: Long? = null
+        val afterFetch = 1_792_329_700L // 刚抓到 300 条后 local.maxPlayAt() 的值
+        assertNull(restoreSinceOf(beforeFetch, 86_400L))
+        assertNotNull(restoreSinceOf(afterFetch, 86_400L))
     }
 }

@@ -39,6 +39,7 @@ import com.gimw.arco.domain.rank.SeasonInput
 import com.gimw.arco.domain.rank.simulate
 import com.gimw.arco.domain.sync.ProbeSnapshot
 import com.gimw.arco.domain.sync.decideFullSync
+import com.gimw.arco.domain.sync.restoreSinceOf
 import com.gimw.arco.domain.sync.shouldRestoreFromCloud
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import com.gimw.arco.platform.ArcoLog
@@ -345,6 +346,22 @@ class SyncOrchestrator internal constructor(
             records.collectionList()
         }
 
+        // 🔴🔴 云端恢复水位必须在**抓取/落库之前**取（2026-10-18 修复，规格 §5.6）。
+        //
+        // 踩过的坑：原先这个水位是在 restoreFromCloud() 内部现算的，而本方法里
+        // 「抓逐局(↓) → 落库(↓)」排在「云端恢复(↓↓)」**之前**，于是刚抓到的 300 局已经把
+        // `local.maxPlayAt` 顶到了最新 ⇒ 水位永远非空 ⇒ restoreFromCloud 注释里那句
+        // 「本机无数据（换机/新账号）⇒ since=null 走全量」**永远不成立**。
+        //
+        // 后果是重装/换机后只补回最近 1 天的云端行，云端更早的历史再也回不来，
+        // 而分数是本地 matches 的派生值 ⇒ 重装一次分数就掉一次（实测 7740 → 5740）。
+        // 规格 §5.6 R3/R4 要求「查该 gameUid 的 arco_matches → 只追加不覆盖」，
+        // 正文更明写「换机后自动下行**全量**游玩历史到本地」⇒ 必须让全量分支真正可达。
+        //
+        // 注意：这里只是**快照**，不改日常增量语义——本机已有数据时依旧走
+        // 「最新对局 − 1 天重叠」（用户 2026-10-17 裁决保持不变），只有「本机当时为空」才走全量。
+        val restoreWatermarkBeforeFetch = local.maxPlayAt(gameUid)
+
         val gameRecordPage = records.gameRecords(levelId)
         val gameRecords = gameRecordPage.records
 
@@ -445,7 +462,14 @@ class SyncOrchestrator internal constructor(
         } else {
             val lastRestoreAtMs = settings.lastCloudRestoreAtMs(gameUid).first()
             if (shouldRestoreFromCloud(true, lastRestoreAtMs, startedMs)) {
-                val outcome = restoreFromCloud(gameUid, startedMs, onCloudRestore)
+                // 🔴 水位用「抓取前的快照」算，不用当下的 local.maxPlayAt（见方法开头注释）。
+                //    快照为 null ⇒ 本次同步开始时本机一局都没有（重装/换机/新账号）⇒ 全量恢复。
+                val restoreSince = restoreSinceOf(restoreWatermarkBeforeFetch, CLOUD_RESTORE_OVERLAP_SEC)
+                ArcoLog.i(
+                    TAG,
+                    "Cloud restore mode=" + if (restoreSince == null) "FULL(本机无数据)" else "INCREMENTAL",
+                )
+                val outcome = restoreFromCloud(gameUid, startedMs, onCloudRestore, restoreSince)
                 // 只在真跑通（或本就无可恢复）时推进恢复计时；失败不推进 ⇒ 下轮尽快重试。
                 if (outcome !is CloudRestoreOutcome.Failed) {
                     settings.setLastCloudRestoreAtMs(gameUid, startedMs)
@@ -651,18 +675,32 @@ class SyncOrchestrator internal constructor(
         }
     }
 
+    /**
+     * 云端下行恢复（规格 §5.6）。
+     *
+     * @param since 由**调用方**决定的下行水位（epoch 秒），语义：
+     *   - `null` ⇒ **全量**：拉该 gameUid 的全部 arco_matches（`downloadCloudData` 不分页截断，会翻页取全）。
+     *   - 非 `null` ⇒ 增量：只拉 `play_at >= since` 的行。
+     *
+     * 🔴 **水位绝不能在函数内部用 `local.maxPlayAt()` 现算**（2026-10-18 修复的根因）：
+     *    同步主链路里「抓逐局 → 落库」排在恢复之前，现算会把水位顶到最新，
+     *    使「本机无数据 ⇒ 全量」分支永远不可达。由调用方在**任何本地写入之前**快照后传入。
+     *
+     * 合并方向恒为「只补不删」（§5.6 铁律 1）：本地没有的云行追加，本地有的一律保留。
+     */
     private suspend fun restoreFromCloud(
         gameUid: String,
         nowMs: Long,
         onProgress: ((restored: Int, total: Int) -> Unit)?,
+        since: Long?,
     ): CloudRestoreOutcome {
         return try {
-            // 增量水位 = 本机最新对局 − 1 天重叠窗口;本机无数据(换机/新账号) ⇒ null 走全量。
-            // 🔴 重叠 1 天是为了容忍「另一台设备补传了略早的对局」这类边界;真正换机时本机为空 ⇒ 全量。
-            // ⚠️ 已知取舍(用户 2026-10-17 裁决「先改下行增量再开 1 天档」)：本机已有数据时，
-            //    **不再回补比水位更早的云端行**。单设备场景下本机是云端的超集，无影响；
-            //    若将来真做多设备同步，需要补一个「定期全量对账」（例如每 N 天强制 since=null 一次）。
-            val since = local.maxPlayAt(gameUid)?.minus(CLOUD_RESTORE_OVERLAP_SEC)
+            // 增量水位 = 调用方传入；null ⇒ 全量。
+            // 🔴 重叠 1 天（由调用方在算 since 时减去）是为了容忍「另一台设备补传了略早的对局」这类边界。
+            // ⚠️ 已知取舍（用户 2026-10-17 裁决「先改下行增量再开 1 天档」）：本机已有数据时，
+            //    **不再回补比水位更早的云端行**。单设备场景下本机是云端的超集，无影响。
+            //    ⚠️ 但该前提只在「单次抓取能拿全」时成立；抓取有 300 条上限 ⇒ 本机可能是云端的**子集**，
+            //    此时靠「手动触发一次全量恢复」修正（[restoreFromCloudManually] 恒走全量）。
             val snap = cloud.downloadCloudData(gameUid, sincePlayAtSec = since)
             if (snap.message == CloudBaseGateway.MESSAGE_DISABLED) {
                 return CloudRestoreOutcome.Skipped()
@@ -718,6 +756,14 @@ class SyncOrchestrator internal constructor(
         }
     }
 
+    /**
+     * 手动「从云端恢复」（规格 §5.6 / §8.5.2 的手动触发入口）。
+     *
+     * 🔴 **恒走全量**（`since = null`）：这是用户显式要求「把我的历史从云端补回来」的语义，
+     *    也是修复「抓取上限 300 条导致本机是云端子集」的正规手段 —— 只有全量能把更早的行补回。
+     *    合并仍为「只补不删」（§5.6 铁律 1），不会重置或覆盖本地数据（铁律 2 不被违反）。
+     *    代价：数据量大的账号点一次会下载较多行，进度经 [onProgress] 上报（R7 的「正在从云端恢复…」）。
+     */
     suspend fun restoreFromCloudManually(
         onProgress: ((restored: Int, total: Int) -> Unit)? = null,
     ): CloudRestoreOutcome = withContext(Dispatchers.IO) {
@@ -732,7 +778,7 @@ class SyncOrchestrator internal constructor(
         val cred = auth.loadCredential(accountKey)
         val gameUid = cred?.gameUid
             ?: return@withContext CloudRestoreOutcome.Failed("relogin_required")
-        restoreFromCloud(gameUid, System.currentTimeMillis(), onProgress)
+        restoreFromCloud(gameUid, System.currentTimeMillis(), onProgress, since = null)
     }
 
     private suspend fun handleFailure(
