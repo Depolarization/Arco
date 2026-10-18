@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -14,6 +16,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.gimw.arco.data.sync.EventSyncTrigger
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.platform.ArcoRuntime
@@ -28,6 +31,7 @@ import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 
 // 🔴 W7c 桌面壳：**零 UI/业务代码复制**。窗口之外的一切（登录墙、四 Tab 导航、主题、强制更新对话框、
@@ -97,6 +101,34 @@ fun main(args: Array<String>) {
             //    roundToInt() 后**直接当 AWT 单位**（minimumSize 同空间）——不乘密度！此前 ×1.75 的写法
             //    把最小宽顶到 630 单位（=实测窗宽被强行撑大的根因）。这里必须传裸 dp 整数值。
             window.minimumSize = Dimension(MIN_SIZE.width.value.toInt(), MIN_SIZE.height.value.toInt())
+
+            // 🔴 L2「回前台」事件同步钩子（spec §1.2 触发点之桌面侧）：
+            //    **是什么**：窗口重新获得焦点时唤醒一次同步检查，走共享入口 EventSyncTrigger.fromEvent()
+            //        （force = false ⇒ 廉价探测 + 有变化才全量）。
+            //    **为什么**：壳层拿不到 GateViewModel，也不该拿；本钩子是壳与「事件路径同步」之间唯一的桥，
+            //        几行即完成，不向壳泄漏任何同步策略。
+            //    **与冷却的关系**：10min 事件冷却由 EventSyncTrigger 内部统一裁决——冷却未过时静默 return，
+            //        所以反复点别的窗口来回切不会放大请求；冷启动后首次获焦同样会走一次，与启动路径
+            //        （GateViewModel.autoSync(fromEvent = false)，永远放行）撞车，但同步请求经
+            //        SyncOrchestrator 的 runMutex 单飞 + Running 守卫去重 ⇒ 不会产生双重同步。
+            //    🔴 只监听 focusGained：focusLost 是「切走」不是「回来」，那里触发等于反语义；
+            //        最小化/还原不另设监听——还原窗口天然伴随一次 focusGained，重复监听只会双触发。
+            //    📍 内联在 Window 内容 lambda 顶层（不进 DesktopShellRoot）：`window` 是 WindowScope 接收者，
+            //        只在该 lambda 内可见；DisposableEffect 离开组合即 onDispose 解绑监听，与 SyncTicker 同生命周期。
+            val focusScope = rememberCoroutineScope()
+            DisposableEffect(Unit) {
+                val listener = object : java.awt.event.WindowFocusListener {
+                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
+                        focusScope.launch { EventSyncTrigger.fromEvent() }
+                    }
+
+                    // 切走窗口不做任何动作（见上：只有「回来」才该唤醒同步）。
+                    override fun windowLostFocus(e: java.awt.event.WindowEvent?) = Unit
+                }
+                window.addWindowFocusListener(listener)
+                onDispose { window.removeWindowFocusListener(listener) }
+            }
+
             ArcoTheme {
                 DesktopShellRoot(
                     tickerIntervalMs = tickerIntervalFromArgs(args),
