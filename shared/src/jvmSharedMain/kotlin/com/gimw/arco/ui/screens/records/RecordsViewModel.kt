@@ -120,7 +120,17 @@ class RecordsViewModel(
             // 按 playAt 升序累加，得 playAt -> 结算后分（自研口径，见 ScoreAfterMatch）。
             val ownForScore = rows.filter { it.gameUid == selfGameUid }
             val scoreAfter = scoreAfterEachMatch(
-                seasons.map { SeasonInput(it.seasonKey, it.playStart, it.playEnd) },
+                // 🔴 传 whole 区间（同 SyncOrchestrator.recomputeRanks）：赛季无缝衔接，
+                //    准备期/展示期的对局属于该赛季。
+                seasons.map {
+                    SeasonInput(
+                        seasonKey = it.seasonKey,
+                        playStartSec = it.playStart,
+                        playEndSec = it.playEnd,
+                        wholeStartSec = it.wholeStart,
+                        wholeEndSec = it.wholeEnd,
+                    )
+                },
                 ownForScore.map { MatchInput(it.playAt, it.result) },
             )
             val groups = selected?.let { day ->

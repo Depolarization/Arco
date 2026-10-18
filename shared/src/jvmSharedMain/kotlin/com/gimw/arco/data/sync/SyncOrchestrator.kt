@@ -611,7 +611,16 @@ class SyncOrchestrator internal constructor(
             val seasons = local.listSeasons()
             val matches = local.listMatchesForGame(gameUid)
             val seasonInputs = seasons.map {
-                SeasonInput(it.seasonKey, it.playStart, it.playEnd)
+                // 🔴 必须传 whole 区间：对局归属按「准备期起 ~ 展示期止」判定，不是游玩期。
+                //    赛季无缝衔接（7.0.wholeEnd == 7.1.wholeStart），按游玩期取数会把
+                //    展示期/准备期的对局丢进无主区间（线上实测 456 局丢 60 局）。
+                SeasonInput(
+                    seasonKey = it.seasonKey,
+                    playStartSec = it.playStart,
+                    playEndSec = it.playEnd,
+                    wholeStartSec = it.wholeStart,
+                    wholeEndSec = it.wholeEnd,
+                )
             }
             val matchInputs = matches.map { MatchInput(it.playAt, it.result) }
             val results = simulate(seasonInputs, matchInputs)

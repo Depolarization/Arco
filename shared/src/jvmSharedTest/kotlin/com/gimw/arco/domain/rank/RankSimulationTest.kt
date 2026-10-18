@@ -163,6 +163,50 @@ class RankSimulationTest {
         assertEquals(emptyList<SeasonRankResult>(), simulate(seasons, emptyList()))
     }
 
+    /**
+     * 🔴 对局归属按 **whole**（准备期起 ~ 展示期止），不是游玩期（2026-10-18 裁决）。
+     *
+     * 线上实证：7.0 游玩期结束 09-21 19:59、7.1 游玩期开始 09-24 02:00，
+     * 但中间并非「无主区间」—— 7.0 展示期 + 7.1 准备期都在 7.0 的 whole 里
+     * （`7.0.wholeEnd == 7.1.wholeStart`，gap = 0）。按游玩期取数会把这段对局整批丢掉。
+     */
+    @Test
+    fun matchInShowOrPrepPeriodBelongsToThatSeasonNotDropped() {
+        val seasons = listOf(
+            // 7.0：准备 0..99，游玩 100..1000，展示 1001..1200；whole = 0..1200
+            SeasonInput("s1", 100L, 1000L, wholeStartSec = 0L, wholeEndSec = 1200L),
+            // 7.1：准备 1200..1299，游玩 1300..2000；whole = 1200..2000（与 s1 无缝接续）
+            SeasonInput("s2", 1300L, 2000L, wholeStartSec = 1200L, wholeEndSec = 2000L),
+        )
+        val matches = listOf(
+            MatchInput(500, "WIN"),    // s1 游玩期
+            MatchInput(1100, "WIN"),   // 🔴 s1 展示期（游玩期之外）—— 旧实现会丢弃
+            MatchInput(1250, "WIN"),   // 🔴 s1 展示期尾 / 7.1 准备期不属于 s1，边界归 s1
+            MatchInput(1500, "WIN"),   // s2 游玩期
+        )
+        val result = simulate(seasons, matches)
+
+        // 两个赛季都必须出行（若 1100/1250 被丢，s1 仍有 500 那局，但分数会少）
+        assertEquals(listOf("s1", "s2"), result.map { it.seasonKey })
+        // s1：500/1100 落在 s1 的 whole(0..1200)，1250 落在 s2 的 whole(1200..2000)
+        //     ⇒ s1 收 2 局 = 160
+        assertEquals(160L, result[0].endScore)
+        // s2：1250 + 1500 两局，起点 = inherit(locate(160)) = 0 ⇒ 160
+        assertEquals(0L, result[1].startScore)
+        assertEquals(160L, result[1].endScore)
+    }
+
+    /** whole 缺失时退化到 play 区间（老数据/未抓全时段仍可算，不静默变空）。 */
+    @Test
+    fun fallsBackToPlayWindowWhenWholeMissing() {
+        val seasons = listOf(SeasonInput("s1", 100L, 200L))
+        val result = simulate(
+            seasons,
+            listOf(MatchInput(150, "WIN"), MatchInput(50, "WIN")),  // 50 在窗口外
+        ).single()
+        assertEquals(80L, result.endScore)
+    }
+
     /** 🔴 继承链只在**有对局的相邻赛季**之间传递，跨过零对局赛季仍取上一个真打过的赛季。 */
     @Test
     fun inheritanceSkipsOverEmptyMiddleSeason() {

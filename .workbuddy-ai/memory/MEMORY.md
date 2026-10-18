@@ -34,8 +34,10 @@
 - WIN **+80** / LOSE（分 **<800 保 0** 否则 **-20**）/ UNFINISHED **-80**（🔴 保护**不豁免**）/ 其他 0。
 - 🔴 **首季 = 初程 0 星 = `FIRST_TRACKED_SEASON_START_SCORE = 0`**（2026-10-18 裁决，**旧值 1100 已作废**）。旧约定「所有人首季统一中坚3星 1100、使新季起点一致」在分赛季榜下不成立（凭空占榜 + 硬编码赛季）。语义 = **没玩就是没玩**。后续季 `inheritedStartScore(locate(上季末分))`，继承上限中坚3星 = 1100。`TIER_BASE=[0,400,800,1300,1800,2400,3000]`、`TIER_MAX_STAR=[3,3,4,4,5,5,999]`。
 - 🔴 **改起点常量后必须同步三处实现 + 全部派生断言**：`domain/rank` 三个 .kt / 两个单测 / `.agent_work/ladder_sim.py` / `.agent_work/ladder-init.sql`（含 §2 递归 CTE、§3.1 plpgsql、§3.2 校验段**三份**锚点）。踩过：24 WIN 从 0 起算 = 1920 ⇒ `locate` 是宗师**1**星不是 0 星。
+- 🔴 **对局归属赛季按 `whole`（准备期起 ~ 展示期止）判定，不是游玩期**（2026-10-18 用户裁决）。**赛季无缝衔接：`7.0.whole_end == 7.1.whole_start`（1790118000），gap = 0 秒**。`arco_seasons` 有完整 5 段：prep/play/show/whole。`SeasonEntity`/`SeasonInput` 都带 `wholeStart/wholeEnd`，取局优先 whole、缺失退化 play。踩过：只按 play 取数把「展示期 + 下季准备期」的对局丢进无主区间（实测 456 局丢 90 局 / 7 人误判），一度被误诊为「54h 间歇期」——**那不是 gap，是 7.0 展示期 + 7.1 准备期**。
 - 🔴 **必须逐局模拟**（保护依赖当前分），**禁止计数求和**。
 - 🔴 **零对局赛季不产出行、也不推进继承链**（2026-10-18 裁决）。旧实现每季无条件产一行 ⇒ 新用户被 `inherit(1100)=500` 拉到 500 起步、并上报假条目。此规则是赛季切换一致性的基石。
+- 🔴 **7.0 只有最后 5.2 天有数据**：赛季全长 42 天（08-11 → 09-22），30 天留存窗起点 09-17 18:23 ⇒ **88% 的 7.0 永久丢失**。11 个账号在 7.0 零记录不是算法错，是记录已被官方删。要区分「真没玩」与「数据已删」只能靠 E2 `play_time`（全历史累计秒）/ E3 `collection/list`（累计局数，仅收藏关卡）做漏采校验。
 - 🔴 **天梯上报挂点 = `recomputeRanks()` 之后、`UploadMerger` 之外**。旧纪律「备份失败就不上榜」**已作废**；保留 `cloudBackupEnabled` 总闸。
 - 🔴 **`arco_submit_ladder_score` 的归属闸只反查 `arco_accounts`，不校验是否有战绩**；而 `CloudBaseGateway.uploadNew()` 里 accounts 与 matches 是**同一成功单元**（accounts 还排在 matches 之后写）⇒ 不存在「账号落了、战绩没落」的稳态；极端竞态下短暂出现「有分无战绩」的榜行，下轮幂等 upsert 自愈。
 - 🔴 `UploadMerger` 是 **debounce 非 throttle**、`flushNow` 零调用方 ⇒ **任何「必须发生」的动作都不许挂进它的闭包**。

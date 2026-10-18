@@ -90,20 +90,29 @@ def match_delta(result_raw, current_score):
 
 
 def simulate_seasons(seasons, matches_by_uid):
-    """seasons: [(season_key, play_start, play_end)]，matches_by_uid: {uid: [(play_at, result_raw)]}
+    """seasons: [(season_key, play_start, play_end, whole_start, whole_end)]
+       matches_by_uid: {uid: [(play_at, result_raw)]}
     返回 {uid: [ {season_key,start,delta,end,matches,last_play} ... ]}，按赛季升序。
 
     🔴 2026-10-18 裁决后的口径（与 RankSimulation.kt 同步）：
-       零对局赛季 **既不产出行、也不推进继承链**。
-       旧口径「每季无条件产一行」会让新用户起点从 1100 被 inherit 拉到 500。
+       ① 对局归属按 **whole 区间**（准备期起 ~ 展示期止）判定，不是游玩期。
+          赛季无缝衔接（7.0.wholeEnd == 7.1.wholeStart），按游玩期取数会把
+          展示期/准备期的对局丢进「无主区间」（线上实测 456 局丢 60 局）。
+       ② 零对局赛季 **既不产出行、也不推进继承链**。
     """
-    ordered_seasons = sorted(seasons, key=lambda s: (s[1] is None, s[1] if s[1] is not None else 0))
+    # 排序键用 whole（退化到 play）
+    def w0(s):
+        return s[3] if s[3] is not None else s[1]
+
+    ordered_seasons = sorted(seasons, key=lambda s: (w0(s) is None, w0(s) or 0))
     out = {}
     for uid, matches in matches_by_uid.items():
         ordered_matches = sorted(matches, key=lambda m: m[0])
         rows = []
         prev_end = None
-        for key, start, end in ordered_seasons:
+        for key, pstart, pend, wstart, wend in ordered_seasons:
+            start = wstart if wstart is not None else pstart
+            end = wend if wend is not None else pend
             if start is None or end is None:
                 continue
             season_matches = [(pa, r) for pa, r in ordered_matches if start <= pa <= end]
@@ -135,7 +144,8 @@ def fmt_rank(score):
 
 def main():
     payload = json.load(open(sys.argv[1], encoding="utf-8"))
-    seasons = [(s["season_key"], s["play_start"], s["play_end"]) for s in payload["seasons"]]
+    seasons = [(s["season_key"], s["play_start"], s["play_end"],
+                s.get("whole_start"), s.get("whole_end")) for s in payload["seasons"]]
     by_uid = {}
     for m in payload["matches"]:
         by_uid.setdefault(m["game_uid"], []).append((m["play_at"], m["result_raw"]))
@@ -157,10 +167,13 @@ def main():
         return (datetime.datetime.utcfromtimestamp(r["last_play"]).strftime("%Y-%m-%d %H:%M")
                 if r["last_play"] else "-")
 
-    season_keys = [k for k, _, _ in sorted(seasons, key=lambda s: (s[1] is None, s[1] or 0))]
+    def w0(s):
+        return s[3] if s[3] is not None else s[1]
+
+    season_keys = [k for k, *_ in sorted(seasons, key=lambda s: (w0(s) is None, w0(s) or 0))]
 
     print("=" * 110)
-    print("天梯回填预演（口径：首季 = 初程 0 星 = 0 分，零对局赛季不出行）")
+    print("天梯回填预演（口径：首季 = 初程 0 星 = 0 分，对局按 whole 区间归属，零对局赛季不出行）")
     print("=" * 110)
 
     total = 0
@@ -191,18 +204,34 @@ def main():
                 bad.append((uid, r["season_key"], r["start"]))
     print("自检1 继承上限违例（start>1100）= %s" % (bad if bad else "0 ✅"))
 
-    # ---- 自检 2：零对局赛季不产出行 ----
+    # ---- 自检 2：零对局赛季不产出行（按 whole 窗口判定）----
     zero_bad = []
     for uid, srows in res.items():
         got = {r["season_key"] for r in srows}
         allm = by_uid.get(uid, [])
-        for key, st, en in seasons:
+        for key, pst, pen, wst, wen in seasons:
+            st = wst if wst is not None else pst
+            en = wen if wen is not None else pen
             if st is None or en is None:
                 continue
             has = any(st <= pa <= en for pa, _ in allm)
             if has != (key in got):
                 zero_bad.append((uid, key, has, key in got))
     print("自检2 零对局赛季一致性        = %s" % (zero_bad if zero_bad else "0 ✅"))
+
+    # ---- 自检 2b：无对局被丢弃（每局必须恰好落进一个赛季窗口）----
+    orphan = 0
+    wins = []
+    for key, pst, pen, wst, wen in seasons:
+        st = wst if wst is not None else pst
+        en = wen if wen is not None else pen
+        if st is not None and en is not None:
+            wins.append((st, en))
+    for uid, ms in by_uid.items():
+        for pa, _ in ms:
+            if not any(st <= pa <= en for st, en in wins):
+                orphan += 1
+    print("自检2b 无赛季归属的对局数      = %d %s" % (orphan, "✅" if orphan == 0 else "🔴"))
 
     # ---- 自检 3：起点分布 ----
     from collections import Counter

@@ -26,8 +26,39 @@ private const val NEWBIE_PROTECT_SCORE = 800L
 /** 逐局记录入参（语义对应本地 matches 表一行）。 */
 data class MatchInput(val playAtSec: Long, val result: String?)
 
-/** 赛季入参：赛季 key + 游玩期两端（epoch 秒）；null = 边界缺失赛季。 */
-data class SeasonInput(val seasonKey: String, val playStartSec: Long?, val playEndSec: Long?)
+/**
+ * 赛季入参。
+ *
+ * 🔴 **对局归属赛季必须按 [wholeStartSec]..[wholeEndSec] 判定，不能用游玩期**
+ * （2026-10-18 用户裁决 + `arco_seasons` 全字段实证）：
+ *
+ * ```
+ * 7.0 准备期  08-11 22:00 → 08-13 01:59
+ * 7.0 游玩期  08-13 02:00 → 09-21 19:59   ← 旧实现只用这一段
+ * 7.0 展示期  09-21 20:00 → 09-22 23:00   ← 漏
+ * 7.1 准备期  09-22 23:00 → 09-24 01:59   ← 漏
+ * 7.1 游玩期  09-24 02:00 → 11-02 19:59
+ * ```
+ * **赛季无缝衔接：`7.0.wholeEnd == 7.1.wholeStart == 1790118000`，gap = 0 秒。**
+ * 若按游玩期取数，游玩期之外的准备期/展示期对局会掉进「无主区间」被整批丢弃
+ * （线上实测 456 局里丢了 60 局，涉及 7 人，其中 `183375975` 因此被误判成「7.0 没玩」）。
+ *
+ * [playStartSec]/[playEndSec] 保留：它们仍是「赛季游玩期」的展示口径（§7.2 预设），
+ * 只是**不参与对局归属判定**。
+ */
+data class SeasonInput(
+    val seasonKey: String,
+    val playStartSec: Long?,
+    val playEndSec: Long?,
+    val wholeStartSec: Long? = null,
+    val wholeEndSec: Long? = null,
+) {
+    /** 对局归属窗口起点：优先 whole，退化到 play（老数据未抓全时段时仍可用）。 */
+    val windowStartSec: Long? get() = wholeStartSec ?: playStartSec
+
+    /** 对局归属窗口终点：优先 whole，退化到 play。 */
+    val windowEndSec: Long? get() = wholeEndSec ?: playEndSec
+}
 
 /** 单赛季段位计算结果。 */
 data class SeasonRankResult(
@@ -53,8 +84,10 @@ fun matchDelta(result: String?, currentScore: Long): Long = when (result) {
 
 /**
  * 分赛季逐局模拟（§4.3 / §4.4）：
- * 1. 赛季按 playStartSec 升序（null 排最前）；
- * 2. 「参与赛季」= 两端点齐全且该赛季内**至少有一局**（playStart <= playAt <= playEnd 闭区间）；
+ * 1. 赛季按 [SeasonInput.windowStartSec] 升序（null 排最前）；
+ * 2. 「参与赛季」= 窗口两端齐全且该赛季内**至少有一局**
+ *    （`windowStartSec <= playAt <= windowEndSec` 闭区间）；
+ *    🔴 窗口 = **whole（准备期起 + 展示期止）**，不是游玩期，见 [SeasonInput]；
  *    🔴 **零对局赛季既不产出行、也不推进继承链**（理由见下）；
  * 3. 第一个参与赛季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（**初程 0 星 = 0 分**，见其 KDoc）；
  *    后续参与赛季 startScore = inheritedStartScore(locate(上一个参与赛季 endScore))；
@@ -75,14 +108,14 @@ fun simulate(
     seasons: List<SeasonInput>,
     matches: List<MatchInput>,
 ): List<SeasonRankResult> {
-    val orderedSeasons = seasons.sortedWith(compareBy(nullsFirst()) { it.playStartSec })
+    val orderedSeasons = seasons.sortedWith(compareBy(nullsFirst()) { it.windowStartSec })
     val orderedMatches = matches.sortedBy { it.playAtSec }
 
     val results = ArrayList<SeasonRankResult>(orderedSeasons.size)
     var previousEndScore: Long? = null
     for (season in orderedSeasons) {
-        val start = season.playStartSec
-        val end = season.playEndSec
+        val start = season.windowStartSec
+        val end = season.windowEndSec
         if (start == null || end == null) continue
 
         // 先收齐本季对局；一局都没有 ⇒ 整季跳过（不产出、不推进继承链）。

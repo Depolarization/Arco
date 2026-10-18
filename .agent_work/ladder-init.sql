@@ -100,10 +100,17 @@
 --      与 §3.1 的写入口径**完全一致**（同一表达式，非近似）。无对局的玩家显示 NULL。
 -- ============================================================================
 WITH RECURSIVE
--- 赛季序：play_start 升序、NULL 最前（口径 1）
+-- 赛季序 + 归属窗口：🔴 用 **whole**（准备期起 ~ 展示期止），不是游玩期。
+--   赛季无缝衔接：7.0.whole_end == 7.1.whole_start == 1790118000，gap = 0 秒。
+--   按游玩期取数会把「展示期 + 下一季准备期」的对局丢进无主区间
+--   （线上实测 456 局里丢 60 局，涉及 7 人，183375975 因此被误判成「7.0 没玩」）。
+--   whole 缺失时退化到 play（老数据仍可算）。
 se AS (
   SELECT s.season_key, s.play_start, s.play_end,
-         row_number() OVER (ORDER BY s.play_start ASC NULLS FIRST, s.season_key ASC)::int AS rn
+         coalesce(s.whole_start, s.play_start) AS w_start,
+         coalesce(s.whole_end,   s.play_end)   AS w_end,
+         row_number() OVER (ORDER BY coalesce(s.whole_start, s.play_start) ASC NULLS FIRST,
+                                     s.season_key ASC)::int AS rn
     FROM public.arco_seasons s
 ),
 uids AS (
@@ -111,36 +118,36 @@ uids AS (
 ),
 -- 逐局事件流：每个 (uid, season) 先有 1 行 k=0 的「赛季起始边界行」，
 -- 再跟窗口内按 play_at 升序的 k=1..n 对局行。
--- 🔴 一个 play_at 只会落进一个赛季（两个赛季窗口不重叠：1786586400-1790020740 / 1790215200-1793649540），
+-- 🔴 赛季 whole 区间互不重叠且首尾相接 ⇒ 一个 play_at 只会落进一个赛季，
 --    且云侧 PK 为 (game_uid, play_at) ⇒ play_at 在同一玩家内唯一 ⇒ 排序无歧义。
 -- 🔴 **k=0 只为「窗口内真有对局的 (uid, season)」生成**（2026-10-18 裁决，对齐
 --    RankSimulation.kt 的「零对局赛季整季跳过」）：
 --    旧写法 `uids CROSS JOIN se` 会给每个 uid × 每个赛季都塞一行 k=0，
 --    ⇒ 上赛季一场没打的玩家也会产出一行「start=end=0」的榜记录、并继续推进继承链。
---    现在改用 `JOIN LATERAL ... WHERE EXISTS(窗口内有对局)`：零对局赛季根本不进 ev，
+--    现在加 `EXISTS(窗口内有对局)` 过滤：零对局赛季根本不进 ev，
 --    于是既不出行、也不参与继承（下一赛季走锚点 0 而不是继承 0）。
 ev AS (
   -- k=0：仅当该 (uid, season) 窗口内至少有一局时才有边界行（零对局赛季跳过）
   SELECT u.game_uid, se.rn, se.season_key, 0::int AS k, NULL::int AS result_raw
     FROM uids u
     CROSS JOIN se
-   WHERE se.play_start IS NOT NULL
-     AND se.play_end   IS NOT NULL
+   WHERE se.w_start IS NOT NULL
+     AND se.w_end   IS NOT NULL
      AND EXISTS (
        SELECT 1 FROM public.arco_matches m
         WHERE m.game_uid  = u.game_uid
-          AND m.play_at  >= se.play_start
-          AND m.play_at  <= se.play_end
+          AND m.play_at  >= se.w_start
+          AND m.play_at  <= se.w_end
      )
   UNION ALL
   SELECT m.game_uid, se.rn, se.season_key,
          row_number() OVER (PARTITION BY m.game_uid, se.rn ORDER BY m.play_at ASC)::int,
          m.result_raw
     FROM public.arco_matches m
-    JOIN se ON se.play_start IS NOT NULL
-           AND se.play_end   IS NOT NULL
-           AND m.play_at >= se.play_start
-           AND m.play_at <= se.play_end
+    JOIN se ON se.w_start IS NOT NULL
+           AND se.w_end   IS NOT NULL
+           AND m.play_at >= se.w_start
+           AND m.play_at <= se.w_end
 ),
 -- 官方段位权威表（RankTables.kt L16 / L22，逐字）
 tier_base (t, b) AS (VALUES (0,0),(1,400),(2,800),(3,1300),(4,1800),(5,2400),(6,3000)),
@@ -288,23 +295,26 @@ BEGIN
     END IF;
 
     v_prev_end := NULL;
-    -- 口径 1：play_start 升序、NULL 最前；season_key 为确定性 tiebreak
+    -- 口径 1：按 **whole**（准备期起）升序、NULL 最前；season_key 为确定性 tiebreak
     FOR v_season IN
-      SELECT s.season_key, s.play_start, s.play_end
+      SELECT s.season_key, s.play_start, s.play_end,
+             coalesce(s.whole_start, s.play_start) AS w_start,
+             coalesce(s.whole_end,   s.play_end)   AS w_end
         FROM public.arco_seasons s
-       ORDER BY s.play_start ASC NULLS FIRST, s.season_key ASC
+       ORDER BY coalesce(s.whole_start, s.play_start) ASC NULLS FIRST, s.season_key ASC
     LOOP
-      -- ---- 边界缺失（play_start/play_end 为 NULL）的赛季直接跳过 ----
-      CONTINUE WHEN v_season.play_start IS NULL OR v_season.play_end IS NULL;
+      -- ---- 归属窗口缺失（whole 与 play 都缺）的赛季直接跳过 ----
+      CONTINUE WHEN v_season.w_start IS NULL OR v_season.w_end IS NULL;
 
       -- ---- 🔴 零对局赛季整季跳过（2026-10-18 裁决，对齐 RankSimulation.kt）----
       --   不产出行、**也不推进继承链**（v_prev_end 保持原值）。
       --   语义 = 「上赛季没玩就是没玩」：本季若真有对局，从初程 0 星起算（v_prev_end IS NULL 分支）。
+      --   🔴 统计窗口用 **whole**：含准备期与展示期，否则这部分对局会被丢掉。
       SELECT count(*) INTO v_nm
         FROM public.arco_matches mm
        WHERE mm.game_uid = v_uid
-         AND mm.play_at >= v_season.play_start
-         AND mm.play_at <= v_season.play_end;
+         AND mm.play_at >= v_season.w_start
+         AND mm.play_at <= v_season.w_end;
       CONTINUE WHEN v_nm = 0;
 
       -- ---- 赛季初分（口径 2 / 3）----
@@ -328,14 +338,15 @@ BEGIN
       END IF;
 
       -- ---- 逐局模拟（口径 4/5）----
-      --   走到这里保证 边界非 NULL（上面 CONTINUE 挡掉了）且 v_nm >= 1（零对局已跳过）。
+      --   走到这里保证 窗口非 NULL（上面 CONTINUE 挡掉了）且 v_nm >= 1（零对局已跳过）。
+      --   🔴 取局窗口同样是 **whole**，与上面的 count / §2 递归 CTE 完全一致。
       v_score := v_start;
       FOR m IN
         SELECT mm.result_raw
           FROM public.arco_matches mm
          WHERE mm.game_uid = v_uid
-           AND mm.play_at >= v_season.play_start
-           AND mm.play_at <= v_season.play_end
+           AND mm.play_at >= v_season.w_start
+           AND mm.play_at <= v_season.w_end
          ORDER BY mm.play_at ASC
       LOOP
         IF m.result_raw = 1 THEN
@@ -383,7 +394,10 @@ BEGIN
   WITH RECURSIVE
   se AS (
     SELECT s.season_key, s.play_start, s.play_end,
-           row_number() OVER (ORDER BY s.play_start ASC NULLS FIRST, s.season_key ASC)::int AS rn
+           coalesce(s.whole_start, s.play_start) AS w_start,
+           coalesce(s.whole_end,   s.play_end)   AS w_end,
+           row_number() OVER (ORDER BY coalesce(s.whole_start, s.play_start) ASC NULLS FIRST,
+                                       s.season_key ASC)::int AS rn
       FROM public.arco_seasons s
   ),
   uids AS (SELECT DISTINCT m.game_uid FROM public.arco_matches m),
@@ -391,20 +405,20 @@ BEGIN
     -- k=0 仅为窗口内真有对局的 (uid, season) 生成（零对局赛季跳过，与 §2 一致）
     SELECT u.game_uid, se.rn, se.season_key, 0::int AS k, NULL::int AS result_raw
       FROM uids u CROSS JOIN se
-     WHERE se.play_start IS NOT NULL AND se.play_end IS NOT NULL
+     WHERE se.w_start IS NOT NULL AND se.w_end IS NOT NULL
        AND EXISTS (
          SELECT 1 FROM public.arco_matches m
           WHERE m.game_uid = u.game_uid
-            AND m.play_at >= se.play_start
-            AND m.play_at <= se.play_end
+            AND m.play_at >= se.w_start
+            AND m.play_at <= se.w_end
        )
     UNION ALL
     SELECT m.game_uid, se.rn, se.season_key,
            row_number() OVER (PARTITION BY m.game_uid, se.rn ORDER BY m.play_at ASC)::int,
            m.result_raw
       FROM public.arco_matches m
-      JOIN se ON se.play_start IS NOT NULL AND se.play_end IS NOT NULL
-             AND m.play_at >= se.play_start AND m.play_at <= se.play_end
+      JOIN se ON se.w_start IS NOT NULL AND se.w_end IS NOT NULL
+             AND m.play_at >= se.w_start AND m.play_at <= se.w_end
   ),
   tier_base (t, b) AS (VALUES (0,0),(1,400),(2,800),(3,1300),(4,1800),(5,2400),(6,3000)),
   tier_max  (t, m) AS (VALUES (0,3),(1,3),(2,4),(3,4),(4,5),(5,5),(6,999)),
