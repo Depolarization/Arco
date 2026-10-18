@@ -1,0 +1,105 @@
+[角色] 你是 L6-LADDER-UI 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin Multiplatform + Compose Multiplatform (Material3)。
+[必读] 你的探针 .task/progress/L6-LADDER-UI.md（开工写 doing，每完成一小步即更新，收工写 done）。
+
+[任务背景] 用户批评端外天梯页设计不达标：
+  · 顶部卡片「意义不明」，应改成**类似游玩页的时间区间卡片**：图标 + 标题（赛季名称）+ 内容（赛季时间区间）
+  · 刷新按钮参考游玩页放在**标题栏右侧**——但用户随后裁决：**首页重构后已经没有标题栏刷新按钮了，本页保留顶部下拉刷新即可，不要再往标题栏加按钮**（最终裁决以本条为准，见 §3）
+  · 加载视图与空视图要符合工程规范（主代理已自查：加载态缺副文案，空态基本合规）
+
+[独占文件] 只有这些可改：
+  1) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+  2) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt
+  3) .task/progress/L6-LADDER-UI.md
+  🔴 **不许改 strings.xml**（另一子代理独占，且 `ladder_loading` / `ladder_empty` 等键已由它在同一批次处理，
+     你直接引用现有键名即可；若你需要新键 ⇒ 停手，在报告里列出所需键，等主代理批准）。
+  🔴 不许碰两端导航壳（ArcoNavHost.kt / ArcoNavHostRoot.desktop.kt）——本单不往标题栏加任何东西。
+
+[改前闸门] git diff --quiet -- <上面两个 .kt>；非 0 ⇒ 停手、贴 diff、探针 blocked、报裁决。
+
+═══ 参照物（必须先完整读，照抄其视觉与结构范式）═══
+· shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/home/HomeScreen.kt
+  - 第 107 行附近：`private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)`
+  - 第 453-498 行：`private fun WindowBar(...)` ← **这是唯一权威范式**，逐行照它的结构：
+      Card(modifier=fillMaxWidth(), onClick=..., shape=RoundedCornerShape(ArcoShapes.card),
+           colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant))
+        Row(fillMaxWidth().padding(ArcoSpacing.lg), verticalAlignment=CenterVertically)
+          Icon(..., tint=MaterialTheme.colorScheme.primary, modifier=Modifier.padding(end=ArcoSpacing.sm))
+          Column(Modifier.weight(1f))
+            Text(标题, style=titleMedium, maxLines=1, overflow=Ellipsis)
+            Text(区间, style=bodySmall.tabularNumbers(), color=onSurfaceVariant)
+          Icon(展开箭头)
+· shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/rank/RankScreen.kt 的 LoadingBody（约 387 行）与 EmptyBody（约 366 行）
+· shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/records/RecordsScreen.kt 的 RecordsLoading（约 576 行）
+· shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/components/（ArcoShapes / ArcoSpacing / tabularNumbers / tierNameOf）
+
+═══ §1 · LadderViewModel.kt：给 SeasonRow 补时间区间字段 ═══
+  现有：data class SeasonRow(val key: String, val label: String, val ended: Boolean)
+  改为：追加 `val playStartSec: Long?`、`val playEndSec: Long?`、`val wholeStartSec: Long?`、`val wholeEndSec: Long?`
+       （四个都取 SeasonEntity 的同名字段；SeasonEntity 已有 playStart/playEnd/wholeStart/wholeEnd，**不要去改 DAO**）
+  在 toSeasonRows() 里把四个字段填进去。
+  🔴 不改 selectedSeason / refresh / fetch 的任何逻辑。
+
+═══ §2 · LadderScreen.kt：顶部卡片重构（本单核心）═══
+  2.1 删除现有 `HeaderCard`（第 134-177 行区间）里的「标题行 + 刷新 IconButton + 赛季 chip 横滚行」这个三明治结构。
+  2.2 新结构（**从上到下**）：
+      (a) **赛季区间卡** —— 照 WindowBar 范式，但**不可点击**（本页只有一个当前选中赛季，没有选择弹层）：
+          · 图标：`Icons.Outlined.EmojiEvents`（materialIconsExtended 已全量可用，见 shared/build.gradle.kts:100）
+          · 标题：当前选中赛季的 `label`（season.name，已由 VM 提供）
+          · 内容：赛季时间区间，格式 `stringResource(Res.string.home_window_range, from, to)`
+                  （`home_window_range` = "%1$s - %2$s"，两端都用 `yyyy/MM/dd` 格式化，照 HomeScreen 的 rangeDateFormatter）
+          · 区间取值的回落规则（按序，写进代码注释）：
+              ① playStart != null && playEnd != null ⇒ 用 playStart..playEnd
+              ② 否则 wholeStart != null && wholeEnd != null ⇒ 用 wholeStart..wholeEnd
+              ③ 都缺 ⇒ 该行不显示（不是显示「—」；缺边界就不编造）
+            秒→日期用 `Instant.ofEpochSecond(sec).atZone(ArcoConstants.ZONE)`（照工程既有时区口径，去 MyScreen/HomeScreen 查同款写法）
+          · 卡片右侧**不加**任何箭头/按钮（不可点就别画可点暗示）
+          · `ended == true` 时：在标题后附 `stringResource(Res.string.ladder_season_ended_suffix)`（保持既有「（已结束）」口径）
+      (b) **赛季 chip 横滚行** —— 原样保留 `SeasonChip`，但**移出卡片**，独立成 LazyColumn 的一项（在区间卡下方，间距 ArcoSpacing.md）
+          不再是卡片内的一部分，因此 chip 自己那层 `Card(surfaceVariant / primaryContainer)` 保持原样即可。
+  2.3 **刷新入口**：
+      · 删除卡片内那枚 `IconButton(Icons.Outlined.Refresh)`（第 147-160 行区间）
+      · **保留** 外层 `PullToRefreshBox`（下拉刷新）——这是用户最终裁决的唯一刷新方式
+      · 删掉 `HeaderCard` 的 `refreshing` / `onRefresh` 参数与调用点；`PullToRefreshBox` 的 `isRefreshing` 判据不变
+  2.4 **不要**往任何标题栏加按钮。本页从此没有任何常驻刷新按钮。
+
+═══ §3 · 加载视图（主代理已自查为不符合工程规范，必须修）═══
+  现有 LoadingBody（第 315-323 行）：只有一个 `CircularProgressIndicator()` 居中，**没有副文案、没有 spacedBy**。
+  照 RankScreen.LoadingBody / RecordsScreen.RecordsLoading 的范式改为：
+      Column(fillMaxWidth().padding(top = ArcoSpacing.xxl), horizontalAlignment = CenterHorizontally,
+             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+          CircularProgressIndicator()
+          Text(stringResource(Res.string.ladder_loading), style = bodyMedium, color = onSurfaceVariant)
+      }
+  🔴 `Res.string.ladder_loading`（「正在拉取榜单…」）由另一子代理在 strings.xml 新增，**你直接引用，不要自己加键**。
+     若你开工时该键尚不存在 ⇒ 不要在 xml 里补，直接引用，让主代理统一编译时暴露；在报告里标注「依赖 ladder_loading 键」。
+
+═══ §4 · 空视图（自查结论：基本合规，只做小幅对齐）═══
+  现有 EmptyBody：`Icons.Outlined.Leaderboard` 48dp + tint=outlineVariant + `ladder_empty` titleMedium。
+  ✅ 与 RankScreen.EmptyBody 同构（48dp outline + titleMedium），**结构保留**。
+  · 文案 `ladder_empty` 由另一子代理改成「本赛季暂无排名数据」，你**不用动文案**。
+  · 唯一微调：给 Column 加 `verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)`（现为 spacedBy(ArcoSpacing.md) 已有则不动）。
+  · 🔴 不要加「操作按钮」（如「去同步」「去开备份」）——本页不知道用户为什么空榜，加了就是误导。
+
+═══ §5 · 错误视图 ═══
+  保持现状（`sync_failed_retry` + 全宽 Button `home_action_retry`），不动。
+
+[硬性禁止]
+  · 改 strings.xml · 改两端导航壳 · 改 HomeScreen / RankScreen / RecordsScreen
+  · 改 PullToRefreshBox 的刷新语义（下拉只重拉榜单，绝不触发战绩同步）
+  · 新增任何卡片、按钮、图标按钮
+  · 跑 gradle
+  · git add -A；只允许 `git add <本单两个 .kt>` 后 `git commit -- <两个 .kt>`
+
+[验收门槛] 逐条跑，输出贴进探针 evidence：
+  1) `grep -n "IconButton\|Icons.Outlined.Refresh" LadderScreen.kt` ⇒ **必须为空**（证明卡内刷新按钮已删）
+  2) `grep -n "PullToRefreshBox" LadderScreen.kt` ⇒ 仍在（下拉刷新保留）
+  3) `grep -n "EmojiEvents\|home_window_range\|ladder_loading\|rangeDateFormatter" LadderScreen.kt` ⇒ 四项各 ≥1
+  4) `grep -n "playStartSec\|wholeStartSec" LadderViewModel.kt` ⇒ 字段已加且在 toSeasonRows 里被赋值
+  5) 把新 HeaderCard（或改名后的区间卡）与 LoadingBody 的最终代码完整贴出来
+  6) `git diff --stat` ⇒ 只有本单两个文件
+
+[提交] commit message：`feat(ladder): 顶部改赛季区间卡 + 加载态补副文案 + 移除卡内刷新按钮`
+      只 commit 本单两个 .kt，严禁 git add -A。
+[增量落盘] 探针开工 doing；§1 做完写一次 → §2 做完写一次 → §3/§4 做完写一次 → 自检完 done。
+[收工] 探针 done + 报告 ≤200 字（改动点摘要 + commit hash + 依赖的 strings 键清单 + 未决项）
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

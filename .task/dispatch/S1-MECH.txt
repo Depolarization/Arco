@@ -1,0 +1,64 @@
+[角色] 你是 S1-MECH 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin KMP（jvmSharedMain/androidMain/desktopMain）+ Compose + DataStore 偏好 + Gradle 8.14.5 + JUnit4。
+[必读] 先读你的探针 .task/progress/S1-MECH.md（开工写 doing，每完成一小步即更新，收工写 done）。
+    设计权威：根目录 `ARCO-跨窗口同步与端外天梯-设计方案-2026-10-18.md` 的 §1 全章（全自动同步策略）。本派单是该设计的机制层落地；UI 层由后续 S1-UI 单负责，**你不要碰任何 ui/** 与 strings.xml**。
+
+[独占文件] 只有这些可改（精确到文件；其它一律不碰，尤其不许碰 ui/screens/my/MyScreen.kt、strings.xml、desktop Main.kt、MainActivity.kt、data/cloud/**）：
+  1) shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/sync/CloudSyncPolicy.kt （重写为新策略；旧对象降级保留，见下）
+  2) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/UploadMerger.kt （新建）
+  3) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/settings/SettingsPreferences.kt + SettingsPreferences.android.kt + SettingsPreferences.desktop.kt （加备份开关+恢复时间戳）
+  4) shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/SyncOrchestrator.kt
+  5) shared/src/androidMain/kotlin/com/gimw/arco/data/peers/PeerRepository.android.kt + shared/src/desktopMain/kotlin/com/gimw/arco/data/peers/PeerRepository.desktop.kt
+  6) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/login/AppGate.kt （仅 autoSync 签名与事件冷却接线，其它行禁止动）
+  7) shared/src/jvmSharedTest/kotlin/com/gimw/arco/domain/sync/CloudSyncPolicyTest.kt （随新策略重写）
+  8) shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/sync/UploadMergerTest.kt （新建）
+  9) shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/settings/SettingsBackupMigrationTest.kt （新建，迁移纯函数）
+
+[背景] 已查证事实（主代理实测，2026-10-18）：
+- 现行两层同步：`SyncOrchestrator.sync(force, forceCloud)` 里第 439 行 `shouldSyncCloud(cloudIntervalDays, lastCloudAtMs, startedMs, forceCloud)` 同时门控云端下行(restoreFromCloud, ~450)与上行(uploadNew, ~476)；`restoreFromCloudManually`(第 633-639 行)另有一道 `CloudSyncInterval.isEnabled` 闸。
+- `cloudSyncIntervalDays` 消费点：SettingsPreferences.kt:52（定义）、SyncOrchestrator.kt:437/638、AppGate.kt:284-285/427、PeerRepository.android.kt:47、PeerRepository.desktop.kt:44、MyScreen.kt:270/276/351（UI，**本轮不许动**）。
+- `CloudSyncPolicy.kt` 现有：`CloudSyncInterval`（1/3/7/永不，TWENTY_DAYS 已废弃）、`shouldSyncCloud`、`shouldAllowManualCloudSync`（1h 手动节流，MyScreen 仍在用）。
+- SettingsPreferences 是 expect/actual：jvmSharedMain 定义 + androidMain/desktopMain 各一份实现；`lastCloudSyncAtMs(gameUid): Flow<Long?>` 已存在（第 65 行）。
+
+[要做什么] 严格按 spec §1.2/§1.3/§1.6：
+  A) CloudSyncPolicy.kt 重写为新策略文件（保留文件名以最小化引用面）：
+     - 常量：EVENT_SYNC_COOLDOWN_MS = 10*60*1000L（事件冷却，只挡 focus/resume）；MERGE_UPLOAD_WINDOW_MS = 10*60*1000L（合并上行窗口）；RESTORE_MIN_INTERVAL_MS = 12*60*60*1000L（下行恢复节流）。
+     - 纯函数：`shouldTriggerEventSync(lastEventSyncAtMs: Long?, nowMs: Long): Boolean`——null→true；elapsed<0（墙钟回拨）→true；elapsed>=EVENT_SYNC_COOLDOWN_MS→true；否则 false。
+     - 纯函数：`shouldRestoreFromCloud(backupEnabled: Boolean, lastRestoreAtMs: Long?, nowMs: Long): Boolean`——!backupEnabled→false；null→true；elapsed<0→true；elapsed>=RESTORE_MIN_INTERVAL_MS→true；否则 false。
+     - 纯函数：`backupEnabledFromLegacyInterval(storedDays: Int?): Boolean`——storedDays==null→true（默认开）；>0→true；==0→false。🔴 未知值按 true（默认开）处理并在注释说明理由。
+     - `CloudSyncInterval` 对象与 `shouldAllowManualCloudSync` 标注 @Deprecated("S1-UI 移除 UI 后删除；本期保留仅为 MyScreen 编译通过")，**函数体保持原样**，不许删除（MyScreen 还在用）。
+     - `shouldSyncCloud` 保留但标 @Deprecated（本期 UI/orchestrator 改完后应无生产调用；测试文件里旧用例随 A 一起清理）。
+  B) SettingsPreferences 三文件：新增 `cloudBackupEnabled: Flow<Boolean>` 与 `suspend fun setCloudBackupEnabled(Boolean)`；语义=「云端备份总闸」。🔴 存量迁移：cloudBackupEnabled 的**读路径** = 若新键未写过 ⇒ 取旧键 interval 值经 backupEnabledFromLegacyInterval 归一；写过则直接读新值（写一次新键即固化，无需另行清理旧键）。新增 `lastCloudRestoreAtMs(gameUid): Flow<Long?>` + `suspend fun setLastCloudRestoreAtMs(gameUid, ms)`（恢复时间戳与上行时间戳分家，理由见 D）。实现风格照抄现有 `cloudSyncIntervalDays`/`lastCloudSyncAtMs` 的 DataStore 写法（含 expect/actual 两侧与键名常量）。
+  C) UploadMerger.kt（新建，jvmSharedMain）：object，持 `CoroutineScope(SupervisorJob() + Dispatchers.IO)`；
+     - `fun schedule(windowMs: Long = MERGE_UPLOAD_WINDOW_MS, work: suspend () -> Unit)`：取消上一个未执行 job，delay(windowMs) 后执行 work（Debounce 语义）；再用 Mutex/AtomicReference 保证 work 自身不并发（work 里如再触发 schedule 不得重入）。
+     - `suspend fun flushNow(work: suspend () -> Unit)`：取未执行则立即执行（供测试与退出前冲刷）。
+     - 只做合并与串行，**不做重试**（重试由 work 调用方 best-effort 处理，失败记 CloudResultStore）。
+     - 测试可注入 clock：所有时间判据以参数形式传入（Schedule 用 windowMs 参数；flushNow 无时间依赖）。
+  D) SyncOrchestrator.syncInternal 云段改造（约 437-500 行区域）：
+     - 读 `settings.cloudBackupEnabled.first()` 替代 `settings.cloudSyncIntervalDays.first()`。
+     - !enabled ⇒ recordSkipped(MSG_SKIPPED_NEVER)（常量已存在），下行与上行**一个请求都不发**（保持现有跳过分支结构）。
+     - enabled ⇒ 下行：`shouldRestoreFromCloud(true, settings.lastCloudRestoreAtMs(gameUid).first(), nowSec)`——true 才 restoreFromCloud，成功后 setLastCloudRestoreAtMs；false 则 Skipped(占位)。
+     - enabled ⇒ 上行：**不再内联 uploadNew**，改为 `UploadMerger.schedule { pending = local.pendingCloudMatches(gameUid); ...; val r = cloud.uploadNew(...); if ok → markMatchesCloudSynced + 写 lastCloudSyncAtMs }`——把现有内联上行块原样搬进 schedule 的 work lambda（含 profile/levelStat/seasons/ladder 不含，L3 后加）；失败路径保持原样（CloudResultStore 记错误码，不改变 SyncOutcome）。
+     - 🔴 `recomputeRanks` 调用点保持在恢复之后、upsertSyncState 之前的位置不变（L3 的天梯上报将挂它后面）。
+     - `restoreFromCloudManually` 第 638 行闸：`CloudSyncInterval.isEnabled(days)` 改为 `settings.cloudBackupEnabled.first()`。
+     - 12h 全量兜底 SYNC_MIN_INTERVAL_MS 与 90s probe 缓存**保持不动**。
+  E) PeerRepository 两文件（android:47 / desktop:44 附近的 cloudEnabled lambda）：`CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first())` 改为 `settings.cloudBackupEnabled.first()`。
+  F) AppGate.kt（只许动 autoSync 附近，行号 267 一带）：
+     - `fun autoSync(fromEvent: Boolean = false)`：fromEvent=true 时先过 `shouldTriggerEventSync(prefs.lastEventSyncAtMs(...), now)`，未过冷却是直接 return（不记同步状态）；过了才 launchSync 且写 lastEventSyncAtMs。fromEvent=false（登录/激活既有路径）不受冷却。
+     - 事件时间戳持久化：SettingsPreferences 加 `lastEventSyncAtMs: Flow<Long?>`+setter（同 B 的风格；这不是"档位"是纯本地节流钟）。
+     - 启动/账号激活路径**不得**加冷却（现有 launchSync(force=false) 调用点保持）。
+  G) 测试：
+     - CloudSyncPolicyTest 重写为三个纯函数的边界（null/回拨/边界值 9:59 与 10:01/默认值）。
+     - UploadMergerTest：窗口内多次 schedule 只执行一次（用 TestCoroutineDispatcher 或 virtual-time，工程现有测试用什么就跟什么）；flushNow 在窗口内立即执行;work 串行不并发。
+     - SettingsBackupMigrationTest：纯函数 backupEnabledFromLegacyInterval 四象（null/1/0/未知大值）+ 读写路径伪实现测「未写过新键→读旧键归一；写过新键→直接读新值」（用假 DataStore 或直接测归一层逻辑）。
+
+[改前闸门] 先跑 `git diff --quiet -- <上述每个文件>`；非 0 → 立刻停手、贴 diff、探针写 blocked、上报，绝不覆盖他人改动。
+[硬性禁止] 顺手改其它文件 / 顺手重构 / 顺手加注释日志 / 把 MyScreen 的 UI 也"顺便"删了 / 对线上数据库做任何操作 / git add -A。
+[验收门槛] 全绿才算完成：
+  export JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" && ./gradlew :shared:testDebugUnitTest :app:testDebugUnitTest 2>&1 | tail -4
+  ⇒ 必须 BUILD SUCCESSFUL 且 0 failed（若既有用例因策略 intentionally 变更而失败，只允许改 CloudSyncPolicyTest 与本次独占清单内文件使其反映新策略，并在 commit message 说明）。
+  ⚠️ 若 gradle 报 registry.bin.lock 拒绝访问（IDE 占用）⇒ 不要杀 IDE 进程，探针写 blocked 上报。
+  ⚠️ commit 前自检输出必须为空：git diff --cached --name-only | grep -Ei "session\.json|device_id|qr\.|keystore|\.jks|\.apk|\.aab|\.log$"
+[提交] 分步 commit（机制→设置→接线→测试），用 git -c user.name=arco-agent -c user.email=arco-agent@local commit -- <精确路径>；严禁 git add -A。
+[增量落盘] 探针 doing→每完成 A/B/C/D/E/F/G 一项即更新；新文件先骨架再写实。
+[收工] 探针 done + 报告 ≤200 字（结论 + commit hash 列表 + 测试结果行数）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

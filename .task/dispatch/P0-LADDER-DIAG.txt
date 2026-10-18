@@ -1,0 +1,44 @@
+[角色] 你是 P0-LADDER-DIAG 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin Multiplatform（jvmSharedMain / androidMain / desktopMain）。
+[必读] 你的探针 .task/progress/P0-LADDER-DIAG.md（开工写 doing，每完成一小步即更新，收工写 done）。
+
+[任务性质] 这是**取证与方案单**，不是实现单。禁止改任何 shared/src 下的产品代码。
+
+[独占文件] 只有这些可写：
+  1) .task/progress/P0-LADDER-DIAG.md（探针）
+  2) .agent_work/P0-ladder-report.md（报告，新建）
+  其他一律只读。
+
+[背景 · 主代理已用 DB 直连确认的事实，不要重复查证]
+- Supabase 项目 auvlvmmvelfdovwbhlvv。表行数：arco_matches=5190、arco_accounts=26、arco_seasons=2、arco_level_stats=40、arco_ladder_scores=0。
+- 26 个 game_uid 在 arco_matches 里都有 300~382 局，全部能通过 arco_accounts 映射到 cloud_uid（无映射数 = 0）。
+- 三个 RPC 都已建且 SECURITY DEFINER、anon/authenticated 均可 EXECUTE：
+  arco_submit_ladder_score(text,bigint) / arco_set_ladder_visibility(boolean) / arco_ladder_ranking(text,int,bigint,text,text)
+- 两个赛季：7.0-幻演赛季 play_start=1786586400 play_end=1790020740；7.1-霄练赛季 play_start=1790215200 play_end=1793649540
+
+[主代理的初步诊断，你要做的是**独立验证或推翻**它，不是复述]
+诊断链：UploadMerger → cloud.uploadNew 成功 → reportLadderScores(gameUid) → observeTierScores(gameUid).first()。
+疑点：tier_scores 只由 recomputeRanks 写入，而 recomputeRanks 在 runOnce 内；若同步走 UpToDate/短路路径，就不进 runOnce
+⇒ tier_scores 可能从未被写入 ⇒ reportLadderScores 拿到空 list ⇒ 一次 RPC 都没发 ⇒ ladder_scores 恒 0。
+另有次级疑点：reportLadderScores 前还判 settings.ladderVisible.first()（默认 true，应非阻碍）。
+
+[要做什么 · 逐条给结论，每条必须附 文件:行号 或 grep 输出作证据]
+A. 走通 recomputeRanks 的所有调用前置：SyncOrchestrator.sync() 的完整分支图。
+   列出所有「提前 return / 不走 runOnce」的路径（UpToDate、runMutex 占用、cloudBackupEnabled=false、账号未激活、PROBE_MIN_INTERVAL 内复用缓存 等），
+   并用文件行号标注。结论要能回答：**一个已完成历史同步的老用户，在什么条件下才会真正跑到 recomputeRanks？**
+B. UploadMerger 的 debounce 语义：schedule 之后是否真的会在窗口到期时执行（读 UploadMerger.kt 全文）。
+   判断「如果用户开一次应用就关掉，10min 窗口还没到期，上行+上报是否就等于没发生」。
+C. tier_scores 写入点全量清点：grep -rn "upsertTierScores" 全库，列出所有调用点与其触发条件。
+D. ladderVisible 的默认值与存量迁移：读 SettingsPreferences 的 ladderVisible 定义 + backupEnabledFromLegacyInterval 一类迁移逻辑，
+   确认默认 true 且无存量会被误置 false。
+E. 给出**最小修复方案**（只给方案，不实现）：要让「历史存量玩家 + 新用户」都能上榜，最少需要改哪几处？
+   候选方向请逐个评估优劣（改到调用点 / 把上报移到 UpToDate 之外 / 独立的一次性回填挂点 / 服务端定时计算），
+   每个方案写「改动面 / 复发风险 / 对同步耗时的影响」。**明确给出你的推荐，并说明理由。**
+F. 结论段：一句话回答「arco_ladder_scores 为 0 的根因是什么」，并列出你的证据链行号。
+
+[硬性禁止] 不改 shared/src 任何文件 · 不跑 gradle · 不连数据库做任何写操作 · 不 git add -A · 不写"基于你的发现去修"这类空话
+[改前闸门] 本条不需要（你不改产品代码）。但 .agent_work/P0-ladder-report.md 若已存在且非空 ⇒ 停手报 blocked，绝不覆盖。
+[验收门槛] 报告必须包含 A~F 六节，每节结论都有 文件:行号 / grep 输出支撑；至少推翻或确认主代理诊断链中的每一个环节。
+[提交] 不提交代码。报告落盘即可。
+[增量落盘] 探针开工 doing；先写报告骨架（A~F 六节标题）→ 每完成两节写一次盘 → 收工前自读确认。
+[收工] 探针 done + 报告 ≤200 字摘要（根因一句话 + 推荐修复方案一句话 + 证据路径）
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

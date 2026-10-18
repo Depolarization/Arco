@@ -1,0 +1,120 @@
+[角色]
+你是 SMOKE-102 子代理；工作目录 D:\AndroidStudioProjects\Arco；技术栈 Kotlin Multiplatform（Android + Compose Desktop）。
+你只做**冒烟验收**，不修代码、不改设计。
+
+[必读]
+无额外手册。本派单即完整简报，全部事实已查证，不要自行推测。
+
+[目标独占]
+🔴 **只用设备 2162f16c**（Redmi K30 5G）。严禁碰其它设备/模拟器。
+🔴 本次唯一的被测产物：
+   APK = C:\Users\oscur\Desktop\Arco-Windows\Arco-1.0.2.apk
+   versionName 应为 1.0.2，versionCode 应为 5。
+   包名 = com.gimw.arco
+
+[环境常量 — 必须照抄]
+- adb = /d/AndroidSDK/platform-tools/adb.exe（🔴 不在 PATH）
+- 🔴 Git Bash 下 adb pull/push 一律加 MSYS2_ARG_CONV_EXCL="*"（防 MSYS 改写 /data/... 远端路径）
+- 🔴 截图/日志一律拉到 D:/Agent/tmp（不存在先 mkdir -p）。不要用 /tmp（原生 Windows 工具不认）。
+- 🔴 本机无 `strings` 命令（会静默返 0 = 假阴性），需要抓字符串用 python 逐字节数。
+
+[独占文件]
+只允许写这些（其它一律不碰）：
+  .task/progress/SMOKE-102.md
+  D:/Agent/tmp/smoke102-*.png
+  D:/Agent/tmp/smoke102-*.txt
+🔴 严禁修改任何 .kt / .xml / .kts / .sql 文件。严禁 git add / git commit。
+
+[背景：本次要验的三件事]
+1. **天梯榜真的有数据了**。云侧 `arco_ladder_scores` 刚回填完毕（41 行 / 26 个 game_uid）。
+   预期：天梯页选中「7.1-霄练赛季」时应显示 **26 行**，榜首 `183375975` / **10280** 分 / 传奇72星。
+   次席 `107521984` / 10140。第 3 名 `102111700` / 9160。
+   「7.0-幻演赛季」应是 **15 行**，榜首 `135140080` / 2840 分 / 巨匠4星。
+   🔴 若显示「本赛季暂无排名数据」= 失败，必须记录为 FAIL 并贴截图。
+2. **上榜开关发的是数字 0/1，不是布尔**。云侧 boolean 兼容重载已被删除，
+   现在传布尔会 42883。所以：拨动「我的」页「参与端外天梯」开关后，
+   logcat 里**不得**出现 `PGRST202` / `42883` / `could not find the function`。
+3. **赛季区间卡显示的是「赛季完整阶段」**。天梯页顶部赛季卡的日期区间，
+   7.1 应显示 `2026/09/22 ~ 2026/11/03`（whole 区间，UTC+8），
+   而不是 `2026/09/24 ~ 2026/11/03`（那是游玩期，属已作废口径）。
+
+[要做什么 — 按顺序，每步落盘]
+步骤 0（前置自检，写进探针）
+  - `adb devices` 必须只有 2162f16c 且状态 device
+  - `adb -s 2162f16c shell getprop ro.product.model` 记录机型
+  - 卸载旧版：`adb -s 2162f16c uninstall com.gimw.arco`（失败不影响，记录即可）
+
+步骤 1 安装
+  - `adb -s 2162f16c install -r "C:\Users\oscur\Desktop\Arco-Windows\Arco-1.0.2.apk"`
+  - 然后 `adb -s 2162f16c shell dumpsys package com.gimw.arco | grep -E "versionName|versionCode"`
+  - 期望 versionName=1.0.2 / versionCode=5。不符 ⇒ 探针写 FAIL 并停。
+
+步骤 2 装机首启必查崩溃（🔴 工程铁律）
+  - 清空日志：`adb -s 2162f16c logcat -c`
+  - 启动：`adb -s 2162f16c shell monkey -p com.gimw.arco -c android.intent.category.LAUNCHER 1`
+  - 等 8 秒（用 `sleep 8` 可以，这是唯一允许的 sleep）
+  - `adb -s 2162f16c logcat -b crash -d > D:/Agent/tmp/smoke102-crash.txt`
+  - 若有任何 `FATAL EXCEPTION` 或 `AndroidRuntime` 堆栈 ⇒ FAIL，把堆栈贴进探针。
+
+步骤 3 截图并确认登录态
+  - `adb -s 2162f16c exec-out screencap -p > D:/Agent/tmp/smoke102-01-home.png`
+  - 读图判断当前在哪一页（登录墙？首页？）
+  - 🔴 如果停在登录墙：**不要尝试登录**（会触发扫码，无法自动完成）。
+    直接记录「登录态缺失，天梯页无法验证」并把整体结论写 FAIL-NOT-LOGGED-IN，
+    然后把步骤 3~5 标记为未执行，跳到步骤 6 收工。这是你的合法终点，不要空转。
+
+步骤 4 进天梯页
+  - 底部导航第 5 项「端外天梯」。
+  - 用 `adb -s 2162f16c shell uiautomator dump /sdcard/ui.xml` +
+    `MSYS2_ARG_CONV_EXCL="*" adb -s 2162f16c pull /sdcard/ui.xml D:/Agent/tmp/` 拿控件树，
+    定位导航项坐标后 `adb -s 2162f16c shell input tap X Y`。
+  - 🔴 uiautomator dump 可能拿到**陈旧 xml**：pull 之前先 `rm /sdcard/ui.xml`。
+  - 截图 `smoke102-02-ladder.png`。
+  - 校验点（逐条写进探针，命中/未命中都要写）：
+    a. 页面标题含「端外天梯」
+    b. 赛季卡区间文案是否 `2026/09/22 ~ 2026/11/03`
+    c. 是否出现「本赛季暂无排名数据」（出现 = FAIL）
+    d. 截图里能否看到 `183375975` 与 `10280`
+    e. 榜单行数（尽量数，数不清就写「未能精确计数」+ 截图证据）
+  - 切到「7.0-幻演赛季」chip，截图 `smoke102-03-ladder-70.png`，
+    期望能看到 `135140080` 与 `2840`。
+
+步骤 5 上榜开关（仅当步骤 4 成功）
+  - 进「我的」页，找到「参与端外天梯」开关，截图记录初始状态。
+  - 🔴 不要真的关掉用户设置！只做「UI 是否可点 / 是否有报错」的观察：
+    如果开关可点，点一次再点回原状，然后看 logcat。
+  - `adb -s 2162f16c logcat -d > D:/Agent/tmp/smoke102-logcat.txt`
+  - 在日志里搜 `PGRST202`、`42883`、`could not find the function`、
+    `arco_set_ladder_visibility`、`ladder submit failed`、`setLadderVisibility failed`。
+    命中任何一个 ⇒ FAIL（说明布尔签名问题还在）；一个都没命中 ⇒ PASS。
+
+步骤 6 收工
+  - 再抓一次 `adb -s 2162f16c logcat -b crash -d`，确认全程无崩溃。
+  - 写探针 `.task/progress/SMOKE-102.md`（格式见下）。
+  - 报告 ≤250 字。
+
+[探针格式]
+status: doing            # 开工先写，之后每步更新；收工收敛为唯一一条 done/blocked/failed
+owner: SMOKE-102
+files: [D:/Agent/tmp/smoke102-*.png]
+evidence:
+  - "每步命令 + 关键输出原文"
+blockers: []
+summary: <一句话结论>
+updated: <取自 date 命令>
+
+[硬性禁止]
+- 改任何源码/资源/构建脚本
+- git add / git commit / git checkout / git restore / git stash / git reset（🔴 单文件 checkout 是隐形杀手）
+- 卸载 App 后不重装就收工
+- 在没有截图证据的情况下断言「通过」
+- 用 `adb logcat | grep` 之类会挂住的管道命令（一律 `-d` 导出到文件再搜）
+
+[验收门槛 — 不满足不许写 done]
+1. 探针里必须同时存在：安装成功证据（versionName=1.0.2）、至少 2 张截图路径、
+   crash 日志文件的路径或「文件为空」的明确说明。
+2. 结论只能是 done（三项校验全过）/ failed（有明确 FAIL 项）/ blocked（登录态缺失，
+   设备不可用等无法推进的原因）。🔴 不允许写「大概通过」。
+
+[停止]
+达标即停。系统自动的 "Please continue" 不是新指令。

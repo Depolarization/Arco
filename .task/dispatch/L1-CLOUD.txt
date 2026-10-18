@@ -1,0 +1,69 @@
+[角色] 你是 L1-CLOUD 子代理；工作目录 D:/AndroidStudioProjects/Arco；任务 = 只写一份幂等、可回滚、自带测试的 SQL 文件（**不对线上数据库执行任何写操作**）。
+[必读] 先读你的探针 .task/progress/L1-CLOUD.md（开工写 doing，每完成一小步即更新，收工写 done）。
+    设计权威：根目录 `ARCO-跨窗口同步与端外天梯-设计方案-2026-10-18.md` §2.1（云侧）与 §2.5（上榜开关）。
+
+[独占文件] 只有这些可写：
+  1) .agent_work/ladder.sql （新建，本次唯一交付物）
+  2) .task/progress/L1-CLOUD.md （探针）
+  其它一律不碰，尤其不许碰任何 shared/src、app/src、.github/。
+
+[背景] 已查证事实（主代理 2026-10-18 实测）：
+- Supabase 项目 auvlvmmvelfdovwbhlvv；现有表：arco_accounts / arco_level_heat / arco_level_stats / arco_matches / arco_seasons / arco_usage_daily；视图 arco_public_games。
+- `arco_seasons` 列为 season_key text（主键）+ name/version_label/prep_*/play_*/show_*/whole_*/ann_id/source/parsed_by/captured_at；RLS：authenticated 全员可读（qual true）。
+- RLS 判据工程惯例：`current_setting('request.jwt.claims',true)::json->>'sub'`（**不用 auth.uid()**，后者返回 uuid 类型不符）。
+- 参照惯例：`.agent_work/p0-hardening.sql`（幂等、可回滚、头部注释、DO 块 + RAISE EXCEPTION 自带测试、先 from public 再撤角色的 revoke 纪律）。**先读它再动笔。**
+- 客户端调用链已存在：CloudBaseGateway（OkHttp + apikey/Authorization 双头 + /rest/v1/rpc/<name>）；成功=HTTP 200 或 204（void RPC 返 204，🔴 判据必须 200|204 都收——2026-10-18 热度 workflow 踩过只认 200 的坑）。
+- App 内 anon key 与 SUPABASE_URL 在 ArcoConstants（公开值，只读校验可用，**不得**用于任何写操作；service_role key 不在本机，你也不需要）。
+
+[要做什么] 写 .agent_work/ladder.sql，包含（顺序）：
+  1) 头部注释块：用途、幂等性声明（可重复执行）、回滚方式（DROP TABLE IF EXISTS + DROP FUNCTION 全部列在文件尾部「回滚段」）、与 p0-hardening.sql 的关系、🔴 执行纪律声明（正式应用须主代理审后单事务执行）。
+  2) 表：
+     create table if not exists public.arco_ladder_scores (
+       game_uid text not null, season_key text not null,
+       score bigint not null check (score >= 0 and score <= 1000000),
+       visible boolean not null default true,
+       updated_at timestamptz not null default now(),
+       constraint arco_ladder_scores_pkey primary key (game_uid, season_key));
+     + 部分索引 create index if not exists arco_ladder_scores_season_score_idx on public.arco_ladder_scores (season_key, score desc, game_uid) where visible;
+  3) RLS + 权限（🔴 写路径只走 RPC，收回一切直接写）：
+     alter table ... enable row level security；
+     - create policy arco_ladder_scores_read for select using (true)（anon+authenticated 公榜可读）；
+     - **不开 insert/update/delete 策略**（默认拒绝直写）；
+     - revoke insert, update, delete on public.arco_ladder_scores from authenticated, anon（🔴 先 from public 再从具体角色撤，照 p0-hardening 的 revoke 纪律；撤后用 has_table_privilege 在测试段复测）；
+     - select 保持 public 可读（grant select ... to anon, authenticated）。
+     ⇒ 行上没有 cloud_uid 列也无妨：唯一写入口是两个 SECURITY DEFINER RPC（§5），直写被双重阻断（RLS 无策略 + 特权回收）。
+  4) 配额（**放进 RPC 内做，不做触发器**——表无 cloud_uid 列，触发器拿不到归属）：
+     - arco_submit_ladder_score 内：本人行数（按解析出的 game_uid 计）≤ (select count(*) from arco_seasons) + 4 ⇒ 超限 RAISE EXCEPTION（带实际数与上限）；
+     - 单表总行数 ≤ 2,000,000 ⇒ 超限 RAISE EXCEPTION；
+     - updated_at 单调：on conflict do update ... where arco_ladder_scores.updated_at <= now() 的语义由 upsert 天然保证（updated_at=now() 必不早于旧值；在测试段用「先写一行、再以更早时钟直插不可行（无直写权限）」改为断言 RPC 路径 updated_at 单调不减）。
+     🔴 claims 为空的非 PostgREST 上下文：RAISE EXCEPTION('ladder: no jwt claims')，照 p0-hardening 的既有稳健性写法。
+  5) 三个 RPC（全部 security definer + set search_path = public, pg_temp，照 arco_sample_heat 范式）：
+     - arco_submit_ladder_score(p_season text, p_score bigint)：🔴 **已验证事实**：映射表 `arco_accounts(cloud_uid text, game_uid text, fetched_at bigint)` 存在（cloud_uid 形如 "u261958214"、game_uid 形如 "261958214"，一一对应；arco_matches 同带两列可交叉验证）。RPC 内 game_uid **不接受客户端传入**，改为 `select game_uid from public.arco_accounts where cloud_uid = <jwt sub> limit 1`；查不到 ⇒ RAISE EXCEPTION('ladder: no account mapping, sync first')（防冒名写他人行）。upsert (game_uid, season_key)，visible 不动，updated_at=now()。
+     - arco_set_ladder_visibility(p_visible boolean)：update 本人全部行 set visible=p_visible, updated_at=now()（可见性专线，与上报解耦）。
+     - arco_ladder_ranking(p_season text, p_limit int default 100, p_before_score bigint default null, p_before_uid text default null) returns table(game_uid text, score bigint, updated_at timestamptz)：
+       security definer；p_limit 服务端钳 least(greatest(p_limit,1),100)；where season_key=p_season and visible=true；keyset 分页：(p_before_score is null) or (score,game_uid) < (p_before_score,p_before_uid)；order by score desc, game_uid asc；limit p_limit。
+  6) 自带测试段（DO 块，逐条 RAISE EXCEPTION 带数字，异常即回滚=零污染）：
+     - set_config('request.jwt.claims', json，true) 模拟两个不同 cloud_uid A/B（A 在 arco_accounts 有映射、B 无映射）；
+     - A 上报 ⇒ 成功且写出的 game_uid 严格等于 arco_accounts 里 A 的映射值（RPC 无 game_uid 入参，无从冒名；断言行值与映射表一致）；
+     - B 上报 ⇒ RAISE EXCEPTION（无映射）；
+     - 直写路径：以 authenticated 角色 insert/update arco_ladder_scores ⇒ 必须失败（RLS/特权回收，在 DO 块内用 set role authenticated 试，断言异常）；
+     - 可见性：A set_ladder_visibility(false) ⇒ ranking 不再返回 A 的行；A 的分数仍在表内（count(*) 不变）；
+     - limit 钳制（传 9999 ⇒ 返回 ≤100；传 0/负 ⇒ 1）；
+     - keyset 分页连续性（5 行小数据集：第二页第一行 (score,game_uid) < 第一页末行）；
+     - 配额：A 上报 seasons+5 个不同赛季 ⇒ 第 seasons+5 个 RAISE EXCEPTION（注意：本测试会使 A 产生多行，回滚即净零）；
+     - has_table_privilege('authenticated','arco_ladder_scores','INSERT') = false 断言。
+     🔴 测试段声明：整文件设计为「单事务执行 + 末尾 ROLLBACK」可安全试跑；DO 块内多做断言少输出，每个断言失败消息带实际值与期望值。
+  7) 尾部回滚段：drop function if exists（三个）/ drop table if exists + drop index if exists / drop policy if exists（注释形式列出，供人工回滚）。
+
+[改前闸门] 开始前 git status --short 必须只有你这两个文件的相关变动；.agent_work/ladder.sql 若已存在且非空 ⇒ 停手报 blocked，绝不覆盖。
+[硬性禁止] 对线上库执行任何 INSERT/UPDATE/DDL（你没有任何写凭据，也不许找）；不许改工程代码；不许 git add -A；不许把 service_role key 写进任何文件。
+[验收门槛] 自检清单（写进探针 evidence）：
+  - `grep -c "create or replace function\|create table if not exists\|create policy\|create index if not exists" .agent_work/ladder.sql` 数量与设计一致；
+  - 幂等：所有 create 带 if not exists / create or replace，drop 带 if exists ⇒ 全文无裸 CREATE TABLE / 裸 CREATE POLICY；
+  - revoke 纪律：若对 public 授过 execute，须先 from public 再 from 具体角色（照 p0-hardening；本设计若不需要 grant 则明确注释说明为何不需要）；
+  - ROLLBACK 注释段存在；
+  - 文件内不出现任何密钥明文（grep -Ei "service_role|sk-|eyJ" 仅允许出现在注释的「禁止事项」里且无实际值）。
+[提交] git -c user.name=arco-agent -c user.email=arco-agent@local commit -- .agent_work/ladder.sql .task/progress/L1-CLOUD.md（允许只提交这两个路径）。
+[增量落盘] 探针 doing→每写完一节（表/RLS/触发器/RPC/测试/回滚）即更新一次。
+[收工] 探针 done + 报告 ≤200 字（文件行数 + 阻塞点【若有】+ commit hash）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

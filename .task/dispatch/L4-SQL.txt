@@ -1,0 +1,99 @@
+[角色] 你是 L4-SQL 子代理；工作目录 D:/AndroidStudioProjects/Arco；任务是**改 SQL 文件**，不对线上库执行任何写操作。
+[必读] 你的探针 .task/progress/L4-SQL.md（开工写 doing，每完成一小步即更新，收工写 done）。
+
+[独占文件] 只有这些可写：
+  1) .agent_work/ladder-v2.sql（新建，本次主交付物）
+  2) .agent_work/ladder-init.sql（新建，初始化回填脚本）
+  3) .task/progress/L4-SQL.md（探针）
+  🔴 .agent_work/ladder.sql 是 v1 定稿，**只读参照，一个字都不许改**（线上已按它建表建 RPC）。
+
+[背景 · 主代理已用 DB 直连确认的事实]
+- 线上现状（auvlvmmvelfdovwbhlvv）：
+  arco_ladder_scores(game_uid text, season_key text, score bigint, visible boolean NOT NULL DEFAULT true, updated_at timestamptz NOT NULL DEFAULT now(), PK(game_uid,season_key))
+  部分索引 arco_ladder_scores_season_score_idx ON (season_key, score DESC, game_uid) WHERE visible
+  3 个 SECURITY DEFINER RPC 已存在，定义见 .agent_work/ladder.sql（先完整读它）。
+- 数据：arco_matches=5190 行、arco_accounts=26 行（cloud_uid 形如 u261958214，game_uid 形如 261958214）、arco_seasons=2 行、arco_ladder_scores=0 行。
+- arco_matches 列：game_uid, level_id, play_at bigint(秒), kill, death, assist, result text, result_raw int, raw_kv, schema_version, synced_at bigint, cloud_uid。
+  🔴 主代理核实：客户端自 2026-10-14 起**不再上传 synced_at**（migration 008 已删列后重建，现列存在但新行恒为 NULL）。不要依赖 synced_at 非空。
+- arco_seasons 列：season_key, name, version_label, prep_start/end, play_start, play_end, show_start/end, whole_start, whole_end（均 bigint 秒）。
+  两个赛季实测：7.0-幻演赛季 play_start=1786586400 play_end=1790020740；7.1-霄练赛季 play_start=1790215200 play_end=1793649540。
+- RLS 惯例：一律用 current_setting('request.jwt.claims',true)::json->>'sub'，**不用 auth.uid()**。
+
+[用户明确的四项改动要求]
+1. visible 由 boolean 改为 **01 状态码**（smallint）以省空间，**默认全部上榜（=1）**。
+2. updated_at 语义改为「该玩家**最后一局对局记录上传的时间**」，不再是「分数最后更新时间」。
+3. 需要**手动初始化数据库中的段位分数**（当前该表 0 行，而 arco_matches 有 26 玩家共 5190 局，全量可算）。
+4. 保持幂等、可回滚，自带测试段（DO 块 + 末尾 ROLLBACK，异常即回滚 = 零污染）。
+
+[要做什么]
+═══ 交付物一：.agent_work/ladder-v2.sql ═══
+§0 头部注释：用途、幂等声明、与 ladder.sql(v1) 的差异清单、回滚方式、🔴 执行纪律（单事务 + 主代理审后执行）。
+§1 visible 类型迁移（boolean → smallint 0/1）：
+   - ALTER TABLE ... ALTER COLUMN visible DROP DEFAULT;
+   - 用 USING 子句把 boolean 转 smallint：true→1，false→0。
+     ⚠️ 直接 ALTER TYPE smallint USING (visible::int) 在 PG 里 boolean→int 无隐式转换，**必须** USING (CASE WHEN visible THEN 1 ELSE 0 END)。
+   - ALTER COLUMN visible SET DEFAULT 1; 再加 CHECK (visible IN (0,1)) 与 NOT NULL。
+   - 重建部分索引：DROP 旧索引 → CREATE ... WHERE visible = 1。
+   - 幂等：用 DO 块查 information_schema.columns 的当前 data_type，已是 smallint 就跳过迁移段。
+§2 三个 RPC 全部 CREATE OR REPLACE，内部同步改：
+   - arco_set_ladder_visibility(p_visible smallint)：入参改 smallint，加 CHECK 1/0 校验（非法值 RAISE EXCEPTION 带实际值）。
+     🔴 客户端调用点当前传 boolean，**你必须同时把 p_visible 改成 smallint 并额外提供一个兼容重载**
+     arco_set_ladder_visibility(p_visible boolean) 做内部转发（boolean→smallint），
+     避免线上 App 未更新时开关直接 500。在注释里写明该兼容重载的**下线条件**（App 全量升级后删除）。
+   - arco_submit_ladder_score：**updated_at 不再写 now()**，改为写入「本人最后一局对局的上传时间」；
+     读表 arco_matches 取 max(synced_at)，若该值 NULL（R6 之后新行都不带 synced_at）
+     ⇒ 回退口径按下面的优先级，并在注释里写清为什么：
+       ① max(synced_at) 非空 → 用该 epoch 秒转 timestamptz（to_timestamp）
+       ② 否则 → 用 arco_accounts.fetched_at（毫秒，需 /1000）作为「该账号最近一次被服务端见到的时刻」的**近似**，
+          注释里明确标注这是近似值、不是严格的上传时间，并说明局限
+       ③ 两者都无 → now()
+     🔴 若你判断②不可接受，可在报告里明确反对并给出替代（例如建议 v3 加 uploaded_at 列），但要**先按上述实现**。
+   - arco_ladder_ranking：WHERE s.visible 改成 WHERE s.visible = 1；追加段同理。
+   - 配额、claims 校验、search_path、SECURITY DEFINER 全部照 v1 保留，不许削。
+§3 权限段：照 v1（先 revoke from public 再撤具体角色；select 对 anon/authenticated 开放；写路径只走 RPC）。
+§4 自带测试段（DO 块）：
+   - 断言 visible 列 data_type = 'smallint' 且默认值 = 1；
+   - 断言部分索引的 predicate 含 visible = 1；
+   - set_config 模拟两个 cloud_uid（A 有映射、B 无映射）；
+   - A 上报后：行存在、visible=1、updated_at 等于 A 在 arco_matches 的 max(synced_at)（若为 NULL 则该断言改断「等于 accounts.fetched_at/1000」或「不为 NULL」，按实际数据分支写，用 IF 判）；
+   - B 上报 ⇒ RAISE EXCEPTION；
+   - 以 authenticated 角色直写表 ⇒ 必须失败；
+   - visible=0 的行不出现于 ranking；
+   - limit 钳制（9999→≤100，0/负数→1）；
+   - keyset 分页连续性；
+   - has_function_privilege('authenticated','arco_ladder_scores','INSERT') = false；
+   - 末尾 ROLLBACK。
+   每条断言失败消息**必须带实际值与期望值**。
+
+═══ 交付物二：.agent_work/ladder-init.sql ═══
+用途：把 arco_matches 全量算成段位分并 INSERT 进 arco_ladder_scores（当前 0 行 ⇒ 这是「手动初始化」）。
+🔴 **算分口径必须与客户端 domain/rank 逐字一致**，先完整读这三个文件再动笔：
+  shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/rank/RankSimulation.kt（simulate / matchDelta）
+  shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/rank/RankInherit.kt（inheritedStartScore / inherit）
+  shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/rank/RankTables.kt（locate / scoreOfRankLowerBound / 段位表）
+口径要点（必须逐条在 SQL 里复刻）：
+  1. 赛季按 play_start 升序（NULL 排最前）；最早赛季 startScore = FIRST_TRACKED_SEASON_START_SCORE（去 RankTables 查实际值，主代理记忆为 1100，**你要核实**）；
+  2. 后续赛季 startScore = 上一赛季 endScore → locate() → inherit() → scoreOfRankLowerBound()；
+  3. 逐局模拟（**禁止计数求和**）：result='WIN' → +80；'LOSE' → 当前分<800 则 0 否则 -20；'UNFINISHED' → -80；其他/NULL → 0；
+  4. 每赛季只计 play_start <= play_at <= play_end（闭区间）的局，按 play_at 升序；
+  5. endScore = startScore + delta。
+  🔴 result 列的取值：先 SELECT DISTINCT result FROM arco_matches 看实际值，按实际写 CASE；不要凭猜。
+   🔴 客户端 matches 表有 result 文本；云侧 arco_matches 也有 result 列，确认其值与客户端同口径（若为空/异常，考虑改用 result_raw 映射：0=FINISHED/1=WIN/2=LOSE/3=UNFINISHED，并在注释里写明为何选它）。
+实现方式：写一个 plpgsql DO 块或临时函数，遍历每个 game_uid，逐赛季逐局循环累加（数据量 5190 行 × 26 玩家，纯循环完全可接受）。
+  INSERT 时 visible=1（默认全部上榜），updated_at 按交付物一 §2 的同一口径。
+  幂等：用 ON CONFLICT (game_uid, season_key) DO UPDATE SET score=EXCLUDED.score, updated_at=EXCLUDED.updated_at，
+        **不动 visible**（避免把用户手动下榜的状态覆盖回 1）。
+🔴 交付物二必须自带「只读预演段」：一段 SELECT 输出每个 game_uid × season_key 的 startScore/delta/endScore/updated_at 表格，
+   供主代理先过目再决定是否真跑。预演段要能单独执行（不作任何写）。
+
+[硬性禁止] 对线上库执行任何写操作 · 改 v1 的 ladder.sql · 改 shared/src · 跑 gradle · git add -A · 猜测 result 取值 · 用计数求和代替逐局模拟
+[改前闸门] .agent_work/ladder-v2.sql 与 ladder-init.sql 若已存在且非空 ⇒ 停手报 blocked，绝不覆盖。
+[验收门槛] 自检写进探针 evidence：
+  1) 两份 SQL 各跑一次静态检查：括号/$$ 配对、每条 SQL 以分号结尾（用 python 粗查即可，把脚本写进 .agent_work/ 下临时文件）
+  2) 交付物二里的算分 CASE 与 RankSimulation.matchDelta 四条分支逐条对上，把对应关系写进注释
+  3) grep 确认两份文件里 visible 相关谓词全部是 = 1（不再有裸 visible 布尔用法），列出 grep 输出
+  4) 列出你**未能**确认的点（例如 result 实际取值分布），标「待主代理核实」
+[提交] 不提交（.agent_work/ 下的 SQL 由主代理统一决定是否入库）
+[增量落盘] 探针开工 doing；先写完 ladder-v2.sql 再写 ladder-init.sql，每份写完即自读确认一次。
+[收工] 探针 done + 报告 ≤200 字（两个文件各自行数 + 关键决策 + 待核实点）
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

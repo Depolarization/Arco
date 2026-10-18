@@ -1,0 +1,95 @@
+[角色] 你是 L5-TEXT 子代理；工作目录 D:/AndroidStudioProjects/Arco；技术栈 Kotlin Multiplatform + Compose Multiplatform。
+[必读] 你的探针 .task/progress/L5-TEXT.md（开工写 doing，每完成一小步即更新，收工写 done）。
+
+[任务背景] 用户对应用内「云端同步」相关文案提出整改：这批文案是上一轮未经用户批准擅自新增的，现在用户已明确裁决删改。
+🔴 这是「删减」单，不是「创作」单。**禁止自行新增任何中长文案**；只允许新增 1 条短状态文案（见 §D）。
+
+[独占文件] 只有这些可改：
+  1) shared/src/commonMain/composeResources/values/strings.xml
+  2) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt
+  3) shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/about/AboutScreen.kt
+  4) .task/progress/L5-TEXT.md
+  其它一律不碰，尤其不许碰 LadderScreen.kt / LadderViewModel.kt / 两端导航壳 / SyncOrchestrator.kt（他人独占）。
+
+[改前闸门] 先跑：git diff --quiet -- shared/src/commonMain/composeResources/values/strings.xml shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/about/AboutScreen.kt
+  非 0 ⇒ 立刻停手、贴完整 diff、探针写 blocked、报主代理裁决。
+
+═══ §A · strings.xml 删除以下键（全部是未经用户批准的擅自新增）═══
+  my_cloud_sync_title          「自动同步」——卡片里没有任何可配置项，标题无意义
+  my_cloud_sync_subtitle       （50 字说明）——同上
+  my_cloud_sync_last_local     「上次本地同步」——用户点名删除
+  my_cloud_sync_last_cloud     「上次云同步」——用户点名删除
+  my_cloud_sync_never_synced   「从未」——只被上面两行引用
+  account_last_sync            「上次同步:%1$s」——用户点名删除（账号行下方那个）
+  account_last_sync_never      「尚未同步」——只被 account_last_sync 引用
+  about_autosync_note_title    「自动同步说明」——用户已批准删除
+  about_autosync_note_body     （整段）——同上
+  about_privacy_note_title     「数据只存本机」——同上
+  about_privacy_note_body      （整段）——同上
+
+🔴 保留不动（有其它引用，删了会编译失败）：
+  my_section_cloud_sync   分区标题「云端同步」，保留
+  my_cloud_backup_title / my_cloud_backup_on_summary / my_cloud_backup_off_summary
+  account_last_sync_just_now / _minutes / _hours / _days  ← LadderScreen.kt 的 updatedAtText 在用，**不许删**
+
+═══ §B · strings.xml 改文案（共 5 条，逐字照抄下表，不许自己润色）═══
+  ladder_empty               现「本赛季暂无上榜玩家」   → 改「本赛季暂无排名数据」
+  my_ladder_visible_title    现「上榜」                 → 改「参与端外天梯」
+  my_ladder_visible_summary  现「关闭后你的段位分数将从端外天梯隐藏」
+                              → 改「关闭后你的段位分数不会出现在端外天梯」
+  my_ladder_blocked_summary  现「云端备份关闭时不可上榜」 → 改「云端备份关闭时无法参与」
+  my_cloud_backup_off_summary 现「关闭后数据仅存本机；云端备份与端外天梯上榜将停用。」
+                              → 改「关闭后数据仅存本机；云端备份与端外天梯参与将停用。」
+  🔴 改这 5 条时，同步修正 XML 上方的注释块（那里写着「上榜开关」，一并改成「参与端外天梯」口径）。
+
+═══ §C · strings.xml 新增 1 条（用户已批准，仅此一条）═══
+  <string name="ladder_loading">正在拉取榜单…</string>
+  放在 ladder_* 那一组里，写一行注释说明用途（天梯页加载态副文案）。
+
+═══ §D · AboutScreen.kt ═══
+  删除两整段 Row：`about_autosync_note_*` 段（含「spec §1.4 透明化①」注释）与 `about_privacy_note_*` 段（含「透明化②」注释）。
+  🔴 保留 about_rank_note_*、about_cloud_note_*、about_ladder_note_* 三段不动。
+  ⚠️ about_cloud_note_body 里有一句「云端同步在数据变化后自动进行，不需要手动触发」——
+     这句与用户要求删除的 my_cloud_sync_subtitle 语义重复。**但本次不改它**（用户没点名），只在报告里列出待裁决。
+
+═══ §E · MyScreen.kt ═══
+  E1) CloudSyncCard 内：删掉「自动同步」标题 + 副标题那个 Column（my_cloud_sync_title / my_cloud_sync_subtitle 两行 Text），
+      以及紧接其上的同段落容器（保留 SectionCard 本身与下面的 HorizontalDivider 之后的开关行）。
+  E2) CloudSyncCard 内：删掉两行 `SyncTimeRow(...)`（my_cloud_sync_last_local / my_cloud_sync_last_cloud）。
+  E3) 删掉私有 @Composable fun SyncTimeRow（连同上方的 KDoc 注释）。
+  E4) 删掉因此失引用的死代码：
+      - `val lastCloudFlow = remember(...) { ... }` 与 `val lastCloudAtMs by lastCloudFlow.collectAsStateWithLifecycle(initialValue = null)`
+      - `val lastLocalAtMs = remember { mutableStateOf<Long?>(null) }` 与 `LaunchedEffect(syncState) { ... }` 整块
+      - `cloudSyncTimeFormatter`（若确认全库无其它引用）
+      🔴 逐个用 grep 确认「删掉后全库零引用」再删，不许凭猜。凡是还有别处引用的，**保留并在报告里说明**。
+  E5) 保留：云端备份开关行（整行 clickable + Role.Switch 那套语义）、端外天梯开关行、
+      以及 `if (syncState is SyncUiState.Failed)` 的错误提示行。这三块行为一个字都不许改。
+  E6) AccountRow 内：删掉「上次同步时间」那整段（`val relative = when (...)` 与紧随其后的 Text）。
+      连带检查 `syncAge` / `SyncAge` 的 import 是否还有本文件其它用处：没有就删 import，有就留。
+      🔴 AccountRow 的昵称行、UID 行、当前账号勾选图标一律不动。
+  E7) 清理因 E1/E2/E6 而不再使用的 import（flowOf / ZonedDateTime / Instant 等），**逐个 grep 确认**。
+
+[硬性禁止]
+  · 改任何布局算法、间距常量、配色、开关行为
+  · 新增/删除除上表以外的字符串键
+  · 碰 LadderScreen / LadderViewModel / 两端导航壳 / SyncOrchestrator / HomeScreen
+  · 跑 gradle（编译由主代理统一跑）
+  · git add -A；只允许 `git add <本单三个文件>` 后 `git commit -- <三个文件>`
+
+[验收门槛] 逐条跑，把输出贴进探针 evidence：
+  1) 每个被删的键：`grep -rn "<键名>" shared/src/` ⇒ **必须为空**（XML 与 Kotlin 全库）
+  2) 每个保留的键：`grep -rn "<键名>" shared/src/` ⇒ 至少 1 处使用（且必须在 .kt 里，不是只在 strings.xml）
+  3) `grep -rn "account_last_sync_just_now\|account_last_sync_minutes\|account_last_sync_hours\|account_last_sync_days" shared/src/`
+     ⇒ 必须仍能在 LadderScreen.kt 里找到 4 处（证明没误删）
+  4) `grep -rn "ladder_loading" shared/src/` ⇒ strings.xml 1 处（使用处在另一位子代理的 LadderScreen，本单先只有定义）
+  5) 新增/修改的 6 条文案，把 strings.xml 的最终形态（含注释）贴出来
+  6) `git diff --stat` ⇒ 只应有本单三个文件
+  7) 用 python 检查 strings.xml 是良构 XML：`python -c "import xml.etree.ElementTree as E;E.parse('shared/src/commonMain/composeResources/values/strings.xml');print('XML_OK')"`
+     （注意 & 等字符必须已转义；文案里有中文标点无妨）
+
+[提交] `git -c user.name=... -c user.email=... commit`（照工程既有署名习惯，看 git log 里的 author）
+      commit message：`refactor(my,about): 删除未获批的云同步文案 + 天梯命名对齐`
+      只 commit 本单三个文件，**严禁 git add -A**。
+[增量落盘] 探针开工 doing；§A 做完写一次 → §B/§C 做完写一次 → §D/§E 做完写一次 → 自检完写 done。
+[收工] 探针 done + 报告 ≤200 字（删了几个键 / 改了几条 / commit hash / 有无未决项）
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

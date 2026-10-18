@@ -40,6 +40,11 @@ __pycache__/
 
 # 真机截图等可再生产物（验收证据按需另存 .document/evidence/）
 .task/shots/
+# 桌面/真机截图同理：可再生产物 + 可能含账号 PII ⇒ 不入库（只留 .md 文字结论）
+.task/**/*.bmp
+.task/**/*.png
+.task/**/*.jpg
+.task/**/*.jpeg
 
 # 🔴🔴 反混淆密钥：mapping.txt 含全部原始类名/方法名，拿到即可还原混淆 ⇒ 绝不入库。
 # 每次发版归档到 .agent_work/mapping/（另需离线备份），仅用于反解线上崩溃堆栈。
