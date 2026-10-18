@@ -1,6 +1,6 @@
 # S1-MECH 探针
 
-- 状态：doing
+- 状态：**done**（2026-10-18 16:05 主代理验收：回归 415 用例 0 失败，commit 见 git log；接管过程见文末终止记录）
 - 开工时间：2026-10-18
 - 范围：同步机制层（domain/sync + SettingsPreferences + SyncOrchestrator + PeerRepository + AppGate.autoSync + 测试）
 - 独占文件（9 项）：CloudSyncPolicy.kt / UploadMerger.kt / SettingsPreferences.{kt,android.kt,desktop.kt} / SyncOrchestrator.kt / PeerRepository.{android,desktop}.kt / AppGate.kt / 3 个测试文件
