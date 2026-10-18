@@ -1,5 +1,8 @@
 # 端外天梯 · 存量回填只读预演（**v3：whole 窗口 + 首季 0 分**）
 
+> 🟢 **本报告对应的一次性回填已于 2026-10-18 正式执行完毕**（详见文末「八、执行记录」）。
+> 后续分数变动由 App 自动同步维护，榜会随玩家游玩继续变动。
+
 > 口径来源：`RankTables.kt` / `RankLocate.kt` / `RankInherit.kt` / `RankSimulation.kt` 逐字对齐。
 > 生成脚本：`.agent_work/ladder_sim.py`（纯本地计算，不连库、不写库）。
 > 输入：`.agent_work/ladder_payload.json`（Supabase 线上导出：2 个赛季 + 5190 局）。
@@ -146,3 +149,54 @@
 - 前置：§3.0 备份表 → 独立事务 COMMIT
 - 主写入：§3.1 DO 块 → §3.2 交叉校验（plpgsql 与递归 CTE 逐行比对，不一致即 RAISE 回滚）
 - 幂等：`ON CONFLICT (game_uid, season_key) DO UPDATE`，可重复执行；**不覆盖用户手动下榜的 `visible`**
+
+---
+
+## 八、执行记录（2026-10-18）
+
+### 8.1 上线条次
+
+| # | 动作 | 结果 |
+|---|---|---|
+| 1 | 应用 `ladder-v2.sql` §1–§3（单事务） | `visible` = `smallint` / `default 1` / `NOT NULL` / `CHECK IN (0,1)`；索引谓词 `WHERE (visible = 1)`；4 个函数（3 RPC + boolean 兼容重载）；1 条只读策略 |
+| 2 | 干跑 `ladder-init.sql` §3.1 + §3.2（`BEGIN … ROLLBACK`） | plpgsql 与递归 CTE **逐行一致**（differ = 0 / 0），零污染 |
+| 3 | 正式回填（`BEGIN … COMMIT`） | **41 行 / 26 个 game_uid / 全部 `visible = 1`** |
+
+### 8.2 线上终态
+
+| season_key | 行数 | 分数总和 | 峰值 | visible=1 |
+|---|---:|---:|---:|---:|
+| `7.0-幻演赛季` | 15 | 18,600 | 2,840 | 15 |
+| `7.1-霄练赛季` | 26 | 131,840 | 10,280 | 26 |
+
+- 分数区间 `0 … 10280`；`updated_at` 区间 `2026-09-30 13:52 … 2026-10-17 18:23`（UTC）
+- 无测试残留行（`__t_season__` 等 0 行）
+
+### 8.3 RPC 实测（每项均在事务内执行后 `ROLLBACK`）
+
+| RPC | 断言 | 结果 |
+|---|---|---|
+| `arco_submit_ladder_score` | `updated_at` 精确等于该玩家 `max(arco_matches.play_at)` | ✅ `2026-10-17 18:23:32` |
+| `arco_set_ladder_visibility(false)`（boolean 兼容重载） | `visible → 0` 且下榜行从 `arco_ladder_ranking` 消失 | ✅ |
+| `arco_set_ladder_visibility(0::smallint)` | `visible → 0` | ✅ |
+| `arco_ladder_ranking(season, 5)` | 与预演表格逐行一致 | ✅ |
+
+### 8.4 执行前修掉的 6 个缺陷（该套 SQL 此前「未经任何线上执行」）
+
+| # | 报错 / 症状 | 根因 | 修复 |
+|---|---|---|---|
+| 1 | `42804 argument of WHERE must be type boolean, not type smallint` | `ALTER COLUMN TYPE` 重建 partial index 时重新解析谓词 `WHERE visible` | `DROP INDEX` 提到类型迁移**之前** |
+| 2 | `55000 record "m" is not assigned yet` | plpgsql `m record` 与 SQL 表别名 `m` 同名 | 表别名改 `mm` |
+| 3 | `42703 column "t" does not exist` | `SELECT t INTO v_tier FROM generate_subscripts(...)` | 改 `SELECT g.i - 1`（数组 1-based） |
+| 4 | `42P01 relation "actual"/"uids" does not exist` | `WITH` 只装饰紧随其后的一条语句 | 三个校验合并进同一条 `SELECT … INTO` |
+| 5 | `42P19 recursive reference to query "walk" must not appear within its non-recursive term` | PG 把 3 个 `UNION ALL` 分支**左结合** ⇒ 非递归项含递归引用 | 合并为**单一递归分支**（`e.k = 0` 区分跨季/本季） |
+| 6 | 两套实现**静默不一致** | 锚点写 `e.rn = 1`（全表首季），但 11 个账号 7.0 零局、7.1 才有局 ⇒ 递归 CTE 无锚点 | 新增 `first_rn` CTE（每 uid 自己的首个参与赛季） |
+
+> 缺陷 5、6 是**结构性**的：前者直接报错，后者会静默产出错误结论（若不修，回填校验会因全量不一致而失败，
+> 或者在没有交叉校验的情况下写入错误数据）。
+
+### 8.5 前端
+
+`LadderScreen.updatedAtText` 把 `updated_at` 渲染为**相对时间**且无「本赛季」限定词
+⇒ 与新的全局「最后对局时刻」语义一致，**无需改动**。
+（副作用：`7.0` 行会显示 `7.1` 时期的日期，因为 `updated_at` 取全量 `max(play_at)`，不按赛季截取。）

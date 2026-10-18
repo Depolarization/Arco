@@ -128,7 +128,8 @@ uids AS (
 --    于是既不出行、也不参与继承（下一赛季走锚点 0 而不是继承 0）。
 ev AS (
   -- k=0：仅当该 (uid, season) 窗口内至少有一局时才有边界行（零对局赛季跳过）
-  SELECT u.game_uid, se.rn, se.season_key, 0::int AS k, NULL::int AS result_raw
+  SELECT u.game_uid, se.rn, se.season_key, 0::int AS k, NULL::int AS result_raw,
+         NULL::bigint AS play_at
     FROM uids u
     CROSS JOIN se
    WHERE se.w_start IS NOT NULL
@@ -142,12 +143,20 @@ ev AS (
   UNION ALL
   SELECT m.game_uid, se.rn, se.season_key,
          row_number() OVER (PARTITION BY m.game_uid, se.rn ORDER BY m.play_at ASC)::int,
-         m.result_raw
+         m.result_raw,
+         m.play_at
     FROM public.arco_matches m
     JOIN se ON se.w_start IS NOT NULL
            AND se.w_end   IS NOT NULL
            AND m.play_at >= se.w_start
            AND m.play_at <= se.w_end
+),
+-- 🔴 每个 uid 的**首个参与赛季**编号（不一定是全表 rn=1）。
+--   踩过：锚点写成 `e.rn = 1` 时，7.0 零局、7.1 才有局的账号（线上 11 人）
+--   在 ev 里没有 rn=1 的 k=0 行 ⇒ walk 无锚点 ⇒ 递归 CTE 一行不产出，
+--   而 §3.1 plpgsql 会为它们的 7.1 产出「初程 0 星」行 ⇒ §3.2 校验必然全量不一致。
+first_rn AS (
+  SELECT game_uid, min(rn) AS rn FROM ev WHERE k = 0 GROUP BY game_uid
 ),
 -- 官方段位权威表（RankTables.kt L16 / L22，逐字）
 tier_base (t, b) AS (VALUES (0,0),(1,400),(2,800),(3,1300),(4,1800),(5,2400),(6,3000)),
@@ -167,46 +176,51 @@ inh (t, s_min, s_max, t2, s2) AS (VALUES
 ),
 -- 游走：score 逐局推进（口径 4/5）；跨赛季时按 口径 3 重置 start
 walk (game_uid, rn, season_key, k, start_score, score) AS (
-  -- 锚点：最早赛季的起始行（口径 2：初程 0 星 = 0 分）
+  -- 🔴 锚点 = **该 uid 自己的首个参与赛季**（first_rn，不一定是全表 rn=1）。
+  --    踩过：写成 `e.rn = 1` 时，7.0 零局、7.1 才有局的账号（线上 11 人）
+  --    在 ev 里根本没有 rn=1 的 k=0 行 ⇒ walk 无锚点 ⇒ 递归 CTE 一行都不产出，
+  --    而 §3.1 的 plpgsql 会为它们的 7.1 产出「初程 0 星」行 ⇒ §3.2 校验必然全量不一致。
   SELECT e.game_uid, e.rn, e.season_key, e.k, 0::bigint, 0::bigint
     FROM ev e
-   WHERE e.k = 0 AND e.rn = 1
+    JOIN first_rn f ON f.game_uid = e.game_uid AND f.rn = e.rn
+   WHERE e.k = 0
   UNION ALL
-  -- 递推 A：本赛季下一局（matchDelta 四分支，口径 5）
+  -- 🔴 **只能有这一个递归分支**（PG 把多个 UNION ALL 左结合，三分支会被解析成
+  --    「非递归项 = A UNION ALL B」，而 B 含 walk 引用 ⇒ 报
+  --    42P19 recursive reference to query "walk" must not appear within its non-recursive term）。
+  --    因此把「本赛季下一局」与「进入下一季起始行」合并成一个分支，用 e.k 区分：
+  --      e.k > 0 ⇒ 单局推进（matchDelta 四分支，口径 5）
+  --      e.k = 0 ⇒ 跨季起始行（inheritedStartScore(locate(上季末分))，口径 3）
   SELECT e.game_uid, e.rn, e.season_key, e.k,
-         w.start_score,
-         CASE WHEN e.result_raw = 1 THEN w.score + 80
-              WHEN e.result_raw = 2 THEN CASE WHEN w.score < 800 THEN w.score
-                                              ELSE w.score - 20 END
-              WHEN e.result_raw = 3 THEN w.score - 80
-              ELSE w.score
+         CASE WHEN e.k = 0 THEN ix.ns ELSE w.start_score END,
+         CASE WHEN e.k = 0 THEN ix.ns
+              ELSE w.score + CASE WHEN e.result_raw = 1 THEN 80
+                                  WHEN e.result_raw = 2 THEN CASE WHEN w.score < 800 THEN 0
+                                                                  ELSE -20 END
+                                  WHEN e.result_raw = 3 THEN -80
+                                  ELSE 0
+                             END
          END
     FROM walk w
-    JOIN ev e ON e.game_uid = w.game_uid AND e.rn = w.rn AND e.k = w.k + 1
-  UNION ALL
-  -- 递推 B：进入下一赛季的起始行（inheritedStartScore(locate(上赛季末分))，口径 3）
-  SELECT e.game_uid, e.rn, e.season_key, e.k,
-         inh_start.score,
-         inh_start.score
-    FROM walk w
     JOIN ev e ON e.game_uid = w.game_uid
-              AND e.rn = w.rn + 1
-              AND e.k = 0
-              AND w.k = (SELECT max(x.k) FROM ev x
-                          WHERE x.game_uid = w.game_uid AND x.rn = w.rn)
+             AND ( (e.rn = w.rn AND e.k = w.k + 1)
+                OR (e.rn = w.rn + 1 AND e.k = 0
+                    AND w.k = (SELECT max(x.k) FROM ev x
+                                WHERE x.game_uid = w.game_uid AND x.rn = w.rn)) )
     CROSS JOIN LATERAL (
-      SELECT tb2.b + i.s2 * 100 AS score
-        FROM (SELECT greatest(w.score, 0)::bigint AS s,
-                     (SELECT b.t FROM tier_base b
-                       WHERE b.b <= greatest(w.score, 0)::bigint
-                       ORDER BY b.b DESC LIMIT 1) AS tier) L
-        JOIN tier_base tb ON tb.t = L.tier
-        JOIN tier_max  tm ON tm.t = L.tier
-        JOIN inh       i  ON i.t  = L.tier
-                         AND least(floor((L.s - tb.b) / 100.0)::int, tm.m)
-                             BETWEEN i.s_min AND i.s_max
-        JOIN tier_base tb2 ON tb2.t = i.t2
-    ) inh_start
+      -- 上赛季末分 → 继承段位下界（只在 e.k = 0 时被采用）
+      SELECT (SELECT tb2.b + i.s2 * 100
+                FROM (SELECT greatest(w.score, 0)::bigint AS s,
+                             (SELECT b.t FROM tier_base b
+                               WHERE b.b <= greatest(w.score, 0)::bigint
+                               ORDER BY b.b DESC LIMIT 1) AS tier) L
+                JOIN tier_base tb ON tb.t = L.tier
+                JOIN tier_max  tm ON tm.t = L.tier
+                JOIN inh       i  ON i.t  = L.tier
+                                 AND least(floor((L.s - tb.b) / 100.0)::int, tm.m)
+                                     BETWEEN i.s_min AND i.s_max
+                JOIN tier_base tb2 ON tb2.t = i.t2) AS ns
+    ) ix
 )
 SELECT w.game_uid,
        w.season_key,
@@ -286,8 +300,11 @@ DECLARE
 BEGIN
   FOR v_uid IN SELECT DISTINCT mm.game_uid FROM public.arco_matches mm ORDER BY 1 LOOP
     -- ---- updated_at 口径（与 ladder-v2 §2.1 完全一致：最后一局对局的游玩时间）----
-    SELECT max(m.play_at) INTO v_last_play
-      FROM public.arco_matches m WHERE m.game_uid = v_uid;
+    --   🔴 别名必须用 mm，不能用 m：本块声明了 `m record`（逐局游标），
+    --      plpgsql 会把 `m.play_at` 解析成那个未赋值的 record 变量 ⇒
+    --      55000 record "m" is not assigned yet（实测）。
+    SELECT max(mm.play_at) INTO v_last_play
+      FROM public.arco_matches mm WHERE mm.game_uid = v_uid;
     IF v_last_play IS NOT NULL AND v_last_play > 0 THEN
       v_upd := to_timestamp(v_last_play::double precision);
     ELSE
@@ -322,7 +339,10 @@ BEGIN
         v_start := c_first_start;                       -- 初程 0 星 = 0 分
       ELSE
         v_s := greatest(v_prev_end, 0);
-        SELECT t INTO v_tier FROM generate_subscripts(v_tier_base, 1) g(i)
+        -- 🔴 必须是 g.i - 1：v_tier_base 是 1-based 数组，tier 0 落在下标 1。
+        --    踩过：原写法 `SELECT t INTO v_tier FROM generate_subscripts(...) g(i)`
+        --    会报 42703 column "t" does not exist（t 只在 §2 的 VALUES 别名里存在）。
+        SELECT g.i - 1 INTO v_tier FROM generate_subscripts(v_tier_base, 1) g(i)
          WHERE v_tier_base[g.i] <= v_s
          ORDER BY g.i DESC LIMIT 1;                     -- 最后一个 TIER_BASE[i] <= score
         v_star := least(floor((v_s - v_tier_base[v_tier + 1]) / 100.0)::int,
@@ -403,7 +423,8 @@ BEGIN
   uids AS (SELECT DISTINCT m.game_uid FROM public.arco_matches m),
   ev AS (
     -- k=0 仅为窗口内真有对局的 (uid, season) 生成（零对局赛季跳过，与 §2 一致）
-    SELECT u.game_uid, se.rn, se.season_key, 0::int AS k, NULL::int AS result_raw
+    SELECT u.game_uid, se.rn, se.season_key, 0::int AS k, NULL::int AS result_raw,
+           NULL::bigint AS play_at
       FROM uids u CROSS JOIN se
      WHERE se.w_start IS NOT NULL AND se.w_end IS NOT NULL
        AND EXISTS (
@@ -415,10 +436,15 @@ BEGIN
     UNION ALL
     SELECT m.game_uid, se.rn, se.season_key,
            row_number() OVER (PARTITION BY m.game_uid, se.rn ORDER BY m.play_at ASC)::int,
-           m.result_raw
+           m.result_raw,
+           m.play_at
       FROM public.arco_matches m
       JOIN se ON se.w_start IS NOT NULL AND se.w_end IS NOT NULL
              AND m.play_at >= se.w_start AND m.play_at <= se.w_end
+  ),
+  -- 与 §2 同：每个 uid 自己的首个参与赛季
+  first_rn AS (
+    SELECT game_uid, min(rn) AS rn FROM ev WHERE k = 0 GROUP BY game_uid
   ),
   tier_base (t, b) AS (VALUES (0,0),(1,400),(2,800),(3,1300),(4,1800),(5,2400),(6,3000)),
   tier_max  (t, m) AS (VALUES (0,3),(1,3),(2,4),(3,4),(4,5),(5,5),(6,999)),
@@ -432,36 +458,42 @@ BEGIN
     (6,0,999999,2,3)
   ),
   walk (game_uid, rn, season_key, k, start_score, score) AS (
+    -- 锚点 = 该 uid 自己的首个参与赛季（同 §2，不能用全表 rn=1）
     SELECT e.game_uid, e.rn, e.season_key, e.k, 0::bigint, 0::bigint
       FROM ev e
-     WHERE e.k = 0 AND e.rn = 1
+      JOIN first_rn f ON f.game_uid = e.game_uid AND f.rn = e.rn
+     WHERE e.k = 0
     UNION ALL
-    SELECT e.game_uid, e.rn, e.season_key, e.k, w.start_score,
-           CASE WHEN e.result_raw = 1 THEN w.score + 80
-                WHEN e.result_raw = 2 THEN CASE WHEN w.score < 800 THEN w.score ELSE w.score - 20 END
-                WHEN e.result_raw = 3 THEN w.score - 80
-                ELSE w.score END
+    -- 与 §2 同：只能有一个递归分支（多 UNION ALL 会被左结合 ⇒ 42P19）
+    SELECT e.game_uid, e.rn, e.season_key, e.k,
+           CASE WHEN e.k = 0 THEN ix.ns ELSE w.start_score END,
+           CASE WHEN e.k = 0 THEN ix.ns
+                ELSE w.score + CASE WHEN e.result_raw = 1 THEN 80
+                                    WHEN e.result_raw = 2 THEN CASE WHEN w.score < 800 THEN 0
+                                                                    ELSE -20 END
+                                    WHEN e.result_raw = 3 THEN -80
+                                    ELSE 0
+                               END
+           END
       FROM walk w
-      JOIN ev e ON e.game_uid = w.game_uid AND e.rn = w.rn AND e.k = w.k + 1
-    UNION ALL
-    SELECT e.game_uid, e.rn, e.season_key, e.k, inh_start.score, inh_start.score
-      FROM walk w
-      JOIN ev e ON e.game_uid = w.game_uid AND e.rn = w.rn + 1 AND e.k = 0
-                AND w.k = (SELECT max(x.k) FROM ev x
-                            WHERE x.game_uid = w.game_uid AND x.rn = w.rn)
+      JOIN ev e ON e.game_uid = w.game_uid
+               AND ( (e.rn = w.rn AND e.k = w.k + 1)
+                  OR (e.rn = w.rn + 1 AND e.k = 0
+                      AND w.k = (SELECT max(x.k) FROM ev x
+                                  WHERE x.game_uid = w.game_uid AND x.rn = w.rn)) )
       CROSS JOIN LATERAL (
-        SELECT tb2.b + i.s2 * 100 AS score
-          FROM (SELECT greatest(w.score, 0)::bigint AS s,
-                       (SELECT b.t FROM tier_base b
-                         WHERE b.b <= greatest(w.score, 0)::bigint
-                         ORDER BY b.b DESC LIMIT 1) AS tier) L
-          JOIN tier_base tb ON tb.t = L.tier
-          JOIN tier_max  tm ON tm.t = L.tier
-          JOIN inh       i  ON i.t  = L.tier
-                           AND least(floor((L.s - tb.b) / 100.0)::int, tm.m)
-                               BETWEEN i.s_min AND i.s_max
-          JOIN tier_base tb2 ON tb2.t = i.t2
-      ) inh_start
+        SELECT (SELECT tb2.b + i.s2 * 100
+                  FROM (SELECT greatest(w.score, 0)::bigint AS s,
+                               (SELECT b.t FROM tier_base b
+                                 WHERE b.b <= greatest(w.score, 0)::bigint
+                                 ORDER BY b.b DESC LIMIT 1) AS tier) L
+                  JOIN tier_base tb ON tb.t = L.tier
+                  JOIN tier_max  tm ON tm.t = L.tier
+                  JOIN inh       i  ON i.t  = L.tier
+                                   AND least(floor((L.s - tb.b) / 100.0)::int, tm.m)
+                                       BETWEEN i.s_min AND i.s_max
+                  JOIN tier_base tb2 ON tb2.t = i.t2) AS ns
+      ) ix
   ),
   expect AS (
     SELECT w.game_uid, w.season_key, w.score AS end_score
@@ -475,8 +507,14 @@ BEGIN
       JOIN uids u ON u.game_uid = s.game_uid
      WHERE s.season_key IN (SELECT season_key FROM se)
   )
-  SELECT count(*) INTO v_diff_a FROM (SELECT * FROM expect EXCEPT SELECT * FROM actual) d1;
-  SELECT count(*) INTO v_diff_b FROM (SELECT * FROM actual EXCEPT SELECT * FROM expect) d2;
+  -- 🔴 三个校验必须**在同一条语句**里算：`WITH` 只装饰紧随其后的那一条语句，
+  --    拆成多条 SELECT INTO 时后续语句看不到 CTE（实测 42P01 relation "actual"/"uids" does not exist）。
+  SELECT (SELECT count(*) FROM (SELECT * FROM expect EXCEPT SELECT * FROM actual) d1),
+         (SELECT count(*) FROM (SELECT * FROM actual EXCEPT SELECT * FROM expect) d2),
+         (SELECT count(*) FROM public.arco_ladder_scores s
+           WHERE s.season_key IN (SELECT season_key FROM se)
+             AND (s.score < 0 OR s.score > 1000000))
+    INTO v_diff_a, v_diff_b, v_bad;
 
   IF v_diff_a <> 0 OR v_diff_b <> 0 THEN
     RAISE EXCEPTION 'LADDER-INIT-FAIL: plpgsql 循环与递归 CTE 不一致（期望有表无 % 行 / 表有期望无 % 行）',
@@ -484,11 +522,6 @@ BEGIN
   END IF;
 
   -- CHECK 边界：score 必须在 0..1000000（表约束是最后一道，这里提前给可读信息）
-  SELECT count(*) INTO v_bad
-    FROM public.arco_ladder_scores s
-    JOIN uids u ON u.game_uid = s.game_uid
-   WHERE s.season_key IN (SELECT season_key FROM se)
-     AND (s.score < 0 OR s.score > 1000000);
   IF v_bad <> 0 THEN
     RAISE EXCEPTION 'LADDER-INIT-FAIL: % 行 score 越界（期望 0；表 CHECK 会兜底但先拦）', v_bad;
   END IF;
