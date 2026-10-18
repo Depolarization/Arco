@@ -101,3 +101,14 @@
 - 🔴 **PostgREST void RPC 成功 = HTTP 204 不是 200** ⇒ workflow/脚本判据必须 `200|204` 都收（热度采样首跑即踩：数据已入库却报 failure）。
 - 热度 workflow `arco-heat-sample`（2026-10-18 00:52 起绿）：每日 05:05 UTC；海外 runner→bbs-api 偶发超时已加 3 次重试；出错先看 Actions 日志的 `retcode=`/`RPC HTTP=` 两行。
 - GH Actions 定时在延迟几分钟~数小时内均属正常（实测 capacity-report  cron 05:00 UTC → 实际 09:07 UTC 也 success），判活看 `conclusion` 不看 `run_started_at`。
+
+## 十一、KMP 移植后的「双端都必须真机验证」铁律（2026-10-18 装机实测立）
+
+- 🔴 **桌面端冒烟 ≠ Android 端没问题**。Win 移植（W1–W9）全程只冒烟了桌面，Android 端 release 包**从未装机** ⇒
+  W5d/W5b 把共享层工厂调用搬成无参（`SyncOrchestrator.get()` / `AppVersionRepository()`）时，
+  androidMain 两个 actual 的 `require(context is Context)` 成了潜伏崩溃弹（W7 给其余 7 个工厂都加了
+  `appContextOf` 容错，唯独 `SyncOrchestrator.android` / `ArcoDatabase.android` 漏网）。
+  修法 = 对齐 `appContextOf(context)` 范式（传了用传入的、没传用 ArcoApp 装的 applicationContext）。
+- 🔴 **装机首启必查 `logcat -b crash`**，「pm install Success」不等于能启动；崩溃堆栈是混淆名时用
+  当次 `app/build/outputs/mapping/release/mapping.txt` 反混淆（类行 `orig -> obf:`），一次命中。
+- 装机纪律：Git Bash 下 adb 一律带 `MSYS2_ARG_CONV_EXCL="*"`（否则 `/data/local/tmp` 被 MSYS 改写，push 假成功）。
