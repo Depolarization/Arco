@@ -36,6 +36,13 @@
 --     一般不需要）。
 --
 -- 回滚   ：见文件末尾「§5 回滚段」。
+--
+-- 变更记录
+--   · 2026-10-18（p_include_uid）：方案 §2.1「我的排名」要求同一 RPC 带上调用者自己的行，
+--     省一次额外往返 ⇒ `arco_ladder_ranking` 加第 5 参 `p_include_uid text DEFAULT NULL`
+--     （页外可见行追加到结果尾部、不改排序、不受 limit 约束；已在页内不重复；下榜行不追加）。
+--     连带改动：§3 的 ranking 授权签名（4 参→5 参，漏改会留下无授权函数）、§4.7b 自测、§5b 回滚签名。
+--     **§1 / §2 / §3.1 / §3.2 一行未动。**
 -- ============================================================================
 
 
@@ -242,12 +249,16 @@ END $$;
 --   · keyset 分页：(score, game_uid) < (p_before_score, p_before_uid)
 --     —— score DESC / game_uid ASC 是全序，分页游标无歧义、无重复、无漏行
 --   · p_before_uid 为 NULL 时按 '' 处理（否则行比较得 NULL → 误返空页）
+--   · p_include_uid（2026-10-18 新增，方案 §2.1「我的排名」）：非空时若该 uid 的可见行
+--     **不在本页**则追加到结果尾部——不改排序、不受 p_limit 约束（追加行不占 limit 额度），
+--     省掉 UI 第二次往返。已在页内则不重复追加；visible=false 一律不追加。
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.arco_ladder_ranking(
   p_season       text,
   p_limit        int      DEFAULT 100,
   p_before_score bigint  DEFAULT NULL,
-  p_before_uid   text    DEFAULT NULL
+  p_before_uid   text    DEFAULT NULL,
+  p_include_uid  text    DEFAULT NULL
 )
 RETURNS TABLE (game_uid text, score bigint, updated_at timestamptz)
 LANGUAGE sql
@@ -255,27 +266,42 @@ STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  SELECT s.game_uid, s.score, s.updated_at
-    FROM public.arco_ladder_scores s
-   WHERE s.season_key = p_season
-     AND s.visible
-     AND (p_before_score IS NULL
-          OR (s.score, s.game_uid) < (p_before_score, coalesce(p_before_uid, '')))
-   ORDER BY s.score DESC, s.game_uid ASC
-   LIMIT least(greatest(coalesce(p_limit, 100), 1), 100);
+  WITH rank_page AS (
+    SELECT s.game_uid, s.score, s.updated_at
+      FROM public.arco_ladder_scores s
+     WHERE s.season_key = p_season
+       AND s.visible
+       AND (p_before_score IS NULL
+            OR (s.score, s.game_uid) < (p_before_score, coalesce(p_before_uid, '')))
+     ORDER BY s.score DESC, s.game_uid ASC
+     LIMIT least(greatest(coalesce(p_limit, 100), 1), 100)
+  )
+  SELECT p.game_uid, p.score, p.updated_at
+    FROM rank_page p
+  UNION ALL
+  -- 追加段：仅 p_include_uid 非空、visible、且不在本页时命中一行；p_include_uid 为 NULL 时
+  -- `game_uid = NULL` 恒不真 ⇒ 天然退化成纯分页（旧调用方零改动）。
+  SELECT e.game_uid, e.score, e.updated_at
+    FROM public.arco_ladder_scores e
+   WHERE e.season_key = p_season
+     AND e.visible
+     AND e.game_uid = p_include_uid
+     AND NOT EXISTS (SELECT 1 FROM rank_page q WHERE q.game_uid = e.game_uid);
 $$;
 
 -- ---- RPC 权限：先 REVOKE FROM PUBLIC，再 GRANT 具体角色（照 p0-hardening 纪律） ----
+-- 🔴 2026-10-18：ranking 加了 p_include_uid ⇒ 签名变 5 参，下面四处签名必须同步改，
+--    否则 CREATE OR REPLACE 会换出一条**无授权**的新函数（同名旧签名仍在，直接死）。
 REVOKE EXECUTE ON FUNCTION public.arco_submit_ladder_score(text, bigint)   FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean)     FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text, text) FROM PUBLIC;
 
 -- 写路只给登录用户（RPC 内仍要过 claims + arco_accounts 映射双判据）
 GRANT EXECUTE ON FUNCTION public.arco_submit_ladder_score(text, bigint) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean)     TO authenticated;
 
 -- 读榜：anon（未登录也能看公榜）+ authenticated + service_role（运维/排障）
-GRANT EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text)
+GRANT EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text, text)
   TO anon, authenticated, service_role;
 
 
@@ -507,6 +533,49 @@ BEGIN
   RAISE NOTICE 'LADDER-PASS-08: keyset 分页连续（第1页末=(400,pgtest-2) < 第2页首=(300,pgtest-3)）';
 
   ---------------------------------------------------------------------------
+  -- 4.7b p_include_uid（2026-10-18 新增）：「我的排名」尾部追加
+  --     复用 4.7 造的数：pgtest-1..5 可见（500/400/300/200/100）、pgtest-6 不可见（999）。
+  ---------------------------------------------------------------------------
+  -- a) 追加页外的可见行：本页 3 行 (500,400,300) + 尾部追加 pgtest-5(100) = 4 行
+  SELECT count(*) INTO v_n
+    FROM public.arco_ladder_ranking(PGSEASON, 3, NULL, NULL, 'pgtest-5') s;
+  IF v_n <> 4 THEN
+    RAISE EXCEPTION 'LADDER-FAIL-11a: include 页外可见行返回 % 行（期望 3+1=4）', v_n;
+  END IF;
+  -- 追加行必须在**尾部**：本页末行 = (300,pgtest-3) 之后才是 pgtest-5(100)
+  SELECT s.game_uid, s.score INTO v_last_uid, v_last_sc
+    FROM public.arco_ladder_ranking(PGSEASON, 3, NULL, NULL, 'pgtest-5') s
+   ORDER BY s.score DESC, s.game_uid ASC OFFSET 3 LIMIT 1;
+  IF v_last_uid <> 'pgtest-5' OR v_last_sc <> 100 THEN
+    RAISE EXCEPTION 'LADDER-FAIL-11b: 追加行不在尾部（尾部 = (%, %)，期望 (pgtest-5, 100)）',
+      v_last_uid, v_last_sc;
+  END IF;
+  -- b) include 页**内**的行 ⇒ 不得重复追加（仍是 3 行）
+  SELECT count(*) INTO v_n
+    FROM public.arco_ladder_ranking(PGSEASON, 3, NULL, NULL, 'pgtest-2') s;
+  IF v_n <> 3 THEN
+    RAISE EXCEPTION 'LADDER-FAIL-11c: include 页内行返回 % 行（期望 3：已在页内，不得重复追加）', v_n;
+  END IF;
+  -- c) include 不可见行（pgtest-6, score=999，全表最高）⇒ 绝不返回
+  SELECT count(*) INTO v_n
+    FROM public.arco_ladder_ranking(PGSEASON, 3, NULL, NULL, 'pgtest-6') s;
+  IF v_n <> 3 THEN
+    RAISE EXCEPTION 'LADDER-FAIL-11d: include 下榜行返回 % 行（期望 3：visible=false 一律不追加）', v_n;
+  END IF;
+  SELECT count(*) INTO v_n
+    FROM public.arco_ladder_ranking(PGSEASON, 3, NULL, NULL, 'pgtest-6') s
+   WHERE s.game_uid = 'pgtest-6';
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'LADDER-FAIL-11e: 下榜行 pgtest-6 被 include 泄了出来';
+  END IF;
+  -- d) p_include_uid 缺省（NULL）⇒ 纯分页，行为与加参数前一致
+  SELECT count(*) INTO v_n FROM public.arco_ladder_ranking(PGSEASON, 3) s;
+  IF v_n <> 3 THEN
+    RAISE EXCEPTION 'LADDER-FAIL-11f: p_include_uid=NULL 返回 % 行（期望 3，缺省须退化成纯分页）', v_n;
+  END IF;
+  RAISE NOTICE 'LADDER-PASS-11: p_include_uid 正确（页外+1/页内不重/下榜不泄/NULL 退化）';
+
+  ---------------------------------------------------------------------------
   -- 4.8 上榜开关（§2.5）：关榜 ⇒ 榜上消失，但行仍在表内（count 不变）
   ---------------------------------------------------------------------------
   SELECT count(*) INTO v_rows_a FROM public.arco_ladder_scores s WHERE s.game_uid = v_gu_a;
@@ -587,17 +656,17 @@ UNION ALL SELECT 'func', count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = 
 -- ============================================================================
 -- DROP FUNCTION IF EXISTS public.arco_submit_ladder_score(text, bigint);
 -- DROP FUNCTION IF EXISTS public.arco_set_ladder_visibility(boolean);
--- DROP FUNCTION IF EXISTS public.arco_ladder_ranking(text, int, bigint, text);
+-- DROP FUNCTION IF EXISTS public.arco_ladder_ranking(text, int, bigint, text, text);
 -- DROP INDEX  IF EXISTS public.arco_ladder_scores_season_score_idx;
 -- DROP TABLE  IF EXISTS public.arco_ladder_scores;   -- 连带 DROP 策略 arco_ladder_scores_read
 --
 -- ---- 仅撤权限、不删表（人工兜底；先 FROM PUBLIC 再从具体角色，照 p0-hardening 纪律）----
 -- REVOKE EXECUTE ON FUNCTION public.arco_submit_ladder_score(text, bigint) FROM PUBLIC;
 -- REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean)   FROM PUBLIC;
--- REVOKE EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text) FROM PUBLIC;
+-- REVOKE EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text, text) FROM PUBLIC;
 -- REVOKE EXECUTE ON FUNCTION public.arco_submit_ladder_score(text, bigint) FROM anon, authenticated;
 -- REVOKE EXECUTE ON FUNCTION public.arco_set_ladder_visibility(boolean)   FROM anon, authenticated;
--- REVOKE EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text) FROM authenticated, service_role;
+-- REVOKE EXECUTE ON FUNCTION public.arco_ladder_ranking(text, int, bigint, text, text) FROM authenticated, service_role;
 -- -- 删只读策略（若有更细的只读策略需求，勿删）： DROP POLICY IF EXISTS arco_ladder_scores_read ON public.arco_ladder_scores;
 -- -- 恢复直写（**不建议**，仅当确认要废弃「只走 RPC」纪律时）：
 -- -- GRANT INSERT, UPDATE, DELETE ON public.arco_ladder_scores TO authenticated;
