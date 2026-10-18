@@ -79,10 +79,14 @@
 - 🔴 **发版交付**：解包目录 `app/Arco/` 与 `greenZip/*.zip`（日期化）**各拷到 `C:\Users\oscur\Desktop\Arco-Windows\`**。
 - 🔴 **启动**用 `Start-Process -FilePath <exe> -WorkingDirectory <dir>`（`cmd //c start` 静默无效）；**判新版看进程 Path 不看标题**。
 - 数据目录 `%APPDATA%\Arco`；凭据 DPAPI fail-fast；`device_id` 与 Android 逐字一致。
+- 🔴 **交付物无代码签名** ⇒ SmartScreen 首次运行弹「未知发布者」；且无签名 = 无法防篡改 ⇒ **每次发版必须附 SHA-256**。未签名的 20 个可执行文件全部可溯（本工程 + JetBrains skiko + 本机 JDK jlink 提取，上游历来不签），**不是**可疑二进制。
+- 🔴 **更新清单零校验**（`UpdateApi.fetchUpdateInfo`）：四镜像 jsDelivr→gh-proxy→ghfast.top→ghproxy.net **首个成功即采用、不交叉比对**，无 hash / 无签名 / 无 pinning，`links[].url` 原样透出。定级中偏下（产物由用户浏览器下载再装，**无静默 RCE**，形态是钓鱼）。加固优先级：清单自校验 > 收缩镜像面（可接已有 `fetchLatestRelease()` 做交叉约束）> links host 白名单。
 
 ## 双端都必须真机验证
 - 🔴 **桌面冒烟 ≠ Android 没问题**：`androidMain` 的 `actual` 若 `require(context is Context)` 而调用点改无参 ⇒ 潜伏崩溃弹。修法 = 对齐 `appContextOf(context)`。
 - 🔴 **装机首启必查 `logcat -b crash`**；混淆堆栈用当次 `mapping.txt` 反混淆。
+- 🔴 **冒烟派单不许写「步骤0：卸载旧版」**：卸载会销毁登录态，重装后落扫码墙，所有需登录的功能校验全部作废（2026-10-18 实测踩到）。正确姿势 = **先 `pm install -r` 覆盖安装保登录态**；只有确需验首装链路时才卸载。
+- 🔴 **`DebugCredentialInjector` 免扫码方案已废弃**：release 的 R8 把 `org.json.JSONObject` 重命名并裁掉其 `<init>(String)` ⇒ 测试包报 `NoSuchMethodError`；修它需给 `org.json` 加 keep 规则（削弱产物混淆强度），**裁决不做**。
 
 ## 工作量估算纪律
 1. 🔴 **禁止用「文件数」当工作量代理**（= 平台能力数 × 每能力成本）。
