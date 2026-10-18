@@ -1,13 +1,104 @@
 package com.gimw.arco.domain.sync
 
-// 🔴 零 Android 依赖：与 [decideFullSync] 同层，云端同步频率的唯一判据集中在本文件。
+// 🔴 零 Android 依赖：与 [decideFullSync] 同层，云端同步的唯一判据集中在本文件。
 //
-// 本工程的「同步」是两层（设计规格 §8.5.2），本文件【只】控第二层：
-//   ① 米哈游网关拉战绩落本地 —— 核心功能，无论本文件返回什么都照常跑；
-//   ② 云端数据库上传 / 下载 —— 备份 + 换机，本文件决定这一层跑不跑。
-// ⇒ 「永不」不会让 App 变瞎，只是不再有云备份；这正是「软件可免数据库使用」的落点。
+// 设计（spec §1「全自动同步策略」，2026-10-18 用户决策）：
+//   「频率概念彻底消失」——不再有 1/3/7/永不 四档，取而代之的是三个写死常量：
+//     · 事件冷却 [EVENT_SYNC_COOLDOWN_MS]  只挡获焦/resume，启动与账号激活永远放行；
+//     · 合并上行窗口 [MERGE_UPLOAD_WINDOW_MS] 多次变化合并成一次上行；
+//     · 下行恢复节流 [RESTORE_MIN_INTERVAL_MS] ≥12h/设备/账号，首启与换号必做。
+//   唯一的用户控件是「云端备份 开/关」= [backupEnabledFromLegacyInterval] 迁移过来的总闸。
+
+// ── 写死常量（spec §1.3）──
+
+/**
+ * 获焦 / resume 事件的最小间隔（10 分钟）。
+ *
+ * 🔴 **只挡事件路径**：启动（AppGate `LaunchedEffect(Unit)`）与账号激活走 `autoSync(fromEvent = false)`，
+ * 不受本常量约束——这是 2026-10-17 修掉的体感问题（切回来被节流挡回 ⇒ 用户以为没同步）。
+ */
+const val EVENT_SYNC_COOLDOWN_MS = 10L * 60L * 1000L
+
+/**
+ * 合并上行窗口（10 分钟，spec 允许 5–10）。
+ *
+ * 窗口内产生的新数据合并成**一次**上行：上限 ≤6 次/小时，且只在真有 pending 数据时发出。
+ * 🔴 只做合并与串行，不做重试——失败由调用方 best-effort 处理并记 `CloudResultStore`。
+ */
+const val MERGE_UPLOAD_WINDOW_MS = 10L * 60L * 1000L
+
+/**
+ * 下行恢复的最小间隔（12 小时/设备/账号）。
+ *
+ * 🔴 与本地层的 12h 全量兜底 `SYNC_MIN_INTERVAL_MS` 是**两件事**：那个防米哈游漏判，
+ *    这个防云端下行过频（12h 节流 ⇒ ≤0.25 次/小时）。
+ */
+const val RESTORE_MIN_INTERVAL_MS = 12L * 60L * 60L * 1000L
+
+/**
+ * 获焦 / resume 事件本轮是否放行一次同步。
+ *
+ * 判据（先命中先返回）：
+ * 1. [lastEventSyncAtMs] == null（从未因事件同步过）⇒ true —— 首次事件必须放行；
+ * 2. 墙钟回拨（上次时刻落在 [nowMs] 之后）⇒ true —— 防时钟异常导致此后永久不再同步；
+ * 3. 距上次 ≥ [EVENT_SYNC_COOLDOWN_MS] ⇒ true。
+ *
+ * 🔴 全部用 epoch 毫秒做减法，不做任何墙上时间 / 时区换算。
+ * 🔴 调用方在放行时**必须**回写时间戳，否则冷却形同虚设。
+ */
+fun shouldTriggerEventSync(lastEventSyncAtMs: Long?, nowMs: Long): Boolean {
+    if (lastEventSyncAtMs == null) return true
+    val elapsed = nowMs - lastEventSyncAtMs
+    if (elapsed < 0) return true
+    return elapsed >= EVENT_SYNC_COOLDOWN_MS
+}
+
+/**
+ * 下行恢复本轮是否放行（须同时满足总闸与 12h 节流）。
+ *
+ * 判据（先命中先返回）：
+ * 1. [backupEnabled] == false（「云端备份」关闭）⇒ **false**，最高优先级，force 也不得绕过；
+ * 2. [lastRestoreAtMs] == null（本设备/账号从未恢复过）⇒ true —— 首启与换号必做；
+ * 3. 墙钟回拨 ⇒ true —— 防永久停摆；
+ * 4. 距上次 ≥ [RESTORE_MIN_INTERVAL_MS] ⇒ true。
+ */
+fun shouldRestoreFromCloud(
+    backupEnabled: Boolean,
+    lastRestoreAtMs: Long?,
+    nowMs: Long,
+): Boolean {
+    if (!backupEnabled) return false
+    if (lastRestoreAtMs == null) return true
+    val elapsed = nowMs - lastRestoreAtMs
+    if (elapsed < 0) return true
+    return elapsed >= RESTORE_MIN_INTERVAL_MS
+}
+
+/**
+ * 存量偏好迁移（spec §1.6 硬要求）：老 `cloud_sync_interval_days` ⇒ 「云端备份 开/关」。
+ *
+ * - [storedDays] == null（新装 / 从未写过旧键）⇒ **true** —— 默认开，零设置的老用户直接受保护；
+ * - > 0（1 / 3 / 7 / 20 天等任何旧档）⇒ **true** —— 档位已废，一律归一为「开」；
+ * - == 0（旧「永不」）⇒ false —— 用户当初的关闭意图必须被尊重。
+ *
+ * 🔴 **未知值（负数 / 未来新增的整数 / 损坏写入）一律按 true（开）处理**，理由：
+ *    这是迁移期的 **fail-open** 选择。「永不」的唯一来源是 0；任何非 0 值都只能来自
+ *    曾经的「某个天数」或损坏数据，把它们解释成「用户想要关」等于让一条垃圾值静默
+ *    剥夺用户的云备份——而备份缺失是不可逆的（数据丢在别处），错过一次同步可被下轮补上。
+ *    误开备份的代价（多一次上行）远小于误关（丢数据），故取开。
+ */
+fun backupEnabledFromLegacyInterval(storedDays: Int?): Boolean {
+    if (storedDays == null) return true
+    return storedDays != 0
+}
+
+/** 一天毫秒数；仅本文件与单测使用（天→毫秒换算的唯一出口）。 */
+internal const val CLOUD_DAY_MS = 24L * 60L * 60L * 1000L
+
+// ── 以下为 S1-UI 撤掉「我的」页旧控件前的过渡保留物 ─────────────────────────────
 
 /** 云端同步间隔（天）。[NEVER] = 0 = 永不（彻底禁用云端）。 */
+@Deprecated("S1-UI 移除 UI 后删除；本期保留仅为 MyScreen 编译通过")
 object CloudSyncInterval {
     const val NEVER = 0
     const val ONE_DAY = 1
@@ -38,27 +129,18 @@ object CloudSyncInterval {
     fun normalizeIntervalDays(stored: Int): Int = if (stored in OPTIONS) stored else DEFAULT
 }
 
-/** 一天毫秒数；仅本文件与单测使用（天→毫秒换算的唯一出口）。 */
-internal const val CLOUD_DAY_MS = 24L * 60L * 60L * 1000L
-
 /**
- * 本轮是否要走云端（第二层）。
+ * 本轮是否要走云端（第二层）——**档位判据，已被新策略取代**。
  *
- * 按优先级先命中先返回：
- * 1. [intervalDays] <= 0（永不）⇒ **false**，[force] 也不得绕过 —— 否则「彻底禁用」形同虚设；
- * 2. [force]（手动 [立即同步]）⇒ true；
- * 3. [lastAtMs] == null（从未同步过）⇒ true —— 新账号首次备份 / 新设备首次下行恢复，
- *    规格 §5.6「跨设备自动同步」的硬要求，不设这一条则换机后永远拉不回来；
- * 4. 墙钟回拨（[lastAtMs] 落在 [nowMs] 之后）⇒ true —— 防时钟异常导致此后永久不再同步；
- * 5. 否则：距上次 ≥ [intervalDays] 天 ⇒ true。
- *
- * 🔴 全部用 epoch 毫秒做减法，不做任何墙上时间 / 时区换算（时区只影响展示，不影响判据）。
+ * 🔴 新策略下生产代码不再调用：上行改走 [MERGE_UPLOAD_WINDOW_MS] 合并窗口 +「云端备份」总闸，
+ *    下行走 [shouldRestoreFromCloud]。本函数保留仅为过渡期编译通过。
  *
  * @param intervalDays 用户选择的间隔天；<= 0 表示「永不」
  * @param lastAtMs 该账号上次**云端**同步成功的墙钟；null = 从未同步过
  * @param nowMs 本次墙钟
  * @param force 手动立即同步；🔴 不是「米哈游层的 force」，两者互不传导
  */
+@Deprecated("S1-UI 移除 UI 后删除；档位已废，请用 shouldRestoreFromCloud + cloudBackupEnabled")
 fun shouldSyncCloud(
     intervalDays: Int,
     lastAtMs: Long?,
@@ -77,17 +159,12 @@ fun shouldSyncCloud(
 internal const val MANUAL_CLOUD_SYNC_THROTTLE_MS = 60L * 60L * 1000L
 
 /**
- * 手动「立即同步」本轮是否放行**云上行**。
+ * 手动「立即同步」本轮是否放行**云上行**——**按钮随 S1-UI 下架后一并删除**。
  *
  * 🔴 只作用于手动按钮，与 [shouldSyncCloud]（自动档位判定）互不影响：
  * 档位判定管「到期没到期」，本函数管「按钮按得太密」。
- *
- * 判据（先命中先返回）：
- * 1. [intervalDays] <= 0（永不）⇒ false —— 「彻底禁用」对手动同样成立；
- * 2. [lastCloudAtMs] == null（该账号从未云上行成功过）⇒ true —— 首次备份不能被节流挡死；
- * 3. 墙钟回拨（上次成功时刻落在 [nowMs] 之后）⇒ true —— 与 [shouldSyncCloud] 同口径，防永久停摆；
- * 4. 否则：距上次云上行成功 ≥ [throttleMs] ⇒ true。
  */
+@Deprecated("S1-UI 移除「立即同步」按钮后删除；本期保留仅为 MyScreen 编译通过")
 fun shouldAllowManualCloudSync(
     intervalDays: Int,
     lastCloudAtMs: Long?,

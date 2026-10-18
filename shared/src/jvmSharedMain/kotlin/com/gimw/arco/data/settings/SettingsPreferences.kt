@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import com.gimw.arco.domain.sync.CloudSyncInterval
+import com.gimw.arco.domain.sync.backupEnabledFromLegacyInterval
 import com.gimw.arco.platform.ArcoDataStores
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -69,15 +70,64 @@ class SettingsPreferences internal constructor() {
     suspend fun setLastCloudSyncAtMs(gameUid: String, atMs: Long) {
         store.edit { prefs -> prefs[Keys.cloudSyncAt(gameUid)] = atMs }
     }
+
+    /**
+     * 「云端备份」总闸（spec §1.1 唯一保留的用户控件）：关 ⇒ 上行/下行**一个请求都不发**。
+     *
+     * 🔴 存量迁移（spec §1.6）：新键缺失 ⇒ 读旧键 [Keys.CLOUD_SYNC_INTERVAL_DAYS] 经
+     *    [backupEnabledFromLegacyInterval] 归一（1/3/7/20 → 开，0 → 关，缺失/未知 → 开）。
+     *    用户第一次写新键即固化；旧键**不清除**（留着只读、不再消费），回滚老版本仍能读。
+     */
+    val cloudBackupEnabled: Flow<Boolean> = store.data.map { prefs ->
+        prefs[Keys.CLOUD_BACKUP_ENABLED]
+            ?: backupEnabledFromLegacyInterval(prefs[Keys.CLOUD_SYNC_INTERVAL_DAYS])
+    }
+
+    suspend fun setCloudBackupEnabled(value: Boolean) {
+        store.edit { prefs -> prefs[Keys.CLOUD_BACKUP_ENABLED] = value }
+    }
+
+    /**
+     * 该账号上次**下行恢复**成功的墙钟；null = 本设备/账号从未恢复过 ⇒ 首启/换号必做一次。
+     *
+     * 🔴 与 [lastCloudSyncAtMs]（上行计时）**分家**：合并上行 10min 一跑，会把上行时间戳
+     *    刷得每 10 分钟就前进一次；若两者共用一个键，12h 的下行节流会被上行“捎带”成永不到期。
+     */
+    fun lastCloudRestoreAtMs(gameUid: String): Flow<Long?> = store.data.map { prefs ->
+        prefs[Keys.cloudRestoreAt(gameUid)]
+    }
+
+    suspend fun setLastCloudRestoreAtMs(gameUid: String, atMs: Long) {
+        store.edit { prefs -> prefs[Keys.cloudRestoreAt(gameUid)] = atMs }
+    }
+
+    /**
+     * 上次**因事件**（获焦 / resume）触发同步的墙钟；null = 从未因事件同步过。
+     *
+     * 🔴 纯本地节流钟，不是档位也不影响云端：只用来判 [shouldTriggerEventSync] 的 10min 冷却。
+     *    启动与账号激活路径**不**写这里（否则会把刚启动的那次白算成事件同步）。
+     */
+    val lastEventSyncAtMs: Flow<Long?> = store.data.map { prefs ->
+        prefs[Keys.LAST_EVENT_SYNC_AT]
+    }
+
+    suspend fun setLastEventSyncAtMs(atMs: Long) {
+        store.edit { prefs -> prefs[Keys.LAST_EVENT_SYNC_AT] = atMs }
+    }
 }
 
 private object Keys {
     val DAY_BOUNDARY_HOUR = intPreferencesKey("day_boundary_hour")
     val IGNORE_FINISHED = booleanPreferencesKey("ignore_finished")
     val CLOUD_SYNC_INTERVAL_DAYS = intPreferencesKey("cloud_sync_interval_days")
+    val CLOUD_BACKUP_ENABLED = booleanPreferencesKey("cloud_backup_enabled")
+    val LAST_EVENT_SYNC_AT = longPreferencesKey("last_event_sync_at")
 
     /** 动态键：每个 gameUid 一条上次云端同步时刻。 */
     fun cloudSyncAt(gameUid: String) = longPreferencesKey("cloud_sync_at_$gameUid")
+
+    /** 动态键：每个 gameUid 一条上次云端**下行恢复**时刻（与上行计时分家）。 */
+    fun cloudRestoreAt(gameUid: String) = longPreferencesKey("cloud_restore_at_$gameUid")
 }
 
 /**

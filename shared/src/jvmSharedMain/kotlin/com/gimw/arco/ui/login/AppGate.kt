@@ -34,7 +34,9 @@ import com.gimw.arco.data.update.AppVersionRepository
 import com.gimw.arco.data.update.UpdateChecker
 import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.domain.sync.CloudSyncInterval
+import com.gimw.arco.domain.sync.EVENT_SYNC_COOLDOWN_MS
 import com.gimw.arco.domain.sync.shouldAllowManualCloudSync
+import com.gimw.arco.domain.sync.shouldTriggerEventSync
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.ui.navigation.ArcoNavHostRoot
@@ -264,7 +266,34 @@ class GateViewModel : ViewModel() {
         viewModelScope.launch { local.deletePeerMatches(uids) }
     }
 
-    fun autoSync() = launchSync(force = false, forceCloud = false)
+    /**
+     * 自动同步入口（spec §1.2 双端事件驱动）。
+     *
+     * @param fromEvent true = 获焦 / resume 事件（L2 单的双端钩子回调）；受 10min 事件冷却。
+     *        false = 启动（`LaunchedEffect(Unit)`）与账号激活等既有路径：**永远放行**，
+     *        不受冷却——这修掉了「切回来被节流挡回、用户以为没同步」的体感问题。
+     *
+     * 🔴 冷却未过时**直接 return**：不改 `_syncState`、不记同步状态，只是静默忽略这次事件。
+     */
+    fun autoSync(fromEvent: Boolean = false) {
+        if (!fromEvent) {
+            launchSync(force = false, forceCloud = false)
+            return
+        }
+        viewModelScope.launch {
+            val activeKey = authManager.activeAccountKey() ?: return@launch
+            val gameUid = authManager.loadCredential(activeKey)?.gameUid ?: return@launch
+            val nowMs = System.currentTimeMillis()
+            val lastEventMs = settings.lastEventSyncAtMs.first()
+            if (!shouldTriggerEventSync(lastEventMs, nowMs)) {
+                ArcoLog.i("AppGate", "autoSync(fromEvent) suppressed: within ${EVENT_SYNC_COOLDOWN_MS}ms")
+                return@launch
+            }
+            // 先落时间戳再发同步：即便 launchSync 被 Running 守卫挡回，这次事件也算用掉了冷却。
+            settings.setLastEventSyncAtMs(nowMs)
+            launchSync(force = false, forceCloud = false)
+        }
+    }
 
     /** 米哈游层强制全量；云端仍按用户设定的间隔走（两层不传导）。 */
     fun syncNow() = launchSync(force = true, forceCloud = false)

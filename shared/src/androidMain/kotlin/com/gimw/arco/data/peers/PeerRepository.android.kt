@@ -10,7 +10,6 @@ import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
-import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.platform.appContextOf
 import kotlinx.coroutines.flow.first
 
@@ -42,10 +41,10 @@ actual fun createPeerRepository(context: Any?): PeerRepository {
     return PeerRepository(
         gateway,
         RoomPeerStore(app),
-        // 判据 = 用户档位放行 ∧ 云通道可用（Edge Function 可达 ∧ 拿到 JWT）。
+        // 判据 = 「云端备份」放行（spec §1.1 总闸，读路径含存量档位迁移）∧ 云通道可用（Edge Function 可达 ∧ 拿到 JWT）。
         // 🔴 [CloudAccess.probe] 自带缓存（正例到票面到期、负例 60s 冷却）⇒ 拉数据不会因为开关本身反复探测。
         cloudEnabled = { selfGameUid ->
-            CloudSyncInterval.isEnabled(settings.cloudSyncIntervalDays.first()) &&
+            settings.cloudBackupEnabled.first() &&
                 CloudAccess.Shared.probe(selfGameUid)
         },
         // 复用同步链路的同一个网关实例（同一条 token 缓存、同一份节流预算），不另起一套鉴权。

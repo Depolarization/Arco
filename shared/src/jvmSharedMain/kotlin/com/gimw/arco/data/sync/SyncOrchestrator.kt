@@ -35,10 +35,9 @@ import com.gimw.arco.domain.model.matchSemanticValue
 import com.gimw.arco.domain.rank.MatchInput
 import com.gimw.arco.domain.rank.SeasonInput
 import com.gimw.arco.domain.rank.simulate
-import com.gimw.arco.domain.sync.CloudSyncInterval
 import com.gimw.arco.domain.sync.ProbeSnapshot
 import com.gimw.arco.domain.sync.decideFullSync
-import com.gimw.arco.domain.sync.shouldSyncCloud
+import com.gimw.arco.domain.sync.shouldRestoreFromCloud
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.Dispatchers
@@ -99,9 +98,9 @@ class SyncOrchestrator internal constructor(
 
     /**
      * @param force 米哈游层：跳过「已是最新」探测，强制全量（下拉刷新 / 手动同步）。
-     * @param forceCloud 云端层：[shouldSyncCloud] 的 force，即「我的 → 立即同步」。
-     *        🔴 两个 force **互不传导**：下拉刷新只刷米哈游，不会顺带触发云端上行；
-     *        否则用户每刷一次就上一次云，频率档位形同虚设。
+     * @param forceCloud 云端层的手动放行位。🔴 spec §1 重构后**云端不再有「档位到期」概念**，
+     *        上行走 10min 合并窗口、下行走 12h 节流，本参数已不再影响任何云端判据；
+     *        签名保留只为既有调用点（`AppGate.syncCloudNow`）零改动，S1-UI 下架按钮后一并删除。
      */
     suspend fun sync(
         force: Boolean,
@@ -431,68 +430,76 @@ class SyncOrchestrator internal constructor(
             ArcoLog.w(TAG, "Season capture threw", e)
         }
 
-        // ── 云端闸门（规格 §8.5.2「数据同步」四档：3 / 7 / 20 天 / 永不）──
-        // 🔴 只控云端这一层：米哈游战绩上面已落本地，跳过后本轮没有云备份（UI 的云同步行只显时间，不显状态）。
-        //    记 skipped 留痕，绝不记成功。
-        val cloudIntervalDays = settings.cloudSyncIntervalDays.first()
-        val lastCloudAtMs = settings.lastCloudSyncAtMs(gameUid).first()
-        val cloudDue = shouldSyncCloud(cloudIntervalDays, lastCloudAtMs, startedMs, forceCloud)
-        if (!cloudDue) {
-            val skipReason = if (CloudSyncInterval.isEnabled(cloudIntervalDays)) {
-                CloudResultStore.MSG_SKIPPED_NOT_DUE
-            } else {
-                CloudResultStore.MSG_SKIPPED_NEVER
-            }
-            ArcoLog.i(TAG, "Cloud skipped: $skipReason")
-            cloudResults.recordSkipped(gameUid, skipReason)
+        // ── 云端闸门（spec §1：全自动同步策略）──
+        // 🔴 总闸从「1/3/7/永不 四档」换成「云端备份 开/关」：关闭 ⇒ 上行/下行**一个请求都不发**。
+        //    下行额外受 12h 节流（首启/换号必做一次）；上行改为 10min 合并窗口（UploadMerger）。
+        val cloudBackupEnabled = settings.cloudBackupEnabled.first()
+        if (!cloudBackupEnabled) {
+            ArcoLog.i(TAG, "Cloud skipped: ${CloudResultStore.MSG_SKIPPED_NEVER}")
+            cloudResults.recordSkipped(gameUid, CloudResultStore.MSG_SKIPPED_NEVER)
         }
 
-        val restoreOutcome = if (cloudDue) {
-            restoreFromCloud(gameUid, startedMs, onCloudRestore)
-        } else {
+        val restoreOutcome = if (!cloudBackupEnabled) {
             // 占位值：跳过分支前面已 recordSkipped，不再重复 record。
-            CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NOT_DUE)
+            CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
+        } else {
+            val lastRestoreAtMs = settings.lastCloudRestoreAtMs(gameUid).first()
+            if (shouldRestoreFromCloud(true, lastRestoreAtMs, startedMs)) {
+                val outcome = restoreFromCloud(gameUid, startedMs, onCloudRestore)
+                // 只在真跑通（或本就无可恢复）时推进恢复计时；失败不推进 ⇒ 下轮尽快重试。
+                if (outcome !is CloudRestoreOutcome.Failed) {
+                    settings.setLastCloudRestoreAtMs(gameUid, startedMs)
+                }
+                outcome
+            } else {
+                ArcoLog.i(TAG, "Cloud restore throttled: ${CloudResultStore.MSG_SKIPPED_NOT_DUE}")
+                CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NOT_DUE)
+            }
         }
 
         // 段位重算（§10.5.2 补丁 5）：必须在云恢复之后（云恢复也会补 matches/seasons）、
         // upsertSyncState 之前。派生数据，异常只 ArcoLog.w、不改变 SyncOutcome。
+        // 🔴 L3 的端外天梯上报将挂在本行之后（本地 tier_scores 此时已是最新）。
         recomputeRanks(gameUid, startedMs)
 
         // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
-        // 🔴 与下行同受云端闸门控制：未到期 / 已关闭 ⇒ 一个请求都不发。
-        if (cloudDue) {
-            val pendingMatches = try {
-                local.pendingCloudMatches(gameUid)
-            } catch (e: Exception) {
-                ArcoLog.w(TAG, "pendingCloud query failed", e)
-                emptyList()
-            }
-            val seasons = try {
-                local.listSeasons()
-            } catch (e: Exception) {
-                ArcoLog.w(TAG, "listSeasons failed", e)
-                emptyList()
-            }
-            val cloudResult = cloud.uploadNew(pendingMatches, levelStat, profile, seasons)
-            if (cloudResult.ok) {
-                // R6 上行口径：确认落云后回写本地标记，避免下次同步重复推送。
-                for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
-                    local.markMatchesCloudSynced(gameUid, chunk)
+        // 🔴 spec §1.2：上行不再内联在同步里，而是排进 10min 合并窗口——本机跑完立刻返回，
+        //    窗口内后续产生的新数据会不断把窗口往后推，最终只发一次批量上行。
+        if (cloudBackupEnabled) {
+            UploadMerger.schedule {
+                val pendingMatches = try {
+                    local.pendingCloudMatches(gameUid)
+                } catch (e: Exception) {
+                    ArcoLog.w(TAG, "pendingCloud query failed", e)
+                    emptyList()
                 }
-                if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD) {
-                    cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
+                val seasons = try {
+                    local.listSeasons()
+                } catch (e: Exception) {
+                    ArcoLog.w(TAG, "listSeasons failed", e)
+                    emptyList()
                 }
-                // 只有真跑通才推进「上次云端同步」计时起点；失败不推进，下次仍按到期处理。
-                // 下行失败 ⇒ 不推进计时：下轮尽快重试恢复（上行已 ok，不会丢数据）。
-                if (restoreOutcome !is CloudRestoreOutcome.Failed) {
-                    settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
+                val cloudResult = cloud.uploadNew(pendingMatches, levelStat, profile, seasons)
+                if (cloudResult.ok) {
+                    // R6 上行口径：确认落云后回写本地标记，避免下次同步重复推送。
+                    for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
+                        local.markMatchesCloudSynced(gameUid, chunk)
+                    }
+                    if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD) {
+                        cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
+                    }
+                    // 只有真跑通才推进「上次云端同步」计时起点；失败不推进，下次仍按到期处理。
+                    // 下行失败 ⇒ 不推进计时：下轮尽快重试恢复（上行已 ok，不会丢数据）。
+                    if (restoreOutcome !is CloudRestoreOutcome.Failed) {
+                        settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
+                    }
+                } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
+                    // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
+                    ArcoLog.w(TAG, "Cloud upload failed: ${cloudResult.message}")
+                    cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message, code = cloudResult.code)
+                } else {
+                    ArcoLog.w(TAG, "Cloud upload disabled")
                 }
-            } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
-                // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
-                ArcoLog.w(TAG, "Cloud upload failed: ${cloudResult.message}")
-                cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message, code = cloudResult.code)
-            } else {
-                ArcoLog.w(TAG, "Cloud upload disabled")
             }
         }
 
@@ -633,10 +640,9 @@ class SyncOrchestrator internal constructor(
         onProgress: ((restored: Int, total: Int) -> Unit)? = null,
     ): CloudRestoreOutcome = withContext(Dispatchers.IO) {
         // 与 sync() 同理：本函数体内是阻塞 DPAPI + OkHttp，必须在 IO 上（见 sync() 注释）。
-        // 手动下行同样受「永不」闸控制：接口当前无 UI 消费者，先把闸设上，
+        // 下行同样受「云端备份」总闸控制：接口当前无 UI 消费者，先把闸设上，
         // 防止日后接上按钮就绕过用户裁决。
-        val days = settings.cloudSyncIntervalDays.first()
-        if (!CloudSyncInterval.isEnabled(days)) {
+        if (!settings.cloudBackupEnabled.first()) {
             return@withContext CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
         }
         val accountKey = auth.activeAccountKey()
