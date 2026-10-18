@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -68,6 +69,7 @@ import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 // import com.gimw.arco.ui.screens.detail.StageDetailScreen   // 暂不移植见下方路由注释
 import com.gimw.arco.ui.screens.home.HomeScreen
+import com.gimw.arco.ui.screens.ladder.LadderScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
 import com.gimw.arco.ui.about.AboutScreen
 import com.gimw.arco.ui.screens.my.MyScreen
@@ -77,6 +79,7 @@ import com.gimw.arco.ui.screens.season.SeasonScreen
 private const val ROUTE_HOME = "home"
 private const val ROUTE_RECORDS = "records"
 private const val ROUTE_RANK = "rank"
+private const val ROUTE_LADDER = "ladder"
 private const val ROUTE_MY = "my"
 
 /** 二级页路由（§8.5.1）：🔴 不进 destinations，也因此永远不可能成为 startDestination。 */
@@ -97,6 +100,7 @@ private val destinations = listOf(
     ArcoDestination(ROUTE_HOME, Icons.Outlined.QueryStats, Res.string.nav_home),
     ArcoDestination(ROUTE_RECORDS, Icons.Outlined.ReceiptLong, Res.string.nav_records),
     ArcoDestination(ROUTE_RANK, Icons.Outlined.WorkspacePremium, Res.string.nav_rank),
+    ArcoDestination(ROUTE_LADDER, Icons.Outlined.Leaderboard, Res.string.nav_ladder),
     ArcoDestination(ROUTE_MY, Icons.Outlined.Person, Res.string.nav_my),
 )
 
@@ -249,6 +253,7 @@ fun ArcoNavHost() {
                         composable(ROUTE_HOME) { HomeScreen(onOpenDetail = { navController.navigate("detail/${ArcoConstants.LEVEL_ID}") }) }
                         composable(ROUTE_RECORDS) { RecordsScreen() }
                         composable(ROUTE_RANK) { RankScreen() }
+                        composable(ROUTE_LADDER) { LadderScreen() }
                         composable(ROUTE_MY) {
                             // 函数类型不能具名传参 ⇒ 位置实参（语义仍是「打开关于页」的动作）。
                             MyScreen { navController.navigate(ROUTE_ABOUT) }

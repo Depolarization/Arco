@@ -236,6 +236,19 @@
     <string name="rank_history_title">历届赛季</string>
     <string name="rank_history_score">· %1$d 分</string>
 
+    <!-- ── 端外天梯（设计 §2.2 展示页 / §2.5 上榜开关与披露）──
+         ⚠️ 底栏第 5 项标签 `nav_ladder` 与页内标题 `ladder_title` 同文案；两处共用同一个「端外天梯」口径。 -->
+    <string name="nav_ladder">端外天梯</string>
+    <string name="ladder_title">端外天梯</string>
+    <string name="ladder_season_ended_suffix">（已结束）</string>
+    <string name="ladder_empty">本赛季暂无上榜玩家</string>
+    <string name="ladder_my_row">我</string>
+    <string name="my_ladder_visible_title">上榜</string>
+    <string name="my_ladder_visible_summary">关闭后你的段位分数将从端外天梯隐藏</string>
+    <string name="my_ladder_blocked_summary">云端备份关闭时不可上榜</string>
+    <string name="about_ladder_note_title">端外天梯说明</string>
+    <string name="about_ladder_note_body">端外天梯的分数由各玩家客户端自行计算并上传。若某玩家在新赛季补传了包含旧赛季对局的数据，其旧赛季分数会重算，已结束赛季的排行榜也可能随之变动。我们以该赛季结束时的最终上报分数作为结算口径，但不保证其永久不变。</string>
+
     <!-- ── 批3 · 首页个人信息卡 ──
          用户明示批准的量词/标签只有「总时长」「总局数」「小时」；
          「分钟」是派单「不足 1h 显示分钟」这条要求所必需的同类单位词，一并列出待裁决。 -->

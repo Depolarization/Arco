@@ -565,6 +565,24 @@ class SyncOrchestrator internal constructor(
     }
 
     /**
+     * 上榜开关的云侧落点（方案 §2.5 可见性专线）：直调 RPC，**不受同步门控**——
+     * 可见性与分数上报是两段式，用户拨开关时必须立刻生效，不等 10min 合并窗口。
+     *
+     * best-effort：失败只 [ArcoLog.w]，绝不抛给 UI（本地偏好已经改了，云侧补一次即可）。
+     * 🔴 `CancellationException` 显式重抛（同 [reportLadderScores]：`runCatching` 会吞掉协程取消）。
+     */
+    suspend fun setLadderVisibility(visible: Boolean) {
+        val gameUid = auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid } ?: return
+        try {
+            cloud.setLadderVisibility(gameUid, visible)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "setLadderVisibility failed", e)
+        }
+    }
+
+    /**
      * 段位派生重算（§4.4 递推 / §10.5.2 补丁 5）：
      * 读全 seasons + 该账号全部 matches → 映射 SeasonInput/MatchInput →
      * [com.gimw.arco.domain.rank.simulate] 逐局模拟 → upsert tier_scores（computedAtMs=本次起始时刻）。

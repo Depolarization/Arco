@@ -3,7 +3,7 @@
 //    `rememberNavController` 首帧即抛 NotImplementedError（举证见 W7c 探针「导航阻塞」）⇒ 路由层无法共享。
 //    桌面**只重写路由**：state 选页 + material3 Scaffold / NavigationRail / NavigationBar，
 //    页面本体仍是 jvmSharedMain 的共享 Screen 原件 —— 本文件不含任何 Screen/ViewModel/数据逻辑（门槛⑦）。
-// 与 Android 原件（androidMain/ArcoNavHost.kt）的可见行为对齐：四 Tab、≥840dp 换 rail、
+// 与 Android 原件（androidMain/ArcoNavHost.kt）的可见行为对齐：五 Tab、≥840dp 换 rail、
 // 二级页（about/seasons）隐藏导航条 + 返回箭头、起点记在 key() 之外（换账号后仍停在最近停留的 tab）。
 // 🔴 切 Tab 保状态（硬要求）：Android 靠 NavGraph 的 saveState/restoreState；桌面没有 NavGraph，改成
 //    「首访后不销毁」——已访问的一级页始终留在组合里，切 tab 只切换谁在台上（不可见页 alpha=0、仍按满尺寸
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -64,6 +65,7 @@ import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 import com.gimw.arco.ui.screens.home.HomeScreen
+import com.gimw.arco.ui.screens.ladder.LadderScreen
 import com.gimw.arco.ui.screens.my.MyScreen
 import com.gimw.arco.ui.screens.rank.RankScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
@@ -74,6 +76,7 @@ import org.jetbrains.compose.resources.stringResource
 private const val ROUTE_HOME = "home"
 private const val ROUTE_RECORDS = "records"
 private const val ROUTE_RANK = "rank"
+private const val ROUTE_LADDER = "ladder"
 private const val ROUTE_MY = "my"
 private const val ROUTE_SEASONS = "seasons"
 private const val ROUTE_ABOUT = "about"
@@ -89,6 +92,7 @@ private val desktopDestinations = listOf(
     DesktopDestination(ROUTE_HOME, Icons.Outlined.QueryStats, Res.string.nav_home),
     DesktopDestination(ROUTE_RECORDS, Icons.Outlined.ReceiptLong, Res.string.nav_records),
     DesktopDestination(ROUTE_RANK, Icons.Outlined.WorkspacePremium, Res.string.nav_rank),
+    DesktopDestination(ROUTE_LADDER, Icons.Outlined.Leaderboard, Res.string.nav_ladder),
     DesktopDestination(ROUTE_MY, Icons.Outlined.Person, Res.string.nav_my),
 )
 
@@ -296,6 +300,7 @@ private fun DesktopTabPage(route: String, onAbout: () -> Unit) {
         ROUTE_HOME -> HomeScreen(onOpenDetail = {})
         ROUTE_RECORDS -> RecordsScreen()
         ROUTE_RANK -> RankScreen()
+        ROUTE_LADDER -> LadderScreen()
         ROUTE_MY -> MyScreen(onAbout = onAbout)
     }
 }

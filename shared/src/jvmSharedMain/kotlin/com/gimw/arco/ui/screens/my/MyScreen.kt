@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.domain.ArcoConstants
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -257,8 +258,8 @@ fun MyScreen(
  * 🔴 本控件只控**云端那一层**：米哈游网关拉战绩落本地不受它影响，
  *    所以关掉备份只是数据不再上云、App 照常能看战绩。
  *
- * 🔴 开关本体即可见性总闸（`SettingsPreferences.cloudBackupEnabled`）；端外天梯上榜开关
- *    由 L3-LADDER 追加在**本行下方**（spec §2.5：备份关 ⇒ 上榜强制关且置灰）。
+ * 🔴 开关本体即可见性总闸（`SettingsPreferences.cloudBackupEnabled`）；其下方的端外天梯「上榜」开关
+ *    （spec §2.5：备份关 ⇒ 上榜强制关且置灰；关备份时补一次下榜 RPC）同属本分区。
  */
 @Composable
 private fun CloudSyncCard(currentUid: String?) {
@@ -268,6 +269,10 @@ private fun CloudSyncCard(currentUid: String?) {
 
     // 🔴 spec §1.6：读路径含存量迁移（键缺失⇒开、旧 0「永不」⇒关），初值取默认「开」。
     val backupEnabled by prefs.cloudBackupEnabled.collectAsStateWithLifecycle(initialValue = true)
+    // 上榜开关（spec §2.5）：本地偏好只如实反映「用户选了什么」，与备份的合取在这里做——
+    // 备份关 ⇒ 有效值恒为 false 且开关置灰（持久层刻意不揉成一个值，见 SettingsPreferences.ladderVisible）。
+    val ladderVisible by prefs.ladderVisible.collectAsStateWithLifecycle(initialValue = true)
+    val ladderEffective = backupEnabled && ladderVisible
     val lastCloudFlow = remember(currentUid, prefs) {
         currentUid?.let { prefs.lastCloudSyncAtMs(it) } ?: flowOf(null)
     }
@@ -300,10 +305,17 @@ private fun CloudSyncCard(currentUid: String?) {
         }
 
         // 「云端备份」总闸：整行点击切换，Switch 自身不接收点击（照「忽略完成对局」行范式）。
+        // 🔴 spec §2.5：从开切到关时顺手补一次下榜 RPC——把已在榜的行撤下（可见性专线，不等下次同步）。
         HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
         Row(
             Modifier.fillMaxWidth()
-                .clickable { scope.launch { prefs.setCloudBackupEnabled(!backupEnabled) } }
+                .clickable {
+                    scope.launch {
+                        val next = !backupEnabled
+                        prefs.setCloudBackupEnabled(next)
+                        if (!next) SyncOrchestrator.get().setLadderVisibility(false)
+                    }
+                }
                 .semantics {
                     role = Role.Switch
                     toggleableState = if (backupEnabled) ToggleableState.On else ToggleableState.Off
@@ -326,6 +338,47 @@ private fun CloudSyncCard(currentUid: String?) {
                 )
             }
             Switch(checked = backupEnabled, onCheckedChange = null)
+        }
+
+        // 「上榜」开关（spec §2.5）：云端备份关 ⇒ 强制显示关且置灰不可点；备份开 ⇒ 可点。
+        HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(enabled = backupEnabled) {
+                    scope.launch {
+                        val next = !ladderVisible
+                        prefs.setLadderVisible(next)
+                        SyncOrchestrator.get().setLadderVisibility(next)
+                    }
+                }
+                .semantics {
+                    role = Role.Switch
+                    toggleableState = if (ladderEffective) ToggleableState.On else ToggleableState.Off
+                }
+                .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val muted = !backupEnabled
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(Res.string.my_ladder_visible_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (muted) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                Text(
+                    stringResource(
+                        if (muted) Res.string.my_ladder_blocked_summary
+                        else Res.string.my_ladder_visible_summary,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = ladderEffective, onCheckedChange = null, enabled = backupEnabled)
         }
 
         SyncTimeRow(Res.string.my_cloud_sync_last_local, lastLocalAtMs.value)
