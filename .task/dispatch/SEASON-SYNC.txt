@@ -1,0 +1,86 @@
+[角色] 你是 Arco 工程的运维脚本实现者。工程根 = D:\AndroidStudioProjects\Arco（Kotlin Multiplatform，Android + Windows）。
+
+# 任务：给「赛季自动维护」写 GitHub Actions 流水线 + Python 解析器
+
+## 背景（先读，别猜）
+Arco 的赛季数据（`arco_seasons`）目前**只由客户端**在同步时上报：客户端抓官方公告 → 解析出赛季窗口 → 上传。
+问题有两个：
+1. 用户不开客户端 ⇒ 新赛季永远进不了云端；
+2. 服务端此前没有任何守卫，任意登录用户都能改赛季表。
+
+现在服务端已经加好守卫触发器（见 `.agent_work/season-authority.sql`，**只读，不要改**）：
+窗口必须自洽、20~70 天、不许与其它赛季重叠、ann_id 不许回退、season_key 不可改、不许超前 90 天、OFFICIAL 必带 ann_id。
+并且提供了一个 **service_role 专用** RPC：`arco_admin_upsert_season(13 个参数)`，签名见该 SQL 文件末尾。
+
+你的任务：让 **GitHub Actions 也能自动维护赛季**，与「玩家客户端上报」形成**双兜底**（两边写同一张表，幂等）。
+
+## 必须先读的现有实现（照抄语义，不要自创）
+- `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/season/SeasonHtmlParser.kt` ← **核心解析逻辑，要一比一移植成 Python**
+- `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/season/AnnouncementHttp.kt` ← 公告接口地址、请求头、分页
+- `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/season/AnnouncementModels.kt` ← 字段名（ann_id / ann_title / ...）
+- `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/season/SeasonCapture.kt` ← 整体流程（列表→详情→解析→SeasonEntity）
+- `shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/entity/SeasonEntity.kt` ← 落库字段
+
+## 离线夹具（验收用，不许联网验证）
+- `shared/src/jvmSharedTest/resources/annlist.json` ← 公告列表
+- `shared/src/jvmSharedTest/resources/anncontent.json` ← 公告详情
+- `shared/src/jvmSharedTest/resources/ann-21900-season-raw.html` ← 7.1 赛季公告原文
+
+🔴 **硬验收**：用 `ann-21900-season-raw.html` 跑你的 Python 解析器，必须得到
+`whole_start=1790118000`、`whole_end=1793743200`、`ann_id=21900`、名称含「霄练」。
+这两个数字是从线上 `arco_seasons` 实测出来的 ground truth，对不上就是解析错了。
+
+## 要产出三个文件（只许新建这三个，**不许改任何既有文件**）
+1. `.github/scripts/season_sync.py`
+2. `.github/scripts/test_season_sync.py`
+3. `.github/workflows/season-sync.yml`
+
+### season_sync.py 要求
+- 纯标准库（`urllib.request` / `json` / `re` / `datetime`），**不许 pip install**。
+- 两个子命令：
+  - `python season_sync.py parse --file <html>` → 打印 JSON（离线测试用）
+  - `python season_sync.py sync` → 联网跑全流程（CI 用）
+- `sync` 流程：
+  1. 从环境变量读 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`（缺任何一个 ⇒ 打印错误并 `exit 1`）。
+  2. 先查 `GET {SUPABASE_URL}/rest/v1/arco_seasons?select=season_key,whole_end&order=whole_end.desc&limit=1`，
+     拿到**最晚一季**的 `whole_end`。
+  3. 🔴 **早退判据**：若 `now < latest.whole_end - 6*3600` ⇒ 打印「距赛季结束还有 N 小时，本轮跳过」并 `exit 0`。
+     这条是为了省额度，同时保证不会「拉早了就再也不拉」——因为 cron 每 30 分钟会再来一次。
+  4. 抓公告列表 → 找到赛季公告 → 抓详情 HTML → 解析。
+     解析不出赛季（官方还没发新公告）⇒ 打印「公告尚未更新，等待下一轮」并 `exit 0`（**不要失败**，失败会刷红）。
+  5. 防御校验（服务端触发器也会拦，但这里先拦一遍，报错信息更清楚）：
+     - 解析出的 `whole_start` 必须等于 `latest.whole_end`（实测赛季无缝衔接，gap=0）；允许 ±60 秒误差。
+     - `whole_end - whole_start` 必须在 `20*86400 ~ 70*86400` 之间。
+     - `prep ≤ play ≤ show` 且都落在 `whole` 内。
+     - `ann_id` 非空。
+     任何一条不过 ⇒ 打印具体原因 + 解析出的全部字段，`exit 1`（这是真异常，要人看）。
+  6. `POST {SUPABASE_URL}/rest/v1/rpc/arco_admin_upsert_season`，body 为 13 个参数
+     （键名与 SQL 参数名逐字一致，去掉 `p_` 前缀后仍需与服务端参数名匹配 —— **以 SQL 文件里的定义为准**）。
+     请求头：`apikey` 与 `Authorization: Bearer` 都用 service_role key，`Content-Type: application/json`。
+  7. 打印服务端返回。
+- 🔴 日志里**绝不能**打印 key 的任何片段（连长度都不要）。
+- 🔴 不许 `print(html)` 整篇输出（会刷爆日志），只打印解析出的字段。
+
+### test_season_sync.py 要求
+- 纯标准库 `unittest`，读上面三个夹具，覆盖：
+  1. 7.1 公告解析出 ground truth 四个值；
+  2. 列表 JSON 能正确取出赛季公告的 `ann_id`；
+  3. 防御校验：故意把 `whole_start` 改成与 `latest.whole_end` 不等 ⇒ 必须被拒；
+  4. 防御校验：故意把窗口改成 100 天 ⇒ 必须被拒。
+- 必须 `python -m unittest` 能跑通（在 `.github/scripts/` 目录下执行）。
+
+### season-sync.yml 要求
+- `on.schedule.cron: "*/30 * * * *"` + `workflow_dispatch`。
+- `permissions: contents: read`。
+- 单个 job，`runs-on: ubuntu-latest`，`timeout-minutes: 10`。
+- `actions/checkout@v4` + `actions/setup-python@v5`（3.12）。
+- 步骤顺序：先 `python -m unittest discover` 跑离线测试（**测试红就不许写库**），再 `python season_sync.py sync`。
+- 环境变量从 `${{ secrets.SUPABASE_URL }}` / `${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}` 注入（这两个 secret 已存在，不要改名）。
+- 顶部注释写清：为什么每 30 分钟跑、早退判据是什么、与客户端上报是双兜底。
+
+## 纪律
+- **只新建上述三个文件**，不要动 `shared/`、`app/`、`desktop/` 下任何文件，也不要动 `.agent_work/season-authority.sql`。
+- 不许联网验证（本机网络不稳且会写生产库）。所有验证都靠夹具 + 单测。
+- 完成后在 `.task/progress/SEASON-SYNC.md` 写：改了什么文件、`python -m unittest` 的真实输出（贴原文）、
+  ground truth 四个值是否对上、还有哪些没验证到的边界。
+- 🔴 自述必须诚实：没跑过的测试就写「未跑」。虚报会被主代理当场复算推翻。

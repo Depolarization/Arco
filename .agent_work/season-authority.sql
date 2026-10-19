@@ -7,18 +7,18 @@
 --   INSERT/UPDATE/DELETE/TRUNCATE ⇒ **任意登录用户可改掉所有人的赛季日历**（含清空）。
 --   正确的终态是「单一写者」：GitHub Actions 用 service_role 写，其余角色只读。
 --
--- 为什么分两阶段
---   赛季数据目前由**客户端**解析官方公告后上传（CloudBaseGateway.uploadNew 里的
---   eligibleSeasons）。如果现在直接收回 INSERT，每次上传都会因 42501 抛错，
---   而 matches 已经先在同一个事务单元里写进去了 ⇒ 上传返回 ok=false、pendingMatches 排不空，
---   反而把主同步链路搞坏；同时新赛季将无人写入（停在占位赛季）。
---   ⇒ 顺序必须是：①workflow 上线（service_role 写） → ②客户端停写 → ③收回 INSERT/UPDATE。
+-- 为什么最终**不收回** INSERT/UPDATE（2026-10-19 用户裁决：双兜底）
+--   原计划是「单一写者」：Actions 用 service_role 写，客户端只读，然后收回 INSERT。
+--   用户裁决改成 **玩家维护 + 自动维护双兜底**：两边都写同一张表，靠 ON CONFLICT 幂等。
+--   理由：单写者有两个失效模式都很难受 ——
+--     ① 玩家不开客户端 + Actions 挂了 ⇒ 新赛季永远进不来；
+--     ② Actions 的公告解析依赖官方页面结构，官方改版就静默失效。
+--   双写则任一侧活着赛季就能更新，代价是「任意登录用户仍能 INSERT」，由下面的守卫触发器兜住。
 --
--- 本阶段做什么（安全、可立即上线、不破坏现有客户端）
---   ① 收回 DELETE / TRUNCATE / REFERENCES / TRIGGER（客户端从不删赛季，零功能影响）
---   ② 加 BEFORE INSERT OR UPDATE 守卫：窗口必须自洽、不许与其它赛季重叠、ann_id 不许回退、
---      season_key 不许改、不许凭空造一年后的赛季
---   ③ 预留 service_role 专用 RPC arco_admin_upsert_season（给 workflow 用）
+--   收口的边界因此变成：
+--     · DELETE / TRUNCATE 收回（客户端从不删赛季，零功能影响）
+--     · INSERT / UPDATE 保留，但必须过守卫（自洽、不重叠、ann_id 不回退、不许超前 90 天…）
+--     · 运维侧走 service_role 专用 RPC arco_admin_upsert_season
 --
 -- 🔴 守卫函数是 SECURITY INVOKER（默认），这样 current_user = 真实调用角色；
 --    若写成 SECURITY DEFINER，current_user 会变成函数属主，角色判断全部失效。
