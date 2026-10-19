@@ -4,8 +4,11 @@
 // 🔴 昵称/头像（v3，2026-10-18）：云侧 `arco_profiles` 只存「各人自己上报的那条」⇒ 可能为空。
 //    补显分两级，**都只读不写云**（替他人写云会被归属闸 42501 拒）：
 //      ① 本地 profiles 缓存（同玩者/本人）——同步返回，零网络；
-//      ② 仍缺的逐個查 `creator/home_info`（每轮上限 [MAX_LADDER_PROFILE_FETCHES]），
-//         结果落本地缓存供下次直接用；**后台渐进刷新**，不阻塞首屏。
+//      ② 仍缺的查 `creator/home_info`——**分批 + 有限并发**（v4，2026-10-19），
+//         每批结束才一次性刷 UI 并落盘；结果落本地缓存供下次直接用；**后台渐进刷新**，不阻塞首屏。
+// 🔴 v4 修了旧实现的两个病：`.take(20)` 硬上限（26 人里后 6 个永远不解析）
+//    + 串行 await（昵称涓流式出现，像要反复滑才刷新）。现在**没有家数上限**，
+//    并发度 [LADDER_PROFILE_CONCURRENCY]，另有 [ensureProfiles] 兜底轮补漏网的人。
 package com.gimw.arco.ui.screens.ladder
 
 import androidx.lifecycle.ViewModel
@@ -24,6 +27,9 @@ import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.ui.screens.rank.currentSeasonOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,17 +37,29 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.reflect.KClass
 
 private const val TAG = "ArcoLadder"
 
 /**
- * 每轮补拉资料的家数上限。
+ * 一轮补拉里每批的人数（v4）。
  *
- * 一页榜最多 100 人，但昵称/头像属「锦上添花」：**不为了显示名字打一百次网关**。
- * 取 20 与本工程 `MAX_PEER_PROFILE_FETCHES` 同口径；超出的下次进页接着补（已有本地缓存的不再打）。
+ * 🔴 旧实现是「串行逐个 + `.take(20)` 硬上限」：一页 26 人里后 6 个**永远**不解析，
+ *    而串行 await 又让昵称一个一个往外冒（看起来像要来回滑才刷新）。
+ *    现在改成**分批 + 有限并发**：一批一批来，每批结束才刷一次 UI。
+ *    取 10 = 一页正常人数（26）≈ 3 批，既能在几秒内补完，又不会一次打满网关。
  */
-private const val MAX_LADDER_PROFILE_FETCHES = 20
+private const val LADDER_PROFILE_BATCH_SIZE = 10
+
+/**
+ * 批内并发度（v4）。
+ *
+ * 🔴 不做成 20 路全并发：`creator/home_info` 走官方网关，过快会被节流/限流，
+ *    而并发拉的是**别人**的资料，失败只是昵称晚点出现，不值得赌。
+ *    4 路足够把「串行 ≈26s」压到「≈2s 一批」。
+ */
+private const val LADDER_PROFILE_CONCURRENCY = 4
 
 /** 赛季选择器的一行：全部赛季（含已结束），按 playStart 升序。 */
 data class SeasonRow(
@@ -107,6 +125,9 @@ class LadderViewModel(
     /** 高亮判据 = 当前账号 gameUid。 */
     val myUid: String? = gameUid
 
+    /** 补拉轮单飞闸：滚到底会反复触发，只允许一个轮次在跑（见 [ensureProfiles]）。 */
+    private val profileRoundRunning = AtomicBoolean(false)
+
     init {
         // 赛季源 = 本地 seasons 表全量（设计 §2.2）。列表会随补抓而变，选中项掉出列表时重选。
         viewModelScope.launch {
@@ -152,10 +173,10 @@ class LadderViewModel(
             // ① 先用本地已缓存的资料即时补显（零网络）。② 仍缺的后台渐进补拉。
             val seeded = applyLocalProfiles(fetched)
             _rows.value = seeded
-            // 🔴 补拉必须**另起协程**，不能在 fetch 里 await：否则 loading 直到 20 次网关调用
+            // 🔴 补拉必须**另起协程**，不能在 fetch 里 await：否则 loading 直到整轮网关调用
             //    全部结束才转 false，用户会盯着菊花等十几秒才看到已经拿到的榜单。
             if (seeded.any { !it.hasNickname }) {
-                viewModelScope.launch { resolveMissingProfiles(seasonKey) }
+                ensureProfiles()
             }
         } catch (e: CancellationException) {
             // 🔴 取消必须重抛：兜底 catch 会把它一并吞掉，切榜/退页的协程取消就失效了。
@@ -183,56 +204,94 @@ class LadderViewModel(
     }
 
     /**
-     * 后台补拉缺失的昵称/头像：每轮最多 [MAX_LADDER_PROFILE_FETCHES] 个，**逐个**更新到 UI。
+     * 后台补拉缺失的昵称/头像：**分批 + 批内有限并发**，每批结束一次性刷 UI + 落盘。
+     *
+     * 🔴 **没有家数上限**（v4）：旧实现的 `.take(20)` 会让 26 人榜的后 6 人**永远**是占位头像。
+     *    「不打一百次网关」那个顾虑改用**并发度**控制（[LADDER_PROFILE_CONCURRENCY]），而不是砍人数。
+     *
+     * 🔴 **每批只 `_rows.update` 一次**：旧实现每个 uid 更新一次状态 ⇒ 每次都重组整张榜。
      *
      * 🔴 只在仍是当前选中赛季时才写 `_rows`（切榜后旧榜的结果不许回流覆盖新榜）。
      * 🔴 不写云端：服务端归属闸只允许上报自己，替他人写会被 42501 拒；结果只落本地缓存。
+     * 🔴 单个 uid 失败（`homeInfo` 内部已吞成 null）静默跳过，**不中断整轮**。
      */
     private suspend fun resolveMissingProfiles(seasonKey: String) {
         val targets = _rows.value
             .filter { !it.hasNickname }
             .map { it.gameUid }
             .distinct()
-            .take(MAX_LADDER_PROFILE_FETCHES)
         if (targets.isEmpty()) return
 
-        val learned = ArrayList<ProfileEntity>(targets.size)
-        for (uid in targets) {
-            val numeric = uid.toLongOrNull() ?: continue
-            val info = homeInfo(numeric) ?: continue
-            val nick = info.nickname.orEmpty()
-            if (nick.isBlank()) continue
-            learned += ProfileEntity(
-                gameUid = uid,
-                nickname = nick,
-                avatarType = info.avatarType,
-                avatarFullKey = info.avatarFullKey,
-                avatarThumbKey = info.avatarThumbKey,
-                fetchedAt = System.currentTimeMillis(),
-            )
-            if (_selectedSeason.value == seasonKey) {
-                _rows.update { current ->
-                    current.map { row ->
-                        if (row.gameUid == uid) {
-                            row.copy(
-                                nickname = nick,
-                                avatarType = info.avatarType,
-                                avatarThumbKey = info.avatarThumbKey,
-                            )
-                        } else {
-                            row
-                        }
-                    }
+        for (batch in targets.chunked(LADDER_PROFILE_BATCH_SIZE)) {
+            // 批内按并发度切小组，组内 async、组间 awaitAll ⇒ 任何时刻最多 N 个在飞的网关请求。
+            val learned = ArrayList<ProfileEntity>(batch.size)
+            for (group in batch.chunked(LADDER_PROFILE_CONCURRENCY)) {
+                val fetched = coroutineScope {
+                    group.map { uid -> async { uid to uid.toLongOrNull()?.let { homeInfo(it) } } }
+                        .awaitAll()
+                }
+                for ((uid, info) in fetched) {
+                    if (info == null) continue
+                    val nick = info.nickname.orEmpty()
+                    if (nick.isBlank()) continue
+                    learned += ProfileEntity(
+                        gameUid = uid,
+                        nickname = nick,
+                        avatarType = info.avatarType,
+                        avatarFullKey = info.avatarFullKey,
+                        avatarThumbKey = info.avatarThumbKey,
+                        fetchedAt = System.currentTimeMillis(),
+                    )
                 }
             }
-        }
-        if (learned.isNotEmpty()) {
+            if (learned.isEmpty()) continue
+
+            // 落盘 + 刷 UI 都按批做一次（单 uid 失败只少一条，不牵连整批）。
             try {
                 localRepo.insertPeerProfiles(learned)
             } catch (e: Exception) {
                 ArcoLog.w(TAG, "cache profiles failed", e)
             }
+            if (_selectedSeason.value != seasonKey) continue
+            val byUid = learned.associateBy { it.gameUid }
+            _rows.update { current ->
+                current.map { row -> byUid[row.gameUid]?.let { row.applyLearned(it) } ?: row }
+            }
         }
+    }
+
+    /**
+     * 兜底轮：再补一轮缺失资料（补首轮漏掉/超时的人）。**幂等 + 单飞**，可反复调。
+     *
+     * 🔴 单飞：滚到底/反复触发只允许一个补拉轮在跑（`compareAndSet` 抢占，结束必释放）。
+     * 🔴 幂等：命中目标只取「`_rows` 里仍没有昵称」的人——上一轮补到的已进 `_rows` 且已落本地缓存，
+     *    下一轮不会再打网络；仍失败的才会被重试（这正是兜底轮存在的意义）。
+     * 🔴 没有选中赛季时直接返回（无从判断「当前榜」是谁）。
+     */
+    fun ensureProfiles() {
+        val seasonKey = _selectedSeason.value ?: return
+        if (!profileRoundRunning.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                resolveMissingProfiles(seasonKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ArcoLog.w(TAG, "resolve profiles failed", e)
+            } finally {
+                profileRoundRunning.set(false)
+            }
+        }
+    }
+
+    /** 把本轮补拉到的资料贴到行上（云侧已有昵称时不让本地缓存覆盖——云端是各人自己报的，更权威）。 */
+    private fun LadderRow.applyLearned(profile: ProfileEntity): LadderRow {
+        if (hasNickname) return this
+        return copy(
+            nickname = profile.nickname.orEmpty(),
+            avatarType = profile.avatarType ?: avatarType,
+            avatarThumbKey = profile.avatarThumbKey ?: avatarThumbKey,
+        )
     }
 
     private fun LadderRow.fillFrom(profile: ProfileEntity?): LadderRow {
