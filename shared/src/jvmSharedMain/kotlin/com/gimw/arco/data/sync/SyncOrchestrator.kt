@@ -142,6 +142,13 @@ class SyncOrchestrator internal constructor(
         // 清掉重拉。清理后本轮强制走全量，立刻用正确凭据补回真数据。
         var forceNow = force
         if (repairReplicaMatches(gameUid)) forceNow = true
+        // 🔴 2026-10-19：本机一局都没有 ⇒ 强制走全量，别被「无变化就跳过」的探测路径挡掉。
+        //    语义 = 重装 / 换机 / 本地数据被清理；此时用户最需要的就是把历史拉回来，
+        //    而探测只会看到「官方没有新对局」⇒ 跳过 ⇒ 页面一直空白（实测事故）。
+        if (!forceNow && local.countMatches(gameUid) == 0) {
+            ArcoLog.i(TAG, "本机无战绩 ⇒ 强制全量同步（绕过探测/冷却）")
+            forceNow = true
+        }
 
         if (!forceNow) {
             // ── 两段式同步 P1：廉价探测 + 纯决策（数据文档 §10.2 / §10.5.2）──
@@ -492,7 +499,12 @@ class SyncOrchestrator internal constructor(
             CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
         } else {
             val lastRestoreAtMs = settings.lastCloudRestoreAtMs(gameUid).first()
-            if (shouldRestoreFromCloud(true, lastRestoreAtMs, startedMs)) {
+            // 🔴 2026-10-19：**本机一局都没有 ⇒ 必须全量恢复，不能被 12h 节流挡住**。
+            //    语义上「本机无数据」= 重装 / 换机 / 新账号，此时节流毫无意义，只会让用户看到空页面。
+            //    （实测事故：本地清理后该账号数据为 0，而恢复计时刚被写过 ⇒ 12h 内都不会补回来，
+            //      游玩页/段位页一直显示「—」。）
+            val localEmpty = restoreWatermarkBeforeFetch == null
+            if (localEmpty || shouldRestoreFromCloud(true, lastRestoreAtMs, startedMs)) {
                 // 🔴 水位用「抓取前的快照」算，不用当下的 local.maxPlayAt（见方法开头注释）。
                 //    快照为 null ⇒ 本次同步开始时本机一局都没有（重装/换机/新账号）⇒ 全量恢复。
                 val restoreSince = restoreSinceOf(restoreWatermarkBeforeFetch, CLOUD_RESTORE_OVERLAP_SEC)
