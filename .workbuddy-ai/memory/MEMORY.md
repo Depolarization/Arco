@@ -41,7 +41,7 @@
 
 ## 当前状态速览（每次收尾更新这几行）
 
-- 版本：**1.0.4 / versionCode 10**（已交付桌面 `C:\Users\oscur\Desktop\Arco-Windows\`；1.0.2/1.0.3 目录已留档）
+- 版本：**1.0.5 / versionCode 11**（已交付桌面 `C:\Users\oscur\Desktop\Arco-Windows\`；1.0.2~1.0.4 目录已留档）
 - 云侧：天梯分「可达上下界钳位」已上线 · 赛季表守卫已上线 · `arco_admin_upsert_season` 已上线（仅 service_role）· 更新清单 ECDSA 验签已上线且 `.sig` 已发布
 - 运维：`arco-season-sync` 已上线（run 48232937 success），与客户端上报双兜底
 - 待办：`arco-update.json` 仍写 1.0.0（老用户收不到新版提示，需用户点头才发 Release）· `.arco` PBKDF2 提到 60 万轮 · 本机账号 `261958214` 云端 `visible=0` 且 401 写不回去，需重新扫码
