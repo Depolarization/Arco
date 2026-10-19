@@ -291,6 +291,10 @@ class SyncOrchestrator internal constructor(
             .filter { it != exclude }
             .distinct()
 
+    /** 当前活跃凭据对应的 gameUid；无凭据 / 解密失败返回 null。串号护栏专用。 */
+    private suspend fun activeGameUidOrNull(): String? =
+        auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid }
+
     private suspend fun runOnce(
         gameUid: String,
         levelId: String,
@@ -368,6 +372,17 @@ class SyncOrchestrator internal constructor(
         // 「最新对局 − 1 天重叠」（用户 2026-10-17 裁决保持不变），只有「本机当时为空」才走全量。
         val restoreWatermarkBeforeFetch = local.maxPlayAt(gameUid)
 
+        // 🔴🔴 2026-10-19 串号护栏（补强）——**这是云端数据污染的真因**。
+        //    上面那次 `callCredential.uid != gameUid` 校验发生在 `playTime` / `collectionTinyInfo` /
+        //    `collectionList` 这些网络调用**之前**；若期间用户切了账号，`records.gameRecords()` 会改用
+        //    **新账号的凭据**取数据，而落库仍按旧的 `gameUid` 打标签 ⇒
+        //    **一个账号的战绩被记到另一个账号名下**（实测把 A 的 300 局写进了 B）。
+        //    ⇒ 抓取前必须再校验一次身份。
+        if (activeGameUidOrNull() != gameUid) {
+            ArcoLog.e(TAG, "串号护栏（抓取前）拦截：活跃账号已切换，本轮放弃，不抓不写")
+            return SyncOutcome.RetryableFailure("account switched before fetch; aborted", null)
+        }
+
         val gameRecordPage = records.gameRecords(levelId)
         val gameRecords = gameRecordPage.records
 
@@ -416,6 +431,12 @@ class SyncOrchestrator internal constructor(
                 syncedAt = startedMs,
                 cloudSynced = false,
             )
+        }
+        // 🔴 串号护栏（落库前）：抓取本身可能耗时数秒，期间仍可能切号 ⇒ 写本地前再校验一次。
+        //    不一致就把这批数据**整批丢弃**（宁可这轮不同步，也不能把别人的战绩写进我的库）。
+        if (activeGameUidOrNull() != gameUid) {
+            ArcoLog.e(TAG, "串号护栏（落库前）拦截：抓取期间账号已切换，丢弃 ${entities.size} 条")
+            return SyncOutcome.RetryableFailure("account switched during fetch; data discarded", null)
         }
         // IGNORE 冲突行返回 rowId=-1；增量用 count 前后差值（inserted），上行改由 cloudSynced 标记驱动。
         local.appendMatches(entities)
