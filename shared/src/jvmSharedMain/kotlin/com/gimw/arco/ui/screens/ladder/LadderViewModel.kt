@@ -1,17 +1,23 @@
 // 端外天梯展示页 ViewModel（设计 §2.2）：本地 seasons 表出赛季选择器 + 云端 `arco_ladder_ranking` 出榜单。
 // 🔴 本页**不下拉战绩、不触发同步**：[refresh] 只重拉榜单——榜单是社交功能，绝不该牵动备份链路。
 // 🔴 「当前赛季」判据直接复用段位页的 [currentSeasonOf]（同判据，两处数字/选中项必须一致），本类不另写一套。
-// 🔴 昵称/头像（v3，2026-10-18）：云侧 `arco_profiles` 只存「各人自己上报的那条」⇒ 可能为空。
-//    补显分两级，**都只读不写云**（替他人写云会被归属闸 42501 拒）：
+// 🔴 昵称/头像（v3，2026-10-18）：**不在云端**——`arco_ladder_ranking` 只返回
+//    game_uid/score/updated_at，云端不存这两样。展示数据来自
+//    **本地 `profiles` 缓存 + `creator/home_info` 补拉**：
 //      ① 本地 profiles 缓存（同玩者/本人）——同步返回，零网络；
 //      ② 仍缺的查 `creator/home_info`——**分批 + 有限并发**（v4，2026-10-19），
 //         每批结束才一次性刷 UI 并落盘；结果落本地缓存供下次直接用；**后台渐进刷新**，不阻塞首屏。
+//    （补拉只读不写云：替他人写云会被归属闸 42501 拒。）
 // 🔴 v4 修了旧实现的两个病：`.take(20)` 硬上限（26 人里后 6 个永远不解析）
 //    + 串行 await（昵称涓流式出现，像要反复滑才刷新）。现在**没有家数上限**，
 //    并发度 [LADDER_PROFILE_CONCURRENCY]，另有 [ensureProfiles] 兜底轮补漏网的人。
 // 🔴 v5（2026-10-19）stale-while-revalidate：① 先用本地缓存照常显示（陈旧值先用，不闪白）；
-//    ② 缓存超过 [LocalRepository.PROFILE_METADATA_TTL_MS] 的人进重拉名单，且**允许覆盖**行上的旧值
-//    （云侧 v3 不再返回昵称，「行上有昵称」并不代表云端权威）。
+//    ② 缓存超过 [LocalRepository.PROFILE_METADATA_TTL_MS]（现为 **24 小时**，用户 2026-10-19 选定「乙」）
+//    的人进重拉名单，且**允许覆盖**行上的旧值（云侧 v3 不返回昵称，「行上有昵称」并不代表云端权威）。
+// 🔴 v6（2026-10-19）榜单刷新策略 = 方案 B：重入页面**一律不重拉整表**；可见性开关只上行云侧字段 +
+//    本地控制「自己那行」是否渲染（[selfVisible]）；唯一例外 = 从不可见变为可见时补拉一次。
+//    服务端 `arco_ladder_ranking` 的 SQL 是 `WHERE visible = 1`，隐藏期间传 `p_include_uid`
+//    也拿不到自己那行；但只要客户端不重拉，缓存里的旧榜单仍带着自己那行。
 package com.gimw.arco.ui.screens.ladder
 
 import androidx.lifecycle.ViewModel
@@ -26,6 +32,7 @@ import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.ui.screens.rank.currentSeasonOf
@@ -34,10 +41,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -101,6 +111,8 @@ class LadderViewModel(
 
     private val localRepo = LocalRepository()
 
+    private val settings = SettingsPreferences()
+
     private val _seasons = MutableStateFlow<List<SeasonRow>>(emptyList())
     val seasons: StateFlow<List<SeasonRow>> = _seasons.asStateFlow()
 
@@ -128,11 +140,20 @@ class LadderViewModel(
     /** 高亮判据 = 当前账号 gameUid。 */
     val myUid: String? = gameUid
 
+    /**
+     * 🔴 有效可见性 = 云端备份开 ∧ 上榜开（与 MyScreen 的 `ladderEffective` 同口径）。
+     *
+     * 只用于**本地**控制「自己那行」是否渲染 + 判断补拉时机；云侧可见性字段由设置页直连网关上行。
+     * 🔴 初值给 `true`：宁可先显示自己，也不要进页面时闪一下消失。
+     */
+    val selfVisible: StateFlow<Boolean> = combine(
+        settings.cloudBackupEnabled,
+        settings.ladderVisible,
+    ) { backup, ladder -> backup && ladder }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = true)
+
     /** 补拉轮单飞闸：滚到底会反复触发，只允许一个轮次在跑（见 [ensureProfiles]）。 */
     private val profileRoundRunning = AtomicBoolean(false)
-
-    /** 「是否已经取过至少一榜」——[refreshOnReentry] 用它区分首帧与重入。 */
-    private val hasFetchedOnce = AtomicBoolean(false)
 
     init {
         // 赛季源 = 本地 seasons 表全量（设计 §2.2）。列表会随补抓而变，选中项掉出列表时重选。
@@ -151,26 +172,31 @@ class LadderViewModel(
             combine(_selectedSeason, _refreshTicks) { key, ticks -> key to ticks }
                 .collectLatest { (key, _) -> if (key != null) fetch(key) }
         }
+        // 🔴 方案 B：可见性只本地控制「自己那行」是否渲染，重入**不重拉整表**。
+        //    唯一例外 = 从不可见变为可见（false → true）的那一瞬间补拉一次——
+        //    隐藏期间服务端 `WHERE visible = 1` 不会返回自己那行，重新上榜后得补拉才有最新分数/名次。
+        viewModelScope.launch {
+            var last: Boolean? = null
+            selfVisible.distinctUntilChanged().collect { visible ->
+                val previous = last
+                last = visible
+                // 🔴 previous == null = 首帧初值（或首次收集到的持久值），不算上升沿；
+                //    否则每次进页面都会拉一次，等于回到旧的「重入重拉」行为。
+                // 🔴 下降沿（true → false）只把缓存里自己那行本地剔除，**不发任何网络请求**
+                //    （云侧字段由设置页上行；服务端隐藏后本来也查不到自己）。
+                // 🔴 单飞：refresh() 走上面那条 collectLatest 拉取路径，重复触发会取消上一次在飞的请求，
+                //    不会叠出两个并发请求。
+                when {
+                    previous == false && visible -> refresh()
+                    previous == true && !visible -> _rows.update { applySelfVisibility(it) }
+                }
+            }
+        }
     }
 
     /** 下拉刷新 / 错误态重试：**只重拉榜单**，不碰战绩同步（设计 §2.2）。 */
     fun refresh() {
         _refreshTicks.update { it + 1 }
-    }
-
-    /**
-     * 「重新进入本页」时调一次：**首个回合跳过**（初始化那条 `collectLatest` 已经在拉），之后每次重入都刷新。
-     *
-     * 🔴 为什么需要它（2026-10-19 用户真机复测）：底部切 tab 走
-     *    `popUpTo(saveState=true) + restoreState`，本页 ViewModel **不会销毁**，榜单就停在上次结果；
-     *    而「参与端外天梯」是在别的页面改的云侧可见性 ⇒ 切回来不重拉，玩家的行永远不回来。
-     *
-     * 🔴 判据放在 ViewModel 而不是 UI：UI 侧的 `rememberSaveable` 在桌面端切页会丢，
-     *    放这里则「VM 被复用 ⇒ 重入刷新」「VM 被重建 ⇒ init 已拉」，两条路径都正确。
-     */
-    fun refreshOnReentry() {
-        if (hasFetchedOnce.compareAndSet(false, true)) return
-        refresh()
     }
 
     fun selectSeason(key: String) {
@@ -193,7 +219,8 @@ class LadderViewModel(
             )
             // ① 先用本地已缓存的资料即时补显（零网络）。② 仍缺的后台渐进补拉。
             val seeded = applyLocalProfiles(fetched)
-            _rows.value = seeded
+            // 🔴 取到数据之后、写 `_rows` 之前按有效可见性过滤「自己那行」。
+            _rows.value = applySelfVisibility(seeded)
             // 🔴 补拉必须**另起协程**，不能在 fetch 里 await：否则 loading 直到整轮网关调用
             //    全部结束才转 false，用户会盯着菊花等十几秒才看到已经拿到的榜单。
             // 🔴 2026-10-19：闸门从「有缺昵称的」放宽为「**有行**」——本轮多了 stale-while-revalidate，
@@ -207,7 +234,7 @@ class LadderViewModel(
             throw e
         } catch (e: Exception) {
             ArcoLog.w(TAG, "ladder fetch failed", e)
-            _rows.value = emptyList()
+            _rows.value = applySelfVisibility(emptyList())
             _error.value = true
         } finally {
             _loading.value = false
@@ -227,6 +254,19 @@ class LadderViewModel(
         return rows.map { row -> row.fillFrom(known[row.gameUid]) }
     }
 
+    /** 与 UI 的高亮判据 `mine` 同源：`row.gameUid == vm.myUid`。 */
+    private fun LadderRow.isMine(): Boolean = myUid != null && gameUid == myUid
+
+    /**
+     * 🔴 **所有**写 [_rows] 的路径都必须过这里：首榜 / 下拉刷新 / 切赛季 / 补拉批次无一例外，
+     * 否则会出现「刷新后自己又冒出来」。
+     *
+     * 不可见 ⇒ 从列表里本地剔除自己那行（不下云、不发请求）；可见 ⇒ 原样保留。
+     * 🔴 只控制渲染：云侧可见性字段由设置页直连网关上行，本函数不碰网络。
+     */
+    private fun applySelfVisibility(rows: List<LadderRow>): List<LadderRow> =
+        if (selfVisible.value) rows else rows.filterNot { it.isMine() }
+
     /**
      * 后台补拉昵称/头像：**分批 + 批内有限并发**，每批结束一次性刷 UI + 落盘。
      *
@@ -239,11 +279,15 @@ class LadderViewModel(
      * 🔴 不写云端：服务端归属闸只允许上报自己，替他人写会被 42501 拒；结果只落本地缓存。
      * 🔴 单个 uid 失败（`homeInfo` 内部已吞成 null）静默跳过，**不中断整轮**。
      *
+     * 🔴 数据来源：昵称/头像来自**本地 `profiles` 缓存 + `creator/home_info` 补拉**；
+     *    云端不存这两样（`arco_ladder_ranking` 只返回 game_uid/score/updated_at）。
+     *
      * 🔴 2026-10-19 **stale-while-revalidate**：目标集合不再只有「`!hasNickname`」，还包括
-     *    **本地已过 TTL**（[LocalRepository.PROFILE_METADATA_TTL_MS]）的人。
+     *    **本地已过 TTL**（[LocalRepository.PROFILE_METADATA_TTL_MS]，现为 **24 小时**，
+     *    用户 2026-10-19 选定「乙」）的人；过期者会在本轮重新进补拉目标。
      *    用户真机反馈「别人换了头像/昵称，本机永远旧值」——补显分级的第一级（本地缓存）原来永不失效。
-     *    这类人走 [applyRefreshed]（**允许**覆盖行上的旧值），而「云端有昵称的人」仍走 [applyLearned]
-     *    不被覆盖（云端是各人自己上报的，更权威，且 🔴 云侧 v3 其实**不返回**昵称，见下方说明）。
+     *    这类人走 [applyRefreshed]（**允许**覆盖行上的旧值），未命中 TTL 的人仍走 [applyLearned]
+     *    保持原值（行上的旧值只来自更早的本地缓存/补拉；云侧 v3 **不返回**昵称）。
      */
     private suspend fun resolveMissingProfiles(seasonKey: String) {
         val stale = try {
@@ -294,10 +338,12 @@ class LadderViewModel(
             if (_selectedSeason.value != seasonKey) continue
             val byUid = learned.associateBy { it.gameUid }
             _rows.update { current ->
-                current.map { row ->
-                    val profile = byUid[row.gameUid] ?: return@map row
-                    if (row.gameUid in stale) row.applyRefreshed(profile) else row.applyLearned(profile)
-                }
+                applySelfVisibility(
+                    current.map { row ->
+                        val profile = byUid[row.gameUid] ?: return@map row
+                        if (row.gameUid in stale) row.applyRefreshed(profile) else row.applyLearned(profile)
+                    },
+                )
             }
         }
     }
@@ -327,7 +373,7 @@ class LadderViewModel(
         }
     }
 
-    /** 把本轮补拉到的资料贴到行上（云端已有昵称时不让本地缓存覆盖——云端是各人自己报的，更权威）。 */
+    /** 把本轮补拉到的资料贴到行上（行上已有昵称且未过 TTL 时保持原值，交给 [applyRefreshed] 刷新）。 */
     private fun LadderRow.applyLearned(profile: ProfileEntity): LadderRow {
         if (hasNickname) return this
         return copy(
@@ -341,9 +387,9 @@ class LadderViewModel(
      * 「本地已过 TTL ⇒ 这一轮是来刷新它」的贴法：**无条件**写入昵称/头像。
      *
      * 🔴 为什么不能沿用 [applyLearned] 的 `if (hasNickname) return this`：
-     *    云侧 v3 的 `arco_ladder_ranking` **已经不带昵称了**（`arco_profiles` 只由各人自己上报，
-     *    LEFT JOIN 出来常常是空），所以行上的 `hasNickname` 绝大多数来自**本地旧缓存**——
-     *    拿它当「云端权威」就会把「刷新」变成「永远不刷新」，正是本单要修的病。
+     *    云侧 v3 的 `arco_ladder_ranking` **已经不带昵称了**，昵称/头像只来自
+     *    **本地 `profiles` 缓存 + `creator/home_info` 补拉**；行上的 `hasNickname` 就是**本地旧缓存**——
+     *    拿它当「权威」就会把「刷新」变成「永远不刷新」，正是本单要修的病。
      *    行上的 nickname 本来就没权威可言：能被 `staleUids` 命中 ⇒ 它要么没昵称、要么已过 TTL。
      *
      * 🔴 只写这三个字段，**不动 avatarFullKey**（LadderRow 上也没有这个字段）。
@@ -357,7 +403,7 @@ class LadderViewModel(
     private fun LadderRow.fillFrom(profile: ProfileEntity?): LadderRow {
         if (profile == null) return this
         val nick = profile.nickname.orEmpty()
-        // 云端已有昵称时不被本地旧缓存覆盖（云端是各人自己报的，更新更权威）。
+        // 行上已有昵称（来自本地缓存）时不拿缓存旧值覆盖；刷新交给 TTL 分支。
         if (hasNickname || nick.isBlank()) return this
         return copy(
             nickname = nick,
