@@ -20,7 +20,7 @@ class DesktopPlatformEnvTest {
         // 🔴 升版时必须三处同步：app/build.gradle.kts（权威）· 本文件断言的
         //    PlatformEnv.desktop 常量 · desktop/build.gradle.kts 的 arcoVersionName。
         assertEquals("1.0.2", env.versionName)
-        assertEquals(5, env.versionCode)
+        assertEquals(8, env.versionCode)
     }
 
     @Test
