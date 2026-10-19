@@ -16,11 +16,11 @@ class DesktopPlatformEnvTest {
     fun platformContractValues() {
         val env = DesktopPlatformEnv()
         assertEquals("windows", env.platformName)
-        // 裁决③：复用 Android :app 的版本号（1.0.3 / 9）。
+        // 裁决③：复用 Android :app 的版本号（1.0.4 / 10）。
         // 🔴 升版时必须三处同步：app/build.gradle.kts（权威）· 本文件断言的
         //    PlatformEnv.desktop 常量 · desktop/build.gradle.kts 的 arcoVersionName。
-        assertEquals("1.0.3", env.versionName)
-        assertEquals(9, env.versionCode)
+        assertEquals("1.0.4", env.versionName)
+        assertEquals(10, env.versionCode)
     }
 
     @Test

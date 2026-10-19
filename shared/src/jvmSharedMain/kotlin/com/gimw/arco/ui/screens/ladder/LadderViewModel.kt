@@ -177,7 +177,9 @@ class LadderViewModel(
         //    隐藏期间服务端 `WHERE visible = 1` 不会返回自己那行，重新上榜后得补拉才有最新分数/名次。
         viewModelScope.launch {
             var last: Boolean? = null
-            selfVisible.distinctUntilChanged().collect { visible ->
+            // 🔴 不要加 `.distinctUntilChanged()`：StateFlow 本身已按值去重，再套一层会被 Kotlin
+            //    判为 deprecated 并**当错误**（`Applying 'distinctUntilChanged' to StateFlow has no effect`）。
+            selfVisible.collect { visible ->
                 val previous = last
                 last = visible
                 // 🔴 previous == null = 首帧初值（或首次收集到的持久值），不算上升沿；
