@@ -128,6 +128,9 @@ class LadderViewModel(
     /** 补拉轮单飞闸：滚到底会反复触发，只允许一个轮次在跑（见 [ensureProfiles]）。 */
     private val profileRoundRunning = AtomicBoolean(false)
 
+    /** 「是否已经取过至少一榜」——[refreshOnReentry] 用它区分首帧与重入。 */
+    private val hasFetchedOnce = AtomicBoolean(false)
+
     init {
         // 赛季源 = 本地 seasons 表全量（设计 §2.2）。列表会随补抓而变，选中项掉出列表时重选。
         viewModelScope.launch {
@@ -150,6 +153,21 @@ class LadderViewModel(
     /** 下拉刷新 / 错误态重试：**只重拉榜单**，不碰战绩同步（设计 §2.2）。 */
     fun refresh() {
         _refreshTicks.update { it + 1 }
+    }
+
+    /**
+     * 「重新进入本页」时调一次：**首个回合跳过**（初始化那条 `collectLatest` 已经在拉），之后每次重入都刷新。
+     *
+     * 🔴 为什么需要它（2026-10-19 用户真机复测）：底部切 tab 走
+     *    `popUpTo(saveState=true) + restoreState`，本页 ViewModel **不会销毁**，榜单就停在上次结果；
+     *    而「参与端外天梯」是在别的页面改的云侧可见性 ⇒ 切回来不重拉，玩家的行永远不回来。
+     *
+     * 🔴 判据放在 ViewModel 而不是 UI：UI 侧的 `rememberSaveable` 在桌面端切页会丢，
+     *    放这里则「VM 被复用 ⇒ 重入刷新」「VM 被重建 ⇒ init 已拉」，两条路径都正确。
+     */
+    fun refreshOnReentry() {
+        if (hasFetchedOnce.compareAndSet(false, true)) return
+        refresh()
     }
 
     fun selectSeason(key: String) {

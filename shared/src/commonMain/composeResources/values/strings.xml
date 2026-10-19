@@ -111,8 +111,11 @@
     <!-- ── S1-UI · 我的页「云端同步」（spec §1.4 重写）：频率档位与「立即同步」下架，只留云端备份开关 ── -->
     <string name="my_section_cloud_sync">云端同步</string>
     <string name="my_cloud_backup_title">云端备份</string>
-    <string name="my_cloud_backup_on_summary">开启后自动备份到云端，可跨设备恢复。</string>
-    <string name="my_cloud_backup_off_summary">关闭后数据仅存本机；云端备份与端外天梯参与将停用。</string>
+    <!-- 🔴 2026-10-19 用户真机复测：开/关两段描述**长度必须接近**。
+         原「开」18 字 / 「关」26 字 ⇒ 关闭时换行成两行，整张卡片高度跳一下（开关时布局抖动）。
+         现在两段都是 16 字、同一行，切换时高度恒定；信息量不变（关＝不上云也不上榜）。 -->
+    <string name="my_cloud_backup_on_summary">数据自动备份到云端，可跨设备恢复。</string>
+    <string name="my_cloud_backup_off_summary">数据仅存本机，不上云也不上榜。</string>
 
     <!-- ── M6 · 空/错态补全：W-03 久未同步提醒（≥21天）+ W-12 KDA 口径脚注 ── -->
     <string name="home_stale_sync_body">已有 %1$d 天未同步。官方仅保留最近约 30 天的逐局战绩，超过后无法找回。</string>

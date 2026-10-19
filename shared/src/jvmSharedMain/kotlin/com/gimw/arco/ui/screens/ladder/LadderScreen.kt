@@ -19,6 +19,13 @@
 //     水平内边距下放到行内部（见 [LadderRowItem]）。
 //   · 赛季弹层**不标「（已结束）」**，且赛季**按时间倒序**（最新在最上，越早越靠下）。
 //
+// 🔴 2026-10-19 二次真机复测（v5）四条：
+//   · 弹层里「已选中」用**对钩**（与「我的」页账号列表同一图标），不用奖杯（奖杯是赛季语义，不是选中语义）。
+//   · **头部卡的赛季名与弹层里的赛季名逐字相同**——去掉「（已结束）」后缀，两处不再一个说一个不说。
+//   · **名次数字左右边距相等**：行首留白与「名次→头像」间距都取 `ArcoSpacing.lg`。
+//   · 段位徽标放大到**与 ID/UID 两行堆叠等高**（bodyLarge 24 + bodySmall 16 = 40dp），段位名同步升一档；
+//     **分隔线满屏宽**（不再左缩进到文字起点）。
+//
 // 🔴 下拉刷新只重拉榜单（[LadderViewModel.refresh]），**不触发战绩同步**——与首页那枚刷新不是一回事。
 // 🔴 段位名与星一律走 `domain/rank.locate` 本地换算，不信服务端文案。
 package com.gimw.arco.ui.screens.ladder
@@ -42,6 +49,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Leaderboard
@@ -109,15 +117,28 @@ private val RANK_COLUMN_WIDTH = 28.dp
 /** 榜单头像直径：比「我的」页账号行（48dp）小一档，保持列表密度。 */
 private val LADDER_AVATAR_SIZE = 40.dp
 
-/** 段位徽标直径：列表密度下一档即可（旁边紧跟段位名文字，徽标只做视觉锚点）。 */
-private val LADDER_TIER_BADGE_SIZE = 20.dp
+/**
+ * 段位徽标直径（v5）。
+ *
+ * 🔴 2026-10-19 用户裁决：「段位图标和段位名称宽高适当加大，和游玩页个人信息卡片中类似，
+ *    高度与 ID 和 UID 纵向堆叠的高度一致」。
+ *    与右侧文字块**严格等高**：`bodyLarge` 行高 24dp + `bodySmall` 行高 16dp = **40dp**
+ *    （游玩页 `ProfileBadgeSize = 36.dp` 是 titleSmall 20 + bodySmall 16 的口径，本页两行字更大）。
+ */
+private val LADDER_TIER_BADGE_SIZE = 40.dp
 
 /** 行的水平内容边距。🔴 v4 起它**不再是** LazyColumn 的 contentPadding，而是行内边距——底色才能满屏宽。 */
 private val LADDER_ROW_H_PADDING = ArcoSpacing.lg
 
-/** 分隔线左缩进：与行内文字起点对齐（行边距 + 名次列宽 + 间距 + 头像直径 + 间距）。 */
-private val LADDER_DIVIDER_INSET =
-    LADDER_ROW_H_PADDING + RANK_COLUMN_WIDTH + ArcoSpacing.md + LADDER_AVATAR_SIZE + ArcoSpacing.md
+/**
+ * 名次列与头像之间的额外间距（v5）。
+ *
+ * 🔴 2026-10-19 用户裁决：「排名序号的左右边距应该和当前段位名称的右边距相同」。
+ *    行左留白 = [LADDER_ROW_H_PADDING] = lg(16)；名次是在固定宽列里**居中**的，
+ *    故数字左右各有一份等宽的内空 ⇒ 只要「名次→头像」间距也等于 lg，两侧留白即相等。
+ *    基准间距是 [Arrangement.spacedBy] 给的 md(12)，这里补差 `lg - md = xs(4)`。
+ */
+private val LADDER_RANK_TRAILING_EXTRA = ArcoSpacing.xs
 
 /** 滚到距底部还有这么多行时触发一轮资料补拉（兜底轮，见 [LadderViewModel.ensureProfiles]）。 */
 private const val LADDER_TAIL_TRIGGER_ROWS = 3
@@ -149,6 +170,13 @@ private fun LadderContent(vm: LadderViewModel) {
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val selectedSeason = seasons.firstOrNull { it.key == selected }
     val listState = rememberLazyListState()
+
+    // 🔴 2026-10-19 二次复测：**重新进入本页时自动重拉一次榜单**。
+    //    根因：底部切 tab 用的是 `popUpTo(saveState=true) + restoreState` ⇒ 本页 ViewModel **不销毁**，
+    //    榜单停在上次的结果里。而「参与端外天梯」开关在别处（我的页）改的是云侧可见性，
+    //    切回来不重拉就永远看不到自己重新上榜——真机上表现成「开了开关，我的行还是不见了」。
+    //    [LadderViewModel.refreshOnReentry] 内部用「是否已取过一次」判断：首帧交给 init，重入才刷新。
+    LaunchedEffect(Unit) { vm.refreshOnReentry() }
 
     // 🔴 兜底轮：滑到接近底部再补一轮昵称/头像（补首轮漏掉/超时的人）。
     //    [LadderViewModel.ensureProfiles] 自身单飞 + 幂等，这里只管「什么时候提示一下」。
@@ -213,8 +241,8 @@ private fun LadderContent(vm: LadderViewModel) {
                             mine = row.gameUid == vm.myUid,
                         )
                         if (index != rows.lastIndex) {
+                            // 🔴 v5：**满屏宽**，不再左缩进到文字起点（2026-10-19 用户裁决）。
                             HorizontalDivider(
-                                modifier = Modifier.padding(start = LADDER_DIVIDER_INSET),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             )
                         }
@@ -265,12 +293,10 @@ private fun SeasonHeaderCard(season: SeasonRow?, onClick: () -> Unit) {
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    // 🔴 2026-10-19 裁决：弹层列表里**不标**「（已结束）」（时间倒序已说明先后），
-                    //    但**头部卡保留**——卡片是「当前正在看哪一榜」的唯一常驻指示，
-                    //    选到历史赛季时若不标，玩家会把旧榜单误读成当前榜单（信息不对称，得在主位补回来）。
-                    text = season?.let {
-                        it.label + if (it.ended) stringResource(Res.string.ladder_season_ended_suffix) else ""
-                    } ?: stringResource(Res.string.ladder_title),
+                    // 🔴 2026-10-19 二次裁决：头部卡的赛季名与弹层里的赛季名**逐字相同**（都是 `label`）。
+                    //    弹层早已按「时间倒序」表达先后，再在卡片上标「（已结束）」就是同一件事两套说法；
+                    //    卡片的责任只是「我在看哪一榜」，把赛季名说清楚就够了。
+                    text = season?.label ?: stringResource(Res.string.ladder_title),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -357,8 +383,10 @@ private fun SeasonSheetRow(label: String, subtitle: String?, selected: Boolean, 
             }
         }
         if (selected) {
+            // 🔴 2026-10-19 二次裁决：用**对钩**表示「已选中」（与「我的」页账号列表同一个图标）。
+            //    此前用的奖杯是**赛季语义**（第一名/冠军），放在「当前看哪一榜」上会读成「这榜的冠军」。
             Icon(
-                Icons.Outlined.EmojiEvents,
+                Icons.Outlined.Check,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
@@ -435,6 +463,8 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
         // 名次：前三名用主色 + 加粗，其余次级色。🔴 只染数字，不改背景。
+        // 🔴 v5：右侧补 4dp（lg − md），让「数字→头像」间距与行左留白（lg）相等——
+        //    数字在固定列里居中，左右内空等宽，所以两侧视觉留白因此相等。
         Text(
             text = rank.toString(),
             style = MaterialTheme.typography.titleSmall.tabularNumbers(),
@@ -442,7 +472,10 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
             color = if (podium) scheme.primary else scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            modifier = Modifier.width(RANK_COLUMN_WIDTH),
+            // padding 写在 width 之前 = 外扩：列宽仍是 RANK_COLUMN_WIDTH，额外间距落在它右侧。
+            modifier = Modifier
+                .padding(end = LADDER_RANK_TRAILING_EXTRA)
+                .width(RANK_COLUMN_WIDTH),
         )
 
         // 头像：昵称缺省时也画（按 avatarType 兜底占位图），绝不出现空白圆圈或自造色块。
@@ -473,6 +506,7 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
         }
 
         // 段位：图标 + 名称同一行，纵向居中。
+        // 🔴 v5：徽标放大到与左侧两行文本堆叠等高（40dp），段位名同步升一档（bodySmall → bodyMedium）。
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.xs),
@@ -480,7 +514,7 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
             RankBadge(tier = located.tier, size = LADDER_TIER_BADGE_SIZE)
             Text(
                 text = stringResource(Res.string.rank_hero_tier_star, tierNameOf(located.tier), located.star),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
             )

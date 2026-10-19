@@ -272,17 +272,26 @@ private fun CloudSyncCard(currentUid: String?) {
     val ladderVisible by prefs.ladderVisible.collectAsStateWithLifecycle(initialValue = true)
     val ladderEffective = backupEnabled && ladderVisible
 
+    // 🔴 2026-10-19 用户真机复测（bug）：关掉「云端备份」再打开，「参与端外天梯」界面显示为开，
+    //    但玩家自己那一行**从榜单里消失了**（实测云侧 `arco_ladder_scores.visible` 停在 0）。
+    //    根因：云侧可见性只在**用户亲手拨那个开关**时才写；关备份时被强制下榜（写 0），
+    //          再开备份时 `ladderVisible` 偏好仍是 true ⇒ 界面直接显示「开」，**没人把 1 写回去**，
+    //          于是「界面说在榜、云端说不在榜」的裂缝会一直留着。
+    //    修法：把「云侧应该是什么」收敛成**有效值**这一个来源——有效值一变就发布一次；
+    //          `LaunchedEffect` 在首次进入本页时也会跑一次 ⇒ 顺带把历史上已经裂开的状态自愈。
+    //    🔴 幂等：服务端是 `UPDATE ... SET visible = $1`，重复发同一个值无副作用。
+    LaunchedEffect(ladderEffective) {
+        SyncOrchestrator.get().setLadderVisibility(ladderEffective)
+    }
+
     SectionCard(title = stringResource(Res.string.my_section_cloud_sync)) {
         // 「云端备份」总闸：整行点击切换，Switch 自身不接收点击（照「忽略完成对局」行范式）。
-        // 🔴 spec §2.5：从开切到关时顺手补一次下榜 RPC——把已在榜的行撤下（可见性专线，不等下次同步）。
+        // 🔴 下榜 RPC **不写在这里**：它跟着 `ladderEffective` 的变化走（见上面的 LaunchedEffect），
+        //    否则「关备份下榜 / 开备份回榜」只有前半段有实现——那正是本次 bug 的来源。
         Row(
             Modifier.fillMaxWidth()
                 .clickable {
-                    scope.launch {
-                        val next = !backupEnabled
-                        prefs.setCloudBackupEnabled(next)
-                        if (!next) SyncOrchestrator.get().setLadderVisibility(false)
-                    }
+                    scope.launch { prefs.setCloudBackupEnabled(!backupEnabled) }
                 }
                 .semantics {
                     role = Role.Switch
@@ -313,11 +322,8 @@ private fun CloudSyncCard(currentUid: String?) {
         Row(
             Modifier.fillMaxWidth()
                 .clickable(enabled = backupEnabled) {
-                    scope.launch {
-                        val next = !ladderVisible
-                        prefs.setLadderVisible(next)
-                        SyncOrchestrator.get().setLadderVisibility(next)
-                    }
+                    // 只写「用户选了什么」；云侧发布统一由 ladderEffective 的 LaunchedEffect 做。
+                    scope.launch { prefs.setLadderVisible(!ladderVisible) }
                 }
                 .semantics {
                     role = Role.Switch
@@ -327,12 +333,15 @@ private fun CloudSyncCard(currentUid: String?) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val muted = !backupEnabled
+            // 🔴 2026-10-19 用户真机复测：置灰时**只有标题变淡、描述没变**，读起来像「标题禁用、描述有效」。
+            //    标题与描述必须同一档透明度，整行才像一个不可用的整体。
+            val mutedAlpha = 0.38f
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(Res.string.my_ladder_visible_title),
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (muted) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = mutedAlpha)
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
@@ -343,7 +352,11 @@ private fun CloudSyncCard(currentUid: String?) {
                         else Res.string.my_ladder_visible_summary,
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (muted) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = mutedAlpha)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
             Switch(checked = ladderEffective, onCheckedChange = null, enabled = backupEnabled)
