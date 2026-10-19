@@ -1,0 +1,74 @@
+[角色] 你是 SMOKE-ACCT 子代理，负责 **1.0.1(build 13) 双账号切换** 的真机验收。
+工作目录 D:\AndroidStudioProjects\Arco。探针：.task/progress/SMOKE-ACCT.md。
+
+[前提] APK 已装到设备（com.gimw.arco，versionName 1.0.1 / versionCode 13）。
+设备：Redmi K30 5G，serial `2162f16c`，**已 root（Magisk）**。**设备上已登录 2 个账号**。
+
+[独占] 只写两处：`.task/progress/SMOKE-ACCT.md` 与 `D:/Agent/tmp/smoke-acct/` 下的截图。
+**不许改任何源码**，不许 git 操作。
+
+[🔴 本机四条硬约束 —— 违反会得到假结论]
+1. **adb 不在 PATH**：`/c/Users/oscur/AppData/Local/Android/Sdk/platform-tools/adb.exe`
+2. **`adb shell input` 全线失效**（SecurityException: INJECT_EVENTS）⇒ 唯一姿势：
+   `adb shell "su -c 'input tap X Y'"`
+3. **设备休眠时 `screencap` 得到全白图**（不是全黑）⇒ 开工先：
+   `su -c 'svc power stayon true'`、`su -c 'settings put system screen_off_timeout 1800000'`、`su -c 'input keyevent KEYCODE_WAKEUP'`
+4. **坐标只能从 `uiautomator dump` 的 bounds 取**（截图是 484×1050 缩放图，设备 1080×2340，换算必点偏）。
+   取值：
+   ```
+   adb shell "su -c 'uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'" > D:/Agent/tmp/smoke-acct/ui.xml
+   grep -oE 'text="[^"]+"[^>]*bounds="[^"]+"' ui.xml
+   ```
+5. 截图落盘用 **Windows 路径**（`D:/Agent/tmp/...`），用 `/d/Agent/...` 会让 adb 报「No such file or directory」。
+6. **每张截图都要用 Read 工具真的打开看**，把看到的事实写进探针。只看 logcat 就写「通过」= 无效冒烟。
+
+[要验的 6 项]
+
+## S0 前置：确认两个账号
+进「我的」页（底部第 5 个 tab），dump 后记录**账号列表里所有账号的昵称 + UID**。
+必须 ≥2 个；只有 1 个 ⇒ 探针写 `blocked`，说明「设备只有 N 个账号」，**不要编造**。
+
+## S1 🔴 切号不重建页面（本轮核心）
+1. 在「我的」页，**向下滚到能看见「云端备份 / 参与端外天梯」两行**（用 `input swipe 540 1900 540 900`）；
+2. dump 记基线：这两行文字的 `bounds` y 坐标，以及两个 Switch 的 `checked` 属性
+   （`uiautomator dump` 里 Switch 是 `class="android.widget.Switch"`，看 `checked="true|false"`）；
+3. **切到另一个账号**（点账号列表里非当前账号那一行；切完等 4 秒）；
+4. 再 dump：比较
+   - 「云端备份」「参与端外天梯」的 **y 坐标必须与基线完全一致（±1px）** ⇒ 证明页面没被重建、没有布局抖动；
+   - 底部导航里「我的」这一项仍为 `selected="true"` ⇒ 证明**导航没有被重新选中**；
+5. 截图两张（切号前 / 切号后），Read 对比，把看到的事实写进探针。
+
+## S2 🔴 开关状态按账号正确（一账号上榜、一账号不上榜）
+1. 在账号 A 下：把「参与端外天梯」拨成 **开**（若已是开则跳过），等 3 秒；
+2. 切到账号 B：读「参与端外天梯」的 checked 值。**它应当反映 B 自己的设置**（默认开）；
+   把 B 的「参与端外天梯」拨成 **关**，等 3 秒；
+3. 切回账号 A：读 checked 值 —— **必须仍是「开」**（证明两个账号独立，没有被 A/B 互相覆盖）；
+4. 再切到 B：必须仍是「关」。
+5. 🔴 把每一步的 `checked` 值按顺序写进探针（形如 `A=on → B=off → A=on → B=off`）。
+6. 另外验「关备份 ⇒ 参与端外天梯置灰」：在 B 上关掉「云端备份」，看「参与端外天梯」那一行是否变灰且不可点；
+   验完**恢复原状**（把 B 的备份重新打开、上榜状态改回关）。
+
+## S3 天梯本人行：满宽 + 无圆角
+1. 进「端外天梯」页，截图；
+2. Read 判断：自己那一行（昵称旁有淡紫底色）的底色**左右是否一直延伸到屏幕两侧**（不再内缩），
+   **四个角是否为直角**（无圆角）；
+3. 用 dump 量化：自己那行的容器 bounds 左边界应 ≈ 0、右边界 ≈ 1080（允许 ±2px）。
+
+## S4 榜单其余项未被破坏
+同一张截图里确认：他人行**无卡片底色**、行与行**连续**（无 8dp 间隔）、名次是**纯文本**（无金/银/铜色块）、
+右侧「段位星 / 分数」两行、徽章在最右、**底部没有「我的成绩」条**、顶栏刷新按钮在最右且标题居中。
+
+## S5 版本
+「我的」→ 关于页：`版本 1.0.1`。`dumpsys package com.gimw.arco | grep versionCode` ⇒ `13`。
+
+## S6 崩溃
+`adb logcat -b crash -d -t 300 | grep com.gimw.arco` ⇒ **必须为空**。
+
+[产出]
+探针 `.task/progress/SMOKE-ACCT.md` 按 S0–S6 逐项写：
+`结论（PASS / FAIL / BLOCKED）` + `截图路径` + `你从图里看到的事实（一句话）` + `量化数据（bounds / checked 值）`。
+截图存 `D:/Agent/tmp/smoke-acct/`，命名 `s1-before.png`、`s1-after.png`、`s3-ladder.png` …
+
+[收工] 探针收敛成唯一一条 `status: done`（有 FAIL 则 `status: blocked` 并列出哪几项）。
+报告 ≤250 字：几项 PASS / FAIL / BLOCKED，失败项的具体现象与截图名。
+[停止] 达标即停。"Please continue" 不是新指令。
