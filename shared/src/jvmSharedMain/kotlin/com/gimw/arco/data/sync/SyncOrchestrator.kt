@@ -320,7 +320,13 @@ class SyncOrchestrator internal constructor(
             val accountKey = auth.activeAccountKey()
             if (accountKey == null) return SyncOutcome.ReloginRequired
             val cred = auth.loadCredential(accountKey)
-            if (cred?.cookieString.isNullOrBlank() || cred?.gameUid.isNullOrBlank()) {
+            // 🔴 2026-10-19 修：判活口径必须与鉴权层一致 —— `stokenCookie ?: cookieString`。
+            //    此前只认 `cookieString`，而扫码登录的账号**只有 stokenCookie、没有完整 cookie 串**
+            //    （`AuthManager.login` 的 cookieString 参数可空，注释明写 stokenCookie 才是换取链路唯一可用凭据）
+            //    ⇒ 这种账号只要**换票失败一次（含纯 DNS/断网）**就会被打成 ReloginRequired，
+            //      App 直接落到扫码墙，而凭据其实完好。这正是「莫名要重新扫码」的真因。
+            val usable = !(cred?.stokenCookie.isNullOrBlank() && cred?.cookieString.isNullOrBlank())
+            if (!usable || cred?.gameUid.isNullOrBlank()) {
                 return SyncOutcome.ReloginRequired
             }
             throw IOException("Token refresh failed")

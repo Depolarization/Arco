@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.gimw.arco.data.local.entity.ProfileEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -42,9 +43,81 @@ interface ProfileDao {
      * 「有可用资料」的 uid：nickname 非空。补源判据必须用这个而不是 [uidList]——
      * home_info 无 f4 时会产出 nickname=null 的残行（见 CreatorHomeInfo 兜底分支），
      * 用全量 uid 集合判「已补过」会把残行当已补 ⇒ 该 uid 永远不再问 home_info。
+     *
+     * 🔴 **2026-10-19 起追加 TTL**：只有「新鲜」的资料才算「已补过」，
+     *    超过 [LocalRepository.PROFILE_METADATA_TTL_MS]（7 天）的会重新进补拉目标
+     *    ⇒ 别人改了昵称/头像，本机不会永远停在旧值（用户真机反馈的病根之一）。
+     *
+     * 🔴 **阈值在 SQL 里算**（`strftime('%s','now')` = 库内当前 epoch 秒 ×1000 转毫秒）：
+     *    本方法的两个调用点（`PeerRepository.android` / `PeerRepository.desktop` 的 RoomPeerStore）
+     *    是**无参**调用，属既有接线不可改；而 Room `@Query` 只吃编译期常量字符串、无法插值常量。
+     *    ⇒ 字面量 **604800000** 必须与 `LocalRepository.PROFILE_METADATA_TTL_MS` 恒等，
+     *    该不变量由 `ProfileDaoTtlTest` 断言兜底（改了常量忘了改 SQL 会红）。
+     *    `fetchedAt` 口径 = **毫秒**（2026-10-19 统一；此前 PeerRepository 写秒、其余写毫秒 ⇒ 混用）。
      */
-    @Query("SELECT gameUid FROM profiles WHERE nickname IS NOT NULL")
+    @Query(
+        "SELECT gameUid FROM profiles WHERE nickname IS NOT NULL " +
+            "AND fetchedAt IS NOT NULL " +
+            "AND fetchedAt >= (CAST(strftime('%s','now') AS INTEGER) * 1000 - 604800000)"
+    )
     suspend fun uidsWithData(): List<String>
+
+    /**
+     * [uidsWithData] 的**显式阈值**形态：阈值由调用方给（毫秒），可被单测逐条钉住。
+     *
+     * 🔴 用 `uidsWithDataBefore` 而不是 [uidsWithData] 的场合 = 调用方自己算得出「当前时刻」的地方
+     *    （天梯页 / 单测）；平台接线的 RoomPeerStore 拿不到阈值，仍走无参版。
+     */
+    @Query(
+        "SELECT gameUid FROM profiles WHERE nickname IS NOT NULL " +
+            "AND (fetchedAt IS NULL OR fetchedAt < :staleBeforeMs)"
+    )
+    suspend fun uidsWithDataBefore(staleBeforeMs: Long): List<String>
+
+    /**
+     * 「该刷新的人」：天梯页 stale-while-revalidate 的目标集合。
+     *
+     * 🔴 三个条件是**或**关系：`nickname IS NULL`（从来没拿到过）/ `fetchedAt IS NULL`（残行，没有抓取时刻）
+     *    / `fetchedAt < :staleBeforeMs`（抓到过但已过 TTL）。三种都得重问 home_info。
+     */
+    @Query(
+        "SELECT gameUid FROM profiles WHERE nickname IS NULL " +
+            "OR fetchedAt IS NULL OR fetchedAt < :staleBeforeMs"
+    )
+    suspend fun staleUids(staleBeforeMs: Long): List<String>
+
+    /**
+     * 🔴 peer 刷新**只覆盖这四个字段**，绝不碰 avatarFullKey（本人的完整资料要用它）。
+     *
+     * 起因：`insertIgnore` + 「补过一次就不再问」两个机制叠加 ⇒ 别人改了昵称/头像，本机**永远**旧值。
+     * 修法不能是把 insert 改成 REPLACE/upsert——那会连本机自己的 `avatar_full_key` 一起抹掉
+     * （首页大图就靠它）。所以拆成「IGNORE 建行 + 逐条 UPDATE 可变字段」。
+     */
+    @Query(
+        "UPDATE profiles SET nickname = :nickname, avatarType = :avatarType, " +
+            "avatarThumbKey = :avatarThumbKey, fetchedAt = :fetchedAt WHERE gameUid = :gameUid"
+    )
+    suspend fun refreshPeerFields(
+        gameUid: String,
+        nickname: String?,
+        avatarType: Int?,
+        avatarThumbKey: String?,
+        fetchedAt: Long?,
+    )
+
+    /**
+     * 先 IGNORE 插（没有就建行、且不破坏本机已有行的 full_key），再逐条刷新可变字段。
+     *
+     * 🔴 调用方保证传入行的 `nickname` 非空（LadderViewModel 侧 `nick.isBlank()` 已 continue，
+     *    `homeInfoToProfile` 无昵称直接返回 null）⇒ `refreshPeerFields` 不会把已有昵称抹成 null。
+     */
+    @Transaction
+    suspend fun upsertPeerProfiles(profiles: List<ProfileEntity>) {
+        insertIgnore(profiles)
+        profiles.forEach {
+            refreshPeerFields(it.gameUid, it.nickname, it.avatarType, it.avatarThumbKey, it.fetchedAt)
+        }
+    }
 
     // 首页个人信息卡：与 level_stats 同一口径，返回单行 List 而非可空 Flow（Room 的可空 Flow 支持不作依赖假设）。
     @Query("SELECT * FROM profiles WHERE gameUid = :gameUid LIMIT 1")

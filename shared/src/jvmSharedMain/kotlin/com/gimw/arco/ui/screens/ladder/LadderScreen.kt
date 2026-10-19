@@ -26,6 +26,12 @@
 //   · 段位徽标放大到**与 ID/UID 两行堆叠等高**（bodyLarge 24 + bodySmall 16 = 40dp），段位名同步升一档；
 //     **分隔线满屏宽**（不再左缩进到文字起点）。
 //
+// 🔴 2026-10-19 三次裁决（v6，仅行内右侧版式）：
+//   · **段位名在左、徽标在右**。顺序决定对齐：整块右对齐时只有「固定的那条边」能全列对齐 ——
+//     `[徽标][名]` 固定的是名右缘（名越长徽标越靠左，正是用户报的错位）；`[名][徽标]` 固定的是徽标右缘。
+//   · 徽标 **40 → 32dp**（v5 的 40dp 是「徽标在文本右侧」时的口径；成为整行最右元素后 40dp 右边缘过重）。
+//   · 昵称不会与段位名挤在一起：昵称列 weight(1f) + 省略号，间距恒为 12dp。
+//
 // 🔴 下拉刷新只重拉榜单（[LadderViewModel.refresh]），**不触发战绩同步**——与首页那枚刷新不是一回事。
 // 🔴 段位名与星一律走 `domain/rank.locate` 本地换算，不信服务端文案。
 package com.gimw.arco.ui.screens.ladder
@@ -118,14 +124,13 @@ private val RANK_COLUMN_WIDTH = 28.dp
 private val LADDER_AVATAR_SIZE = 40.dp
 
 /**
- * 段位徽标直径（v5）。
+ * 段位徽标直径（v6）。
  *
- * 🔴 2026-10-19 用户裁决：「段位图标和段位名称宽高适当加大，和游玩页个人信息卡片中类似，
- *    高度与 ID 和 UID 纵向堆叠的高度一致」。
- *    与右侧文字块**严格等高**：`bodyLarge` 行高 24dp + `bodySmall` 行高 16dp = **40dp**
- *    （游玩页 `ProfileBadgeSize = 36.dp` 是 titleSmall 20 + bodySmall 16 的口径，本页两行字更大）。
+ * 🔴 2026-10-19 三次裁决：**徽标挪到最右侧、尺寸收回 32dp**。
+ *    v5 曾放大到 40dp「与 ID/UID 两行堆叠等高」，但那是徽标排在**文本右侧**时的口径；
+ *    改版后徽标成为整行最右元素，40dp 会让右边缘视觉过重 ⇒ 32dp 与头像(40dp) 形成层级。
  */
-private val LADDER_TIER_BADGE_SIZE = 40.dp
+private val LADDER_TIER_BADGE_SIZE = 32.dp
 
 /** 行的水平内容边距。🔴 v4 起它**不再是** LazyColumn 的 contentPadding，而是行内边距——底色才能满屏宽。 */
 private val LADDER_ROW_H_PADDING = ArcoSpacing.lg
@@ -505,19 +510,24 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
             )
         }
 
-        // 段位：图标 + 名称同一行，纵向居中。
-        // 🔴 v5：徽标放大到与左侧两行文本堆叠等高（40dp），段位名同步升一档（bodySmall → bodyMedium）。
+        // 段位：🔴 v6 段位名在左、徽标在右（整行最右元素）。
+        // 为什么顺序决定对齐：整块右对齐时，**固定的那条边**才是全列对齐的依据。
+        //   v5 是 [徽标][段位名] ⇒ 固定的是段位名右缘 ⇒ 段位名越宽（「传奇 10 星」比「传奇 9 星」宽一个数字）
+        //   徽标越靠左，整列错位。
+        //   v6 是 [段位名][徽标] ⇒ 固定的是**徽标右缘**（= 行内边距），徽标宽是常量 ⇒ **徽标列绝对对齐**。
+        // 昵称不会被挤到：昵称列是 weight(1f) + 省略号 ⇒ 段位名变宽时被压缩的是昵称，
+        //   而「昵称 ↔ 段位名」的间距恒为 12dp（Arrangement.spacedBy），不会「靠太近」。
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.xs),
         ) {
-            RankBadge(tier = located.tier, size = LADDER_TIER_BADGE_SIZE)
             Text(
                 text = stringResource(Res.string.rank_hero_tier_star, tierNameOf(located.tier), located.star),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
             )
+            RankBadge(tier = located.tier, size = LADDER_TIER_BADGE_SIZE)
         }
     }
 }

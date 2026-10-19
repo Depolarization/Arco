@@ -16,7 +16,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.platform.appContextOf
+
+private const val TAG = "ArcoCredential"
 
 /**
  * 凭据加密存储：Android Keystore 内的 AES-256-GCM 对称密钥 + SharedPreferences 密文。
@@ -26,8 +29,9 @@ import com.gimw.arco.platform.appContextOf
  *   AndroidKeyStore 对称密钥本身不可导出，代码从不读取其 encoded 形式。
  * - 按账户隔离：每个 accountKey 一把独立密钥、一条独立密文。accountKey 是 UID/stoken 的
  *   SHA-256 派生值，所以别名和文件名都不含明文身份信息。
- * - 读取失败（密钥被清除、密文被篡改、Keystore 不可用）一律安全降级为「未登录」：
- *   清掉该账户残留条目并返回 null，不崩溃、不返回明文。
+ * - 读取失败一律安全降级为「未登录」（不崩溃、不返回明文）。🔴 2026-10-19 起**只有真正不可恢复**的
+ *   两种情况才清理条目（Keystore 里这把密钥已不存在 / 明文负载解析不出）；解密异常与写盘失败
+ *   **保留密文**，让下一次（密钥就绪 / 磁盘恢复后）仍有机会恢复登录态。
  * - 全类不写任何日志，异常只保留控制流，避免凭据明文进 logcat。
  *
  * 🔴 W3b：本类是 [CredentialStore] 契约的 Android actual，逻辑与迁移前逐字一致；仅改类名并实现接口。
@@ -145,20 +149,24 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
 
     // ---- 持锁内部实现（save/load/clearUgcToken 已在 mutex 临界区内，调用它们不得再加锁）----
 
-    /** 加密写整条；失败清理该账户残留（登录 / 续期语义）。必须在持锁时调用。 */
+    /**
+     * 加密写整条。失败**不再清理任何东西**（2026-10-19 改）。
+     *
+     * 🔴 原先两条失败分支都 `deleteEntries()`，理由是「避免密文存在但不可用」。
+     *    但 `SharedPreferences.commit()` 对**一次 Editor 的多个 put 是原子的**：
+     *    返回 false 意味着盘上的 iv/ct 这对键**没被改动** ⇒ 仍是写失败前那条**完整有效**的凭据。
+     *    在这种情况下删掉它，等于「一次写盘抖动 = 永久登出」，用户在扫码墙上再也回不来。
+     *    Keystore 临时不可用同理：密文还在，下次拿到密钥仍能解。
+     * ⇒ 失败只如实返回 false，让上层按「这次没存上」处理；真正的不可恢复（密钥已不存在 /
+     *   负载解析不出）仍由 [loadLocked] 清理。
+     */
     private fun saveLocked(credential: StoredCredential): Boolean = try {
-        if (!writeCipherLocked(credential)) {
-            // 同步写盘失败：可能只落了半条，清掉该账户残留，避免「密文存在但不可用」。
-            deleteEntries(credential.accountKey)
-            false
-        } else {
-            true
-        }
+        writeCipherLocked(credential)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        // Keystore 不可用 / 写入失败：绝不落明文，也不把内部异常抛给 UI。
-        deleteEntries(credential.accountKey)
+        // Keystore 不可用 / 写入失败：绝不落明文，也不把内部异常抛给 UI，更不动盘上旧密文。
+        ArcoLog.w(TAG, "凭据落盘失败（保留盘上旧密文）：${e.javaClass.simpleName}")
         false
     }
 
@@ -214,8 +222,11 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // AEADTagMismatch / Keystore 异常：降级为未登录。
-            deleteEntries(key)
+            // 🔴 2026-10-19 改：**解密失败不再删密文**。
+            //    AEADTagMismatch / Keystore 临时不可用都会落到这里；前者若真是损坏，下次照样失败（无害），
+            //    后者是瞬时的（例如刚开机 Keystore 尚未就绪）⇒ 删了就永久丢掉登录态，代价远大于留一份坏数据。
+            //    真正的不可恢复（密钥已不存在）在上面的 `existingKey == null` 分支处理，那里删是对的。
+            ArcoLog.w(TAG, "凭据解密失败（保留密文，下次重试）：${e.javaClass.simpleName}")
             null
         }
     }

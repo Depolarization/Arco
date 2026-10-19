@@ -48,8 +48,27 @@ class LocalRepository(private val database: ArcoDatabase) {
         database.matchDao().insertAll(matches)
     }
 
+    /**
+     * peer 资料落库：**IGNORE 建行 + 刷新可变字段**（昵称/头像类型/缩略头像/抓取时刻）。
+     *
+     * 🔴 不能退回纯 `insertIgnore`：那正是「别人改了昵称头像、本机永远旧值」的病根。
+     *    也不能退回 `upsert`(REPLACE)：会把本机自己的 `avatar_full_key` 抹掉（首页大图靠它）。
+     */
     suspend fun insertPeerProfiles(profiles: List<ProfileEntity>) = withContext(Dispatchers.IO) {
-        database.profileDao().insertIgnore(profiles)
+        database.profileDao().upsertPeerProfiles(profiles)
+    }
+
+    /**
+     * 补源判据（带参形态）：「有昵称**且**仍在 TTL 内」的 uid = 算「已经补过」的。
+     * 只有新鲜的才算补过 ⇒ 过期的会重新进补拉目标（[com.gimw.arco.data.peers.PeerStore] 的无参版同义）。
+     */
+    suspend fun freshProfileUids(staleBeforeMs: Long): List<String> = withContext(Dispatchers.IO) {
+        database.profileDao().uidsWithDataBefore(staleBeforeMs)
+    }
+
+    /** 「该刷新的人」：没昵称 / 没抓取时刻 / 已过 TTL。天梯页 stale-while-revalidate 用。 */
+    suspend fun staleProfileUids(staleBeforeMs: Long): List<String> = withContext(Dispatchers.IO) {
+        database.profileDao().staleUids(staleBeforeMs)
     }
 
     suspend fun latestLevelStat(gameUid: String): LevelStatEntity? =
@@ -179,6 +198,18 @@ class LocalRepository(private val database: ArcoDatabase) {
         withContext(Dispatchers.IO) {
             database.matchDao().maxPlayAt(gameUid)
         }
+
+    companion object {
+        /**
+         * peer 资料缓存 TTL（**毫秒**）= 7 天：超过即视为过期，重新查 `creator/home_info`。
+         *
+         * 🔴 口径统一：`profiles.fetchedAt` 一律存**毫秒**（2026-10-19 统一；此前 PeerRepository 写秒、
+         *    SyncOrchestrator/LadderViewModel 写毫秒 ⇒ 混用会让任何 TTL 比较失真一千倍）。
+         * 🔴 本常量与 `ProfileDao.uidsWithData()` 的 SQL 字面量 `604800000` **必须恒等**
+         *    （Room `@Query` 只吃编译期常量字符串，插不进来），由 `ProfileDaoTtlTest` 断言兜底。
+         */
+        const val PROFILE_METADATA_TTL_MS: Long = 7L * 24 * 3600 * 1000
+    }
 }
 
 /**

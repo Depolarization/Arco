@@ -9,6 +9,9 @@
 // 🔴 v4 修了旧实现的两个病：`.take(20)` 硬上限（26 人里后 6 个永远不解析）
 //    + 串行 await（昵称涓流式出现，像要反复滑才刷新）。现在**没有家数上限**，
 //    并发度 [LADDER_PROFILE_CONCURRENCY]，另有 [ensureProfiles] 兜底轮补漏网的人。
+// 🔴 v5（2026-10-19）stale-while-revalidate：① 先用本地缓存照常显示（陈旧值先用，不闪白）；
+//    ② 缓存超过 [LocalRepository.PROFILE_METADATA_TTL_MS] 的人进重拉名单，且**允许覆盖**行上的旧值
+//    （云侧 v3 不再返回昵称，「行上有昵称」并不代表云端权威）。
 package com.gimw.arco.ui.screens.ladder
 
 import androidx.lifecycle.ViewModel
@@ -193,7 +196,10 @@ class LadderViewModel(
             _rows.value = seeded
             // 🔴 补拉必须**另起协程**，不能在 fetch 里 await：否则 loading 直到整轮网关调用
             //    全部结束才转 false，用户会盯着菊花等十几秒才看到已经拿到的榜单。
-            if (seeded.any { !it.hasNickname }) {
+            // 🔴 2026-10-19：闸门从「有缺昵称的」放宽为「**有行**」——本轮多了 stale-while-revalidate，
+            //    「有昵称但已过 TTL」的人也要重问 home_info，光看 hasNickname 会漏掉整类。
+            //    放宽**不增加网关流量**：真正没活干时 [resolveMissingProfiles] 会算完目标集合直接返回。
+            if (seeded.isNotEmpty()) {
                 ensureProfiles()
             }
         } catch (e: CancellationException) {
@@ -222,7 +228,7 @@ class LadderViewModel(
     }
 
     /**
-     * 后台补拉缺失的昵称/头像：**分批 + 批内有限并发**，每批结束一次性刷 UI + 落盘。
+     * 后台补拉昵称/头像：**分批 + 批内有限并发**，每批结束一次性刷 UI + 落盘。
      *
      * 🔴 **没有家数上限**（v4）：旧实现的 `.take(20)` 会让 26 人榜的后 6 人**永远**是占位头像。
      *    「不打一百次网关」那个顾虑改用**并发度**控制（[LADDER_PROFILE_CONCURRENCY]），而不是砍人数。
@@ -232,10 +238,24 @@ class LadderViewModel(
      * 🔴 只在仍是当前选中赛季时才写 `_rows`（切榜后旧榜的结果不许回流覆盖新榜）。
      * 🔴 不写云端：服务端归属闸只允许上报自己，替他人写会被 42501 拒；结果只落本地缓存。
      * 🔴 单个 uid 失败（`homeInfo` 内部已吞成 null）静默跳过，**不中断整轮**。
+     *
+     * 🔴 2026-10-19 **stale-while-revalidate**：目标集合不再只有「`!hasNickname`」，还包括
+     *    **本地已过 TTL**（[LocalRepository.PROFILE_METADATA_TTL_MS]）的人。
+     *    用户真机反馈「别人换了头像/昵称，本机永远旧值」——补显分级的第一级（本地缓存）原来永不失效。
+     *    这类人走 [applyRefreshed]（**允许**覆盖行上的旧值），而「云端有昵称的人」仍走 [applyLearned]
+     *    不被覆盖（云端是各人自己上报的，更权威，且 🔴 云侧 v3 其实**不返回**昵称，见下方说明）。
      */
     private suspend fun resolveMissingProfiles(seasonKey: String) {
+        val stale = try {
+            localRepo.staleProfileUids(System.currentTimeMillis() - LocalRepository.PROFILE_METADATA_TTL_MS).toSet()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "staleProfileUids failed", e)
+            emptySet()
+        }
         val targets = _rows.value
-            .filter { !it.hasNickname }
+            .filter { !it.hasNickname || it.gameUid in stale }
             .map { it.gameUid }
             .distinct()
         if (targets.isEmpty()) return
@@ -265,6 +285,7 @@ class LadderViewModel(
             if (learned.isEmpty()) continue
 
             // 落盘 + 刷 UI 都按批做一次（单 uid 失败只少一条，不牵连整批）。
+            // 🔴 insertPeerProfiles = IGNORE 建行 + 刷新昵称/头像/缩略图/抓取时刻，**不动** avatarFullKey。
             try {
                 localRepo.insertPeerProfiles(learned)
             } catch (e: Exception) {
@@ -273,7 +294,10 @@ class LadderViewModel(
             if (_selectedSeason.value != seasonKey) continue
             val byUid = learned.associateBy { it.gameUid }
             _rows.update { current ->
-                current.map { row -> byUid[row.gameUid]?.let { row.applyLearned(it) } ?: row }
+                current.map { row ->
+                    val profile = byUid[row.gameUid] ?: return@map row
+                    if (row.gameUid in stale) row.applyRefreshed(profile) else row.applyLearned(profile)
+                }
             }
         }
     }
@@ -282,8 +306,9 @@ class LadderViewModel(
      * 兜底轮：再补一轮缺失资料（补首轮漏掉/超时的人）。**幂等 + 单飞**，可反复调。
      *
      * 🔴 单飞：滚到底/反复触发只允许一个补拉轮在跑（`compareAndSet` 抢占，结束必释放）。
-     * 🔴 幂等：命中目标只取「`_rows` 里仍没有昵称」的人——上一轮补到的已进 `_rows` 且已落本地缓存，
-     *    下一轮不会再打网络；仍失败的才会被重试（这正是兜底轮存在的意义）。
+     * 🔴 幂等：命中目标只取「`_rows` 里仍没有昵称」**或**「本地已过 TTL」的人——上一轮补到的已进 `_rows`
+     *    且已落本地缓存（`fetchedAt` 刷成当前时刻 ⇒ 不再是 stale），下一轮不会再打网络；
+     *    仍失败的才会被重试（这正是兜底轮存在的意义）。
      * 🔴 没有选中赛季时直接返回（无从判断「当前榜」是谁）。
      */
     fun ensureProfiles() {
@@ -302,7 +327,7 @@ class LadderViewModel(
         }
     }
 
-    /** 把本轮补拉到的资料贴到行上（云侧已有昵称时不让本地缓存覆盖——云端是各人自己报的，更权威）。 */
+    /** 把本轮补拉到的资料贴到行上（云端已有昵称时不让本地缓存覆盖——云端是各人自己报的，更权威）。 */
     private fun LadderRow.applyLearned(profile: ProfileEntity): LadderRow {
         if (hasNickname) return this
         return copy(
@@ -311,6 +336,23 @@ class LadderViewModel(
             avatarThumbKey = profile.avatarThumbKey ?: avatarThumbKey,
         )
     }
+
+    /**
+     * 「本地已过 TTL ⇒ 这一轮是来刷新它」的贴法：**无条件**写入昵称/头像。
+     *
+     * 🔴 为什么不能沿用 [applyLearned] 的 `if (hasNickname) return this`：
+     *    云侧 v3 的 `arco_ladder_ranking` **已经不带昵称了**（`arco_profiles` 只由各人自己上报，
+     *    LEFT JOIN 出来常常是空），所以行上的 `hasNickname` 绝大多数来自**本地旧缓存**——
+     *    拿它当「云端权威」就会把「刷新」变成「永远不刷新」，正是本单要修的病。
+     *    行上的 nickname 本来就没权威可言：能被 `staleUids` 命中 ⇒ 它要么没昵称、要么已过 TTL。
+     *
+     * 🔴 只写这三个字段，**不动 avatarFullKey**（LadderRow 上也没有这个字段）。
+     */
+    private fun LadderRow.applyRefreshed(profile: ProfileEntity): LadderRow = copy(
+        nickname = profile.nickname.orEmpty(),
+        avatarType = profile.avatarType ?: avatarType,
+        avatarThumbKey = profile.avatarThumbKey ?: avatarThumbKey,
+    )
 
     private fun LadderRow.fillFrom(profile: ProfileEntity?): LadderRow {
         if (profile == null) return this

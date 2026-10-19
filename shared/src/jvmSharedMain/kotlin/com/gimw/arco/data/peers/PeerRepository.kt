@@ -17,7 +17,13 @@ interface PeerStore {
     suspend fun saveMatches(rows: List<MatchEntity>)
     suspend fun saveProfiles(rows: List<ProfileEntity>)
 
-    /** 本地已有资料的 uid 集合：补源只打「还没有资料」的那些，不重复要 home_info。 */
+    /**
+     * 本地**新鲜**资料的 uid 集合：补源只打「没有资料或资料已过 TTL」的那些。
+     *
+     * 🔴 2026-10-19 起语义收紧为「**只有新鲜的才算补过**」（TTL = `LocalRepository.PROFILE_METADATA_TTL_MS`，7 天）。
+     *    旧语义是「所有已存 uid」⇒ 补过一次就永远不再问 home_info ⇒ 别人改了昵称/头像本机永远旧值。
+     * 🔴 实现侧（RoomPeerStore）走 `ProfileDao.uidsWithData()`，阈值在 SQL 里算 ⇒ 本接口保持无参。
+     */
     suspend fun knownProfileUids(): Set<String>
 }
 
@@ -44,19 +50,24 @@ class PeerRepository(
         if (!result.ok) return
         // 🔴 R11：排除本机全部凭据账号（不止当前账号）——本机其他账号的同秒行不是「同玩」。
         val peers = result.rows.filter { it.gameUid !in selfUids }
-        val now = System.currentTimeMillis() / 1000L
-        store.saveMatches(peers.map { publicRowToMatchEntity(it, now) })
-        val fromView = peers.mapNotNull { publicRowToProfile(it, now) }
+        // 🔴 单位分家（2026-10-19）：match 表 `syncedAt` 口径是**秒**（全库同口径，别一起改）；
+        //    profiles `fetchedAt` 口径是**毫秒**（TTL 比较要用毫秒，此前这里写秒 ⇒ 混用）。
+        val nowSec = System.currentTimeMillis() / 1000L
+        val nowMs = System.currentTimeMillis()
+        store.saveMatches(peers.map { publicRowToMatchEntity(it, nowSec) })
+        val fromView = peers.mapNotNull { publicRowToProfile(it, nowMs) }
         store.saveProfiles(fromView)
-        val filled = fetchMissingProfiles(peers.map { it.gameUid }, fromView, now)
+        val filled = fetchMissingProfiles(peers.map { it.gameUid }, fromView, nowMs)
         if (filled.isNotEmpty()) store.saveProfiles(filled)
     }
 
     private suspend fun fetchMissingProfiles(
         peerUids: List<String>,
         alreadyStored: List<ProfileEntity>,
-        nowSec: Long,
+        nowMs: Long,
     ): List<ProfileEntity> {
+        // 🔴 known = 「新鲜且有昵称」的 uid + 本轮视图刚建出来的行 ⇒ 已过 TTL 的人**不在** known 里，
+        //    会重新问 home_info；问回来的资料由 store 侧覆盖可变字段（avatarFullKey 不动）。
         val known = store.knownProfileUids() + alreadyStored.map { it.gameUid }
         val targets = peerUids.distinct().filterNot { it in known }.take(MAX_PEER_PROFILE_FETCHES)
         return targets.mapNotNull { uid ->
@@ -68,7 +79,7 @@ class PeerRepository(
             } catch (e: Exception) {
                 null
             } ?: return@mapNotNull null
-            homeInfoToProfile(uid, info, nowSec)
+            homeInfoToProfile(uid, info, nowMs)
         }
     }
 }
@@ -95,7 +106,7 @@ internal fun publicRowToMatchEntity(r: PublicGameRow, nowSec: Long) = MatchEntit
 )
 
 /** 三样全空 ⇒ 这行没有任何可展示的资料，不建 profile 行。 */
-internal fun publicRowToProfile(r: PublicGameRow, nowSec: Long): ProfileEntity? {
+internal fun publicRowToProfile(r: PublicGameRow, nowMs: Long): ProfileEntity? {
     if (r.nickname == null && r.avatarType == null && r.avatarThumbKey == null) return null
     return ProfileEntity(
         gameUid = r.gameUid,
@@ -103,7 +114,8 @@ internal fun publicRowToProfile(r: PublicGameRow, nowSec: Long): ProfileEntity? 
         avatarType = r.avatarType,
         avatarFullKey = null,
         avatarThumbKey = r.avatarThumbKey,
-        fetchedAt = nowSec,
+        // 🔴 毫秒：与 SyncOrchestrator / LadderViewModel 写 fetchedAt 的口径统一（TTL 比较用）。
+        fetchedAt = nowMs,
     )
 }
 
@@ -112,9 +124,10 @@ internal fun publicRowToProfile(r: PublicGameRow, nowSec: Long): ProfileEntity? 
  * 免得回显缺失/不符时把资料挂到别的 uid 上）。🔴 full_key 一律不存——peer 用不到原图。
  *
  * 🔴 昵称为空（官方响应无 f4 的兜底分支）⇒ 返回 null 不建行：这种残行没有任何可展示的资料，
- *    却会进 [PeerStore.knownProfileUids] 把该 uid 判成「已补过」⇒ 之后永远不再问 home_info。
+ *    却会进 [PeerStore.knownProfileUids] 把该 uid 判成「已补过」⇒ 之后不再问 home_info
+ *    （2026-10-19 起该判据还带 TTL 兜底：残行 `fetchedAt` 为空 ⇒ 永远算过期 ⇒ 仍会被重问）。
  */
-internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long): ProfileEntity? {
+internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowMs: Long): ProfileEntity? {
     if (info.nickname == null) return null
     return ProfileEntity(
         gameUid = uid,
@@ -122,7 +135,7 @@ internal fun homeInfoToProfile(uid: String, info: CreatorHomeInfo, nowSec: Long)
         avatarType = info.avatarType,
         avatarFullKey = null,
         avatarThumbKey = info.avatarThumbKey,
-        fetchedAt = nowSec,
+        fetchedAt = nowMs,
     )
 }
 

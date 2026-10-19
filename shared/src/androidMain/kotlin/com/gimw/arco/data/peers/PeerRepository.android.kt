@@ -27,7 +27,10 @@ private class RoomPeerStore(context: Context) : PeerStore {
     }
 
     override suspend fun saveProfiles(rows: List<ProfileEntity>) {
-        database.profileDao().insertIgnore(rows)
+        // 🔴 2026-10-19：必须走 upsertPeerProfiles（IGNORE 建行 + 刷新可变字段），不能用 insertIgnore。
+        //    纯 insertIgnore 在行已存在时**什么都不改** ⇒ PeerRepository 补拉回来的新昵称/头像写不进去，
+        //    天梯页（走 LocalRepository.insertPeerProfiles）能刷新、记录页却永远旧值。
+        database.profileDao().upsertPeerProfiles(rows)
     }
 
     override suspend fun knownProfileUids(): Set<String> =
