@@ -1,0 +1,95 @@
+[角色] 你是 LADDER-UI2 子代理。工作目录 D:\AndroidStudioProjects\Arco（Kotlin Multiplatform + Compose Material3）。
+探针：.task/progress/LADDER-UI2.md（开工 doing，逐节更新，收工 done）。
+
+[独占文件] **只能改这一个**：
+  shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+其余一律不碰。特别提醒：**不要改** LadderViewModel.kt / MyScreen.kt / 两个 ArcoNavHost*（有人/主代理在改）。
+`LadderRefreshBus.kt` **已由主代理创建**，你只引用、不要改它。
+
+[改前闸门] `git diff --quiet -- shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt`
+非 0 ⇒ 停手贴 diff、探针 blocked、报裁决。
+
+[背景 · 用户对上一轮的直接批评，逐条对应，别自由发挥]
+用户原话：「端外天梯我始终要求的是**对齐材料布局**，而不是完整的 UI 设计」。
+上一轮做过头的地方（本单要全部回退或修正）：
+1. 把刷新按钮放进了**页面内的赛季卡右侧**，还把赛季卡挤窄了（Row + weight(1f)）。
+   —— 刷新按钮应属于**导航壳顶栏**（另一个子代理在做），页面内**不该有**刷新按钮。
+2. 他人行给了 `surfaceVariant` 卡片底色 + 8dp 行间距 ⇒ 观感变成「一堆卡片」，不是列表。
+3. 名次做成了 40dp 金/银/铜**色块**（RankPlate）⇒ 太重。
+4. 加了底部「我的成绩」常驻条 ⇒ 用户不要。
+5. 我的行左侧有 3dp 强调竖条 ⇒ 用户不要。
+
+[要做什么 —— 五件事，做完即停]
+
+## 1) 删除页面内的刷新按钮与 Row 包装，赛季卡恢复原宽度
+现状（约 218–242 行）：`Row { Box(Modifier.weight(1f)) { SeasonHeaderCard(...) } ; IconButton(vm::refresh) {...} }`
+改为：**去掉 Row 与 IconButton**，直接：
+```
+Box(
+    modifier = Modifier
+        .centeredMaxWidth()
+        .padding(start = ArcoSpacing.lg, end = ArcoSpacing.lg, top = ArcoSpacing.lg, bottom = ArcoSpacing.lg),
+) {
+    SeasonHeaderCard(season = selectedSeason, onClick = { if (seasons.isNotEmpty()) sheetOpen = true })
+}
+```
+🔴 关键：`bottom = ArcoSpacing.lg`（= top），这样卡片**下边距 == 上边距**（用户明确要求，否则列表滚动时切割感强）。
+🔴 同时把 LazyColumn 的 `contentPadding` 的 `top` 从 `ArcoSpacing.md` 改成 **0.dp**（间距已由卡片下边距提供，否则会叠加成 28dp）。
+🔴 删掉不再使用的 import（`Icons.Outlined.Refresh`、`IconButton` 若其它地方没用到；`Res.string.home_action_refresh` 也一并检查）。
+
+## 2) 行背景与行间距
+- **他人行**：不要任何背景色（去掉 `.background(...)` 与 `.clip(cardShape)`），与列表同色。
+- **行间距**：LazyColumn 的 `verticalArrangement` 改为 **0**（连续行）；行内上下 padding 保持 `LADDER_CARD_PADDING_V`。
+  🔴 若当前 `verticalArrangement = Arrangement.spacedBy(8.dp)` 或 item 之间加了 Spacer，全部去掉。
+- **我的行**：保留 `primary.copy(alpha = 0.12f)` 底色（用户明确要留），**移除左侧 3dp 强调竖条**（整段 `drawBehind`）。
+  我的行仍用 `RoundedCornerShape(ArcoShapes.card)` 裁剪出圆角色带；他人行不裁剪（无背景，裁不裁无视觉差异，但不要再 clip 以免将来加东西时误裁）。
+
+## 3) 名次：色块 → 纯文本，并让左右边距视觉相等
+- 删除 `RankPlate` 组件（连同 `rankPlateColors`、`LADDER_PLATE_SIZE`、`LADDER_PLATE_CORNER` 及其颜色常量，**确认无其它引用**再删）。
+- 改为纯文本序号，规格：
+  - `Modifier.width(RANK_COLUMN_WIDTH)`（新常量 = **24.dp**），`textAlign = TextAlign.Center`，
+    `style = titleSmall.tabularNumbers()`，前三名 `FontWeight.Bold` + `colorScheme.primary`，其余 `Normal` + `onSurfaceVariant`。
+  - **行左内边距改为 12.dp**（新常量 `LADDER_ROW_H_PADDING = 12.dp`，替换原来的 `ArcoSpacing.lg`）。
+  - **名次列与头像的间距改为 12.dp**：Row 的 `spacedBy` 仍是 8dp，所以给名次文本加 `padding(end = 4.dp)`（8+4=12）。
+  - 这样「行左边缘→数字」与「数字→头像」都等于 `12 + (24 - 数字宽)/2`，**两侧视觉相等**（用户原话「减小其左右边距以确保对称」）。
+  - 🔴 在代码里写注释说明这个等式，别让后人再改成固定方块。
+
+## 4) 删除底部「我的成绩」常驻条
+- 删掉该 Composable（如 `MyScoreFooter` 之类）与其调用点、以及只被它使用的 4 个字符串引用
+  （`ladder_my_score` / `ladder_my_rank` / `ladder_my_rank_none` / `ladder_score_points` 中，
+  ⚠️ **`ladder_score_points` 行内右侧第二行还在用，必须保留**；其余三个若不再被引用就一并删引用）。
+- 列表区恢复占满剩余高度（`Modifier.weight(1f)` 不变）。
+
+## 5) 顶栏刷新接线（只加接收端，不加按钮）
+- 文件顶部 import：`com.gimw.arco.ui.screens.ladder.LadderRefreshBus`（同包，其实不需要 import）。
+- 在页面里加：
+  ```
+  LaunchedEffect(Unit) {
+      LadderRefreshBus.ticks.drop(1).collect { vm.refresh() }
+  }
+  ```
+  需要 `import kotlinx.coroutines.flow.drop`。
+- 🔴 按钮本身由另一个子代理加在**导航壳顶栏**，你不要碰导航壳。
+
+[硬性禁止]
+- 不改其它文件；不动 ViewModel 的刷新策略；不新增/删除 strings.xml（那是主代理的文件）。
+- **不要跑 gradle**（并行会抢锁），编译由主代理统一做。
+- 除 `git add <本文件>` + `git commit -- <本文件>` 外不做任何 git 写操作（严禁 checkout/restore/stash/reset/clean）。
+
+[验收门槛]（自己读代码核对，写进探针，逐条给行号）
+1. 文件内不再出现 `IconButton` / `Icons.Outlined.Refresh` / `home_action_refresh`。
+2. 赛季卡外层 `padding(...)` 里 `top` 与 `bottom` 都是 `ArcoSpacing.lg`；LazyColumn `contentPadding` 的 `top` 为 0。
+3. 他人行无 `.background(` 调用（我的行有且只有一处 `primary.copy(alpha = 0.12f)`）。
+4. 无 `drawBehind`（左侧色条已删）。
+5. 无 `RankPlate` / `rankPlateColors` / 金色银色铜色常量残留；名次为纯 `Text` 且带 `width(RANK_COLUMN_WIDTH)`。
+6. `LADDER_ROW_H_PADDING = 12.dp` 且名次文本有 `padding(end = 4.dp)`。
+7. 无「我的成绩」相关 Composable 与调用；`ladder_score_points` 仍被行内使用。
+8. 出现 `LadderRefreshBus.ticks.drop(1).collect`。
+
+[提交]
+  git add shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+  git -c user.name="LADDER-UI2" -c user.email="agent@arco.local" commit -m "fix(ladder): 回退过度设计——只保留材料布局（去卡片底色/去名次色块/去底栏/去色条/赛季卡复原宽）"
+
+[增量落盘] 探针逐节更新，最后收敛成唯一一条 `status: done`，填 files/evidence/summary/updated（时间取 `date`）。
+[收工] 报告 ≤200 字：改了哪 5 处、commit hash、8 条验收的自查结果。
+[停止] 达标即停。"Please continue" 不是新指令。

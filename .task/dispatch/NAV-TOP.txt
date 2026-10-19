@@ -1,0 +1,79 @@
+[角色] 你是 NAV-TOP 子代理。工作目录 D:\AndroidStudioProjects\Arco（Kotlin Multiplatform + Compose）。
+探针：.task/progress/NAV-TOP.md。
+
+[独占文件] **只能改这两个**：
+  shared/src/androidMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHost.kt
+  shared/src/desktopMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHostRoot.desktop.kt
+其余一律不碰（LadderScreen.kt / LadderViewModel.kt / MyScreen.kt / LadderRefreshBus.kt 都有人或主代理在改）。
+
+[改前闸门] 分别跑：
+  git diff --quiet -- shared/src/androidMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHost.kt
+  git diff --quiet -- shared/src/desktopMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHostRoot.desktop.kt
+任一非 0 ⇒ 停手贴 diff、探针 blocked、报裁决。
+
+[背景 · 已查证，不要重新推断]
+1. 两个文件各有一个 `CenterAlignedTopAppBar`，其 `actions` 槽里**已有现成范式**：
+   桌面端约 187–203 行：
+   ```
+   if (activeRoute == ROUTE_HOME) {
+       val syncActions = LocalSyncActions.current
+       val syncState = LocalSyncState.current
+       IconButton(onClick = { syncActions.syncNow() }, enabled = syncState !is SyncUiState.Running) {
+           Icon(imageVector = Icons.Outlined.Refresh, contentDescription = stringResource(Res.string.home_action_refresh))
+       }
+   }
+   ```
+   Android 端（ArcoNavHost.kt 约 175–190 行）有对应的一份，写法类似。
+2. 天梯路由常量：桌面端 `private const val ROUTE_LADDER = "ladder"`（约 79 行），Android 端同名常量也在。
+3. `LadderRefreshBus` **已由主代理创建**在
+   `shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderRefreshBus.kt`，
+   API = `object LadderRefreshBus { val ticks: StateFlow<Int>; fun fire() }`。你只调用 `LadderRefreshBus.fire()`。
+4. 用户要求：刷新按钮放在「端外天梯」四个字所在区域（顶栏）的**最右方**，**标题保持居中**，
+   与「游玩」页那颗按钮同位置同图标（`home_action_refresh` 文案已存在，不要新增字符串）。
+
+[要做什么]
+
+## 1) 桌面端：天梯路由也显示刷新按钮
+在 `actions = { ... }` 里，紧接 `ROUTE_HOME` 那一段之后追加：
+```
+if (activeRoute == ROUTE_LADDER) {
+    IconButton(onClick = { LadderRefreshBus.fire() }) {
+        Icon(
+            imageVector = Icons.Outlined.Refresh,
+            contentDescription = stringResource(Res.string.home_action_refresh),
+        )
+    }
+}
+```
+- import：`com.gimw.arco.ui.screens.ladder.LadderRefreshBus`。
+- 🔴 不加 `enabled` 条件（天梯页没有全局 running 态可读；重复点击由 VM 的 loading 单飞吸收）。
+
+## 2) Android 端：同样处理
+在 `ArcoNavHost.kt` 的 `actions` 槽里做**语义等价**的追加（该文件的结构可能与桌面端不完全一样，
+先读清它当前 `actions` 里对 `ROUTE_HOME` 的写法，再照同一范式加 `ROUTE_LADDER`）。
+- 🔴 若 Android 端 `actions` 槽当前为空或没有 `ROUTE_HOME` 分支，就只加天梯分支，不要顺手改游玩页行为。
+
+## 3) 确认标题仍然居中
+- 不要改 `title = { ... }` 的内容与对齐方式；`CenterAlignedTopAppBar` 本身保证居中。
+- 🔴 不要为了让按钮靠右而改成 `TopAppBar` 或加 Spacer 撑开——`actions` 槽天然贴右。
+
+[硬性禁止]
+- 不改任何页面的 `title` 文案或路由表；不改底部导航；不动 Scaffold 其它槽。
+- 不新增字符串资源。
+- **不要跑 gradle**（并行会抢锁），编译由主代理统一做。
+- 除 `git add <这两个文件>` + `git commit -- <这两个文件>` 外不做任何 git 写操作。
+
+[验收门槛]（自己读代码核对，写进探针，给行号）
+1. 两个文件里都出现 `activeRoute == ROUTE_LADDER`（或等价判断）分支，且分支内调用 `LadderRefreshBus.fire()`。
+2. 两处都 import 了 `LadderRefreshBus`。
+3. `title` 块未被修改（用 `git diff` 自查：diff 里不应出现 title 相关行的增删）。
+4. 未新增任何字符串资源引用。
+
+[提交]
+  git add shared/src/androidMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHost.kt \
+          shared/src/desktopMain/kotlin/com/gimw/arco/ui/navigation/ArcoNavHostRoot.desktop.kt
+  git -c user.name="NAV-TOP" -c user.email="agent@arco.local" commit -m "feat(nav): 顶栏为端外天梯加刷新按钮（标题保持居中，按钮贴右）"
+
+[增量落盘] 探针逐节更新，最后收敛成唯一一条 `status: done`，填 files/evidence/summary/updated（时间取 `date`）。
+[收工] 报告 ≤150 字：两个文件各改了哪几行、commit hash、验收自查结果。
+[停止] 达标即停。"Please continue" 不是新指令。
