@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -285,6 +286,8 @@ private fun CloudSyncCard(currentUid: String?) {
     }
 
     SectionCard(title = stringResource(Res.string.my_section_cloud_sync)) {
+        // 🔴 本卡片的高度必须稳定：任何**按条件出现/消失**的内容一律放在卡片最底部并预留高度，
+        //   否则切号时同步状态变化会顶动上方开关，用户会感知为『页面重载 / 开关重新选中』。
         // 「云端备份」总闸：整行点击切换，Switch 自身不接收点击（照「忽略完成对局」行范式）。
         // 🔴 下榜 RPC **不写在这里**：它跟着 `ladderEffective` 的变化走（见上面的 LaunchedEffect），
         //    否则「关备份下榜 / 开备份回榜」只有前半段有实现——那正是本次 bug 的来源。
@@ -362,40 +365,44 @@ private fun CloudSyncCard(currentUid: String?) {
             Switch(checked = ladderEffective, onCheckedChange = null, enabled = backupEnabled)
         }
 
-        // 🔴 2026-10-17（用户报「立即同步出加载但无同步无报错」）：Failed 态此前在本卡零呈现 ⇒
-        // 同步失败完全静默。补一行错误提示（文案复用既有 sync_failed_retry）。
-        if (syncState is SyncUiState.Failed) {
-            Text(
-                stringResource(Res.string.sync_failed_retry),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
-            )
-        }
-
-        // 🔴 2026-10-19 用户真机复测①：云端上行失败是**持久化的旧记录**（CloudResultStore.snapshot），
-        //   过去只靠一次性 Snackbar ⇒ 一旦失败就再也看不到，而 Snackbar 又会跨会话重放旧失败（问题①）。
-        //   改为卡片内**常驻**状态行：成功即自动消失（ok=true / 从未同步过 / 按设置没走云端 ⇒ 都不渲染）。
-        //   文案分级：固定主文案复用既有 sync_failed_retry，原始 message 与错误码以括号补在行末
-        //   （形如「同步失败，请稍后重试（云请求失败（HTTP 500））」）——🔴 不新增任何字符串资源。
+        // 🔴 同步状态行（**本卡片最后一行**，固定最小高度占位）：
+        //   两条失败来源（本机同步 Failed / 云端上行持久化失败）**合并成一条**，只渲染一次 sync_failed_retry，
+        //   避免同时出现两行重复文案；cloudBanner.message 非空时沿用既有括号拼接补在行末（不新增字符串资源）。
+        //   位置必须在所有开关行之后，且用 heightIn(min=…) 预留高度 ⇒ 出现/消失不产生布局位移
+        //   （切号触发新账号同步 Running→Failed 时不再顶动上方开关，消除「页面重载 / 开关重新选中」的错觉）。
         val cloudBanner = cloudFailureBanner(LocalCloudStatus.current.lastUpload)
-        if (cloudBanner is CloudFailureBanner.Show) {
-            val detail = cloudBanner.message.takeIf { it.isNotBlank() }
-            val head = stringResource(Res.string.sync_failed_retry)
-            Text(
-                buildString {
-                    append(head)
-                    if (detail != null) {
-                        append("（")
-                        append(detail)
-                        if (cloudBanner.code != null) append(" #").append(cloudBanner.code)
-                        append("）")
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
-            )
+        val syncFailed = syncState is SyncUiState.Failed
+        val cloudFailed = cloudBanner is CloudFailureBanner.Show
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 28.dp)
+                .padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (syncFailed || cloudFailed) {
+                val shower = cloudBanner as? CloudFailureBanner.Show
+                val detail = shower?.message?.takeIf { it.isNotBlank() }
+                val code = shower?.code
+                val head = stringResource(Res.string.sync_failed_retry)
+                Text(
+                    buildString {
+                        append(head)
+                        if (detail != null) {
+                            append("（")
+                            append(detail)
+                            if (code != null) append(" #").append(code)
+                            append("）")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (syncFailed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
         }
     }
 }
