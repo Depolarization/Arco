@@ -295,9 +295,13 @@ private fun CloudSyncCard(currentUid: String?) {
     //    修法：**不再用 UI 状态派生值去发布**，直接收集两路偏好的 `combine`——它的首帧就是真实值，
     //    不存在「常量初值」这一层。跨组合/跨账号的重复去重由 `SyncOrchestrator.setLadderVisibility`
     //    内部的「已成功发布值」缓存兜底（只缓存成功值，失败仍会重试）。
-    LaunchedEffect(Unit) {
+    // 🔴 2026-10-19 修正（串味）：这里必须 `LaunchedEffect(uid)` 而不是 `(Unit)`。
+    //    用 Unit 时切号不会重启收集，闭包里捕获的是**旧账号**的 uid ⇒ 旧账号的开关值会被发布到
+    //    **当前活跃账号**头上（`setLadderVisibility` 内部按活跃账号取 uid）= 账号数据串味。
+    //    另外把 uid 显式传给发布函数，由它再校验一次「仍是我这个账号」才写。
+    LaunchedEffect(uid) {
         combine(prefs.cloudBackupEnabled(uid), prefs.ladderVisible(uid)) { backup, ladder -> backup && ladder }
-            .collect { effective -> SyncOrchestrator.get().setLadderVisibility(effective) }
+            .collect { effective -> SyncOrchestrator.get().setLadderVisibility(uid, effective) }
     }
 
     SectionCard(title = stringResource(Res.string.my_section_cloud_sync)) {

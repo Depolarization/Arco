@@ -185,7 +185,9 @@ private fun LadderContent(vm: LadderViewModel) {
 
     // 🔴 v8：顶部刷新按钮已移入导航壳顶栏，页面只接信号。
     //    `drop(1)` 跳过 StateFlow 初值，否则每次进入本页都会多刷一次。
-    LaunchedEffect(Unit) {
+    // 🔴 key 必须是 `vm` 而不是 Unit：换账号时本页会拿到新的 ViewModel（key = "ladder_<uid>"），
+    //    若这里锁 Unit，闭包仍持有**旧账号的 VM**，点刷新会去刷上一个账号（串味）。
+    LaunchedEffect(vm) {
         LadderRefreshBus.ticks.drop(1).collect { vm.refresh() }
     }
 
@@ -195,7 +197,7 @@ private fun LadderContent(vm: LadderViewModel) {
 
     // 🔴 兜底轮：滑到接近底部再补一轮昵称/头像（补首轮漏掉/超时的人）。
     //    [LadderViewModel.ensureProfiles] 自身单飞 + 幂等，这里只管「什么时候提示一下」。
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, vm) {
         snapshotFlow {
             val info = listState.layoutInfo
             if (info.totalItemsCount == 0) {

@@ -628,8 +628,15 @@ class SyncOrchestrator internal constructor(
      * best-effort：失败只 [ArcoLog.w]，绝不抛给 UI（本地偏好已经改了，云侧补一次即可）。
      * 🔴 `CancellationException` 显式重抛（同 [reportLadderScores]：`runCatching` 会吞掉协程取消）。
      */
-    suspend fun setLadderVisibility(visible: Boolean) {
-        val gameUid = auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid } ?: return
+    suspend fun setLadderVisibility(gameUid: String, visible: Boolean) {
+        // 🔴 串味闸：发布方必须**显式**告诉我是哪个账号的值。
+        //    若此刻活跃账号已经切成别人，就直接丢弃这次发布——否则会把 A 的开关状态写到 B 头上。
+        //    （切号是异步的：UI 侧的 flow 可能比 `auth` 慢一拍，这个窗口是真实存在的。）
+        val activeUid = auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid } ?: return
+        if (activeUid != gameUid) {
+            ArcoLog.i(TAG, "setLadderVisibility 丢弃：发布方 uid=$gameUid 已不是活跃账号")
+            return
+        }
         // 🔴 2026-10-19 用户指令：**发布控制状态之前，先比对目标状态与当前状态，相同则不发。**
         //    切号会重跑发布点（账号相关状态一起变），不加比对就会每次都发一次 RPC 并触发一轮状态回流，
         //    用户感知为「开关被重新选中 / 页面重载」。
