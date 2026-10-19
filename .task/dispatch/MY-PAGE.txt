@@ -1,0 +1,69 @@
+[角色] 你是 MY-PAGE 子代理。工作目录 D:\AndroidStudioProjects\Arco（Kotlin Multiplatform + Compose）。
+你的探针：.task/progress/MY-PAGE.md（开工 doing，每步更新，收工 done）。
+
+[独占文件] **只能改这一个文件**：
+  shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt
+其它文件一律不碰（LadderScreen / LadderViewModel / strings.xml 都有别人在改）。
+
+[改前闸门] 先跑：
+  git diff --quiet -- shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt
+非 0 ⇒ 停手、贴 diff、探针写 blocked、报裁决。
+
+[背景 · 已定位的根因，不要重新推断]
+用户真机反馈：「切换账号时，我的页面的其他设置项会抖动（视图像重载、按钮重新选中）」。
+已查证根因（**不是**状态被重置，**不是**页面重挂载）：
+- 设置键是全局的（`SettingsPreferences` 不按账号分键），切号不会改变任何设置值；
+- `ArcoNavHostRoot()` 没有按账号加 key，`switchAccount` 也不触发导航 ⇒ 屏幕不重挂载；
+- **真正的原因**：`CloudSyncCard` 里有**两条按条件出现/消失的状态行**：
+  ① `if (syncState is SyncUiState.Failed) { Text(...) }`
+  ② `if (cloudBanner is CloudFailureBanner.Show) { Text(...) }`
+  切号会触发一次新账号同步（`launchSync`）：`Running → Failed`（本机凭据当前被服务端判 401，必现）
+  ⇒ 两条行插入 ⇒ 卡片变高 ⇒ **下方所有开关被顶下去**；同步成功时又缩回 ⇒ 视觉上就是「抖动/重载」。
+  另外这两条在失败时**文案重复**（都是「同步失败，请稍后重试」），会同时出现两行。
+
+[要做什么 —— 三件事，别扩大范围]
+
+## 1) 两条状态行合并成一条
+- 现在 ① 与 ② 各渲染一行 `Res.string.sync_failed_retry`，失败时会显示两遍。
+- 合并规则：只要「同步失败」或「云上行失败」任一成立，就**只渲染一行**。
+  - 主文案统一用 `Res.string.sync_failed_retry`；
+  - 若 `cloudBanner is CloudFailureBanner.Show` 且其 `message` 非空，则按现有做法把
+    `message`（与可选 `code`）以括号补在行末——**沿用现有拼接逻辑**，不要新造文案、不要新增字符串资源。
+- 🔴 合并后必须保留原有语义：`syncState is Failed` 但 `cloudBanner` 不是 Show 时也要能显示。
+
+## 2) 状态行移到卡片最底部，并预留固定高度
+- 位置：移到 `CloudSyncCard` 内容区的**最后**（即「参与端外天梯」那一行之后），
+  保证它出现在/消失时**不会顶动上面任何一个控件**。
+- 预留高度：给状态区一个**固定最小高度**（建议 `Modifier.heightIn(min = 28.dp)`），
+  没有状态时也占位（空白），这样出现/消失**完全不产生布局位移**。
+  🔴 用 `heightIn(min=…)` 而不是 `height(…)`：文案可能换行，固定高度会截断。
+- 状态行左右内边距沿用卡片内其他行（`ArcoSpacing.lg`）。
+
+## 3) 顶部再加一条硬保险（防止将来又有人在上面插条件行）
+- 在 `CloudSyncCard` 的 `SectionCard { ... }` 内部最外层加一句注释，写明：
+  「🔴 本卡片的高度必须稳定：任何**按条件出现/消失**的内容一律放在卡片最底部并预留高度，
+   否则切号时同步状态变化会顶动上方开关，用户会感知为『页面重载 / 开关重新选中』。」
+- 只加注释，不改结构。
+
+[硬性禁止]
+- 不改任何文案字符串（`strings.xml` 有别人在改，且本单不需要新增资源）。
+- 不动 `CloudSyncCard` 之外的任何 Composable（包括账号列表、关于、导出导入区）。
+- 不改同步链路（`SyncOrchestrator` / `AppGate` / `SettingsPreferences`）。
+- **不要跑 gradle**（三个子代理并行会抢锁），编译由主代理统一做。
+- 除 `git add <本文件>` + `git commit -- <本文件>` 外不做任何 git 写操作
+  （严禁 checkout/restore/stash/reset/clean）。
+
+[验收门槛]（自己读代码核对，写进探针）
+1. `CloudSyncCard` 内 `Res.string.sync_failed_retry` 的渲染**只出现 1 处**。
+2. 该渲染位置在所有开关行**之后**（写出它在文件里的行号，以及最后一个开关行的行号）。
+3. 状态区有 `heightIn(min = …)` 之类的最小高度约束。
+4. 出现第 3 条要求的那段警示注释。
+5. `CloudSyncCard` 之外的代码行数变化为 0（用 `git diff` 自查：除本卡片外不应有增删）。
+
+[提交]
+  git add shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt
+  git -c user.name="MY-PAGE" -c user.email="agent@arco.local" commit -m "fix(my): 云端同步状态行合并下移并预留高度，修切号时开关抖动"
+
+[增量落盘] 探针先写骨架，逐节更新，最后收敛成唯一一条 `status: done`，填 files/evidence/summary/updated（时间取 `date`）。
+[收工] 探针 done + 报告 ≤200 字（改了什么、commit hash、验收自查结果）。
+[停止] 达标即停。"Please continue" 不是新指令。

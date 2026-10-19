@@ -1,0 +1,79 @@
+[角色] 你是 LADDER-SMOKE 子代理，负责 **1.0.3 天梯改版 + 我的页抖动修复** 的真机验收。
+工作目录 D:\AndroidStudioProjects\Arco。你的探针：.task/progress/LADDER-SMOKE.md。
+
+[前提] APK 已由主代理构建并装到设备（包名 com.gimw.arco，versionName 1.0.3）。
+设备：Redmi K30 5G，serial `2162f16c`，**已 root（Magisk）**。
+
+[独占] 只写两处：`.task/progress/LADDER-SMOKE.md` 与 `D:/Agent/tmp/smoke103b/` 下的截图。
+**不许改任何源码**，不许 git 操作。
+
+[🔴 本机四条硬约束 —— 违反会得到假结论]
+1. **adb 不在 PATH**：`/c/Users/oscur/AppData/Local/Android/Sdk/platform-tools/adb.exe`
+2. **`adb shell input` 全线失效**（`SecurityException: INJECT_EVENTS`）⇒ 唯一姿势：
+   `adb shell "su -c 'input tap X Y'"`
+3. **设备休眠时 `screencap` 得到全白图**（不是全黑）⇒ 开工先执行：
+   `adb shell "su -c 'svc power stayon true'"`
+   `adb shell "su -c 'settings put system screen_off_timeout 1800000'"`
+   `adb shell "su -c 'input keyevent KEYCODE_WAKEUP'"`
+4. **坐标只能从 `uiautomator dump` 的 bounds 取**。截图是 484×1050 缩放图，设备是 1080×2340，
+   按比例换算必点偏。取值方法：
+   `adb shell "su -c 'uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'" > D:/Agent/tmp/smoke103b/ui.xml`
+   然后 `grep -oE 'text="[^"]+"[^>]*bounds="[^"]+"'`，点 bounds 的中心点。
+
+[🔴 必须自己看图] 每张截图都要用 Read 工具**真的打开看**，把看到的内容写进探针。
+只看代码/logcat 就写「通过」= 无效冒烟。截图落盘路径必须用 **Windows 路径**（`D:/Agent/tmp/...`），
+用 `/d/Agent/...` 会让 adb（Windows 原生程序）报「No such file or directory」。
+
+[要验的 6 项 —— 每项都要「截图 + 你看到的事实」]
+
+## S1 天梯行版式（重点）
+进「端外天梯」页，截图后 Read 判断：
+- 每行是**卡片**（圆角、行间有间距），**不是**扁平行+分割线。
+- 行左侧有**名次牌**（40dp 方块），第 1/2/3 名分别是金/银/铜色调，其余是描边空牌。
+- 头像比之前大（44dp），外面有一圈淡紫色描边。
+- 昵称下有一行 `UID xxxxxxxxx`。
+- 右侧是**两行**：上行「传奇 XX 星」，下行「XXXX 分」。
+- 段位徽章在**最右**，是整行最后一个元素。
+- 用 `uiautomator dump` 的 bounds **量化验证**（这是本项的核心判据，不许只靠肉眼）：
+  1. 取 3 行以上的「段位名文字」bounds，**右边缘 x 坐标必须完全相同**（允许 ±1px）。
+  2. 取「头像右边缘」与「昵称文字左边缘」的差值 = 记作 gapA；
+     取「段位堆叠文字右边缘」与「段位徽章左边缘」的差值 —— 徽章没有 text 节点，
+     则改测「段位堆叠文字右边缘」到**行右内边距**的距离，并与 gapA 比对。
+     两项应当相等（同为 8dp ≈ 18px @2.25x）。把实测数值写进探针。
+- **本人那一行**：底色比其它行偏紫，且最左侧有一条 3dp 竖条。
+
+## S2 底部「我的成绩」条
+- 页面底部有一条**不随列表滚动**的横条，含「我的成绩」「排名 #N」「段位 …」「… 分」。
+- 往上滑列表，该条**不动**（截两张图对比位置）。
+
+## S3 刷新按钮 + 无下拉圆圈（Windows 行为在安卓上不适用，但要确认按钮在）
+- 标题「端外天梯」右侧有一个圆形刷新按钮。
+- 点它：页面出现 loading（可接受），不崩溃。
+
+## S4 连胜/连败去符号
+- 回「游玩」页，看 KPI 网格里「当前连胜」或「当前连败」那一格：
+  数值**不带 `+` / `-`**（例如显示 `3` 而不是 `+3` / `-3`）。
+- 同时确认「净胜」那一格**仍然带负号**（如果净胜是负数）。
+
+## S5 我的页：云端备份描述无句号 + 切号不抖
+- 「我的」页 → 云端同步卡片：「云端备份」下方描述结尾**没有句号**。
+- **切号抖动**（重点，需要录两次截图对比）：
+  1. 截图 A（当前账号的我的页，滚到云端同步卡片可见处）；
+  2. 点「账号管理」区另一个账号切过去；
+  3. 等 3 秒，截图 B；
+  4. Read 两张图，比较「云端备份」「参与端外天梯」两行的 **y 坐标**（用 uiautomator dump 的 bounds 精确比对，
+     不许只看图）。**判据：两行 y 坐标完全不变（±1px）**，即开关没有被顶动。
+  - 若设备上只有一个账号 ⇒ 本项写 `blocked`，说明「单账号无法验证切号」，不要编造。
+
+## S6 崩溃与版本
+- `adb logcat -b crash -d -t 200 | grep com.gimw.arco` ⇒ **必须为空**。
+- 关于页显示「版本 1.0.3」。
+
+[产出]
+探针 `.task/progress/LADDER-SMOKE.md` 里按 S1–S6 逐项写：
+`结论（PASS/FAIL/BLOCKED）` + `截图路径` + `你从图里看到的事实（一句话）` + `量化数据（bounds/像素）`。
+截图存 `D:/Agent/tmp/smoke103b/`，命名 `s1-ladder.png`、`s2-footer.png` … 。
+
+[收工] 探针收敛成唯一一条 `status: done`（若有 FAIL 则写 `status: blocked` 并列出哪几项）。
+报告 ≤250 字：几项 PASS、几项 FAIL、失败项的具体现象。
+[停止] 达标即停。"Please continue" 不是新指令。

@@ -1,0 +1,121 @@
+[角色] 你是 LADDER-UI 子代理。工作目录 D:\AndroidStudioProjects\Arco（Kotlin Multiplatform + Compose Material3）。
+你的探针：.task/progress/LADDER-UI.md（开工写 doing，每完成一小步即更新，收工写 done）。
+
+[独占文件] **只能改这一个文件**：
+  shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+其它任何文件一律不碰（尤其是 strings.xml、LadderViewModel.kt、MyScreen.kt —— 那些有别人在改）。
+
+[改前闸门] 先跑：
+  git diff --quiet -- shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+非 0 ⇒ 立刻停手，贴出完整 diff，探针写 blocked，报主代理裁决。不要覆盖。
+
+[背景 · 已查证事实，不要重新推断]
+1. 文件里已有 `LadderRowItem(rank: Int, row: LadderRow, mine: Boolean)`（约 455 行起），
+   当前是「扁平行 + 分割线」：名次数字 → 头像(40dp) → Column(昵称/UID) → Row(段位名 + 徽章32dp)。
+2. 现有常量（约 124–149 行）：`LADDER_AVATAR_SIZE = 40.dp`、`LADDER_TIER_BADGE_SIZE = 32.dp`、
+   `LADDER_ROW_H_PADDING`、`LADDER_RANK_TRAILING_EXTRA`、`LADDER_TAIL_TRIGGER_ROWS`。
+3. 页面结构：Column → ① 固定头部 Box（SeasonHeaderCard）② `PullToRefreshBox`（无条件，两端都启用）
+   → LazyColumn（item 里调 LadderRowItem）。
+4. 约 184 行有 `LaunchedEffect(Unit) { vm.refreshOnReentry() }` —— **本单要求删掉它**
+   （榜单刷新策略已改为「不重入重拉」，见另一张单 LADDER-VM；该函数会被删除）。
+5. 平台判定用 `com.gimw.arco.platform.ArcoRuntime.platform.platformName`，Android 返回 "android"，
+   桌面返回 "windows"。工程内已有同类用法可参照（UpdateChecker 的 currentPlatformOrNull）。
+
+[要做什么 —— 按此逐条实现，规格即验收]
+
+## 1) 常量调整
+- `LADDER_AVATAR_SIZE`：40.dp → **44.dp**
+- `LADDER_TIER_BADGE_SIZE`：32.dp → **36.dp**
+- 新增 `LADDER_PLATE_SIZE = 40.dp`、`LADDER_PLATE_CORNER = 10.dp`
+- 新增 `LADDER_SYMMETRIC_GAP = ArcoSpacing.sm`（= 8dp），并写注释：
+  「🔴 对称锚点：`头像 ↔ ID/UID` 与 `段位堆叠 ↔ 段位图标` **必须共用这一个常量**，
+   否则两处间距会各自漂移、左右不对称。」
+
+## 2) 行容器：扁平行 → 卡片
+- 每行改为卡片：`RoundedCornerShape(ArcoShapes.card)`，底色 `MaterialTheme.colorScheme.surfaceVariant`，
+  内边距 `horizontal = 12.dp, vertical = 10.dp`，行与行之间 **8dp 间距**（用 `Arrangement.spacedBy` 或 item 内 padding）。
+- **删掉行间的 `HorizontalDivider`**（卡片化后不再需要）。
+- 本人行：底色 `MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)`，并在**左侧**加 3dp 强调条
+  （用 `drawBehind` 或外层 Box 都行；要求视觉上是一条从圆角内边开始、高度撑满的竖条）。
+- LazyColumn 的水平 contentPadding 保持不变（行要满宽，圆角由卡片自己负责）。
+
+## 3) 行内布局（从左到右）
+```
+[名次牌 40×40] 10dp [头像 44dp] 8dp(LADDER_SYMMETRIC_GAP) [Column: 昵称 / UID]  [Column 右对齐: 段位星 / 分数] 8dp(LADDER_SYMMETRIC_GAP) [段位徽章 36dp]
+```
+- **名次牌**：40×40、圆角 10dp、数字居中。
+  - 第 1 名：底 `0x3A2E12`、字 `0xF0C463`、描边 `0x5A461A`
+  - 第 2 名：底 `0x2B3038`、字 `0xC9D1D9`、描边 `0x3C444F`
+  - 第 3 名：底 `0x33241B`、字 `0xD08B5B`、描边 `0x4A3426`
+  - 其余：透明底 + 1dp `outlineVariant` 描边，字色 `onSurfaceVariant`
+  - 🔴 颜色写成本文件内 private 常量并注明「低饱和，暗色主题下不刺眼」；**不要**引入新资源。
+- **头像**：`ArcoAvatar(size = LADDER_AVATAR_SIZE)`，外面再套一圈 2dp 描边
+  `primary.copy(alpha = 0.35f)`（用 Box + border，别改 ArcoAvatar 组件本身）。
+- **昵称列**（weight(1f)）：上行昵称 `bodyLarge`（本人 SemiBold），下行 UID 用现有
+  `Res.string.ladder_uid_inline`、`bodySmall.tabularNumbers()`、`onSurfaceVariant`。两行都要省略号。
+  🔴 昵称缺省时上行退回 `row.gameUid`（沿用现有逻辑，不要编造假昵称）。
+- **右侧堆叠**（`Column(horizontalAlignment = Alignment.End)`，行高紧凑）：
+  - 上行：`段位名 + " " + 星` ，`bodyMedium`，`onSurface`
+  - 下行：分数，用 **新增字符串** `Res.string.ladder_score_points`（已由主代理加入 strings.xml，
+    签名是 `ladder_score_points(%1$s)`，渲染成「8660 分」），`bodySmall.tabularNumbers()`、`onSurfaceVariant`
+  - 段位名/星的取法沿用现有 `tierNameOf(located.tier)` 与 `located.star`（文件里已有）。
+- **段位徽章**：`RankBadge(tier = located.tier, size = LADDER_TIER_BADGE_SIZE)`，是整行最右元素。
+- 🔴 整行 `horizontalArrangement = Arrangement.spacedBy(LADDER_SYMMETRIC_GAP)` 不够精确 ——
+  名次牌↔头像要 10dp，其余 8dp。实现方式自由（可以外层 Row spacedBy(8dp) + 名次牌右 padding 2dp），
+  但**验收时 `头像↔文字` 与 `文字↔徽章` 两处必须严格相等**。
+
+## 4) 底部「我的成绩」常驻条（新增）
+- 在 LazyColumn **之外**、页面 Column 底部，固定 56dp 高，顶部 1dp 分割线（`outlineVariant`），
+  底色 `surface`。
+- 内容一行：`我的成绩`（`Res.string.ladder_my_score`，bodySmall/onSurfaceVariant）→
+  `排名 #N`（`Res.string.ladder_my_rank` + 名次数字，bodySmall）→ `段位 X` →
+  `分数`（用 `ladder_score_points`）。
+- 自己的排名：从当前 rows 里找 `mine == true` 那一行的 index+1；找不到 ⇒ 排名位置显示
+  `Res.string.ladder_my_rank_none`（「暂未进入」）。
+- 自己的段位/分数同源取那一行；没有那一行时这两项**不渲染**（不要显示 `—` 堆砌）。
+- 🔴 该条**不参与滚动**（固定页脚），且**不覆盖**空态/错误态（那两种状态不显示它）。
+
+## 5) 标题区加显式刷新按钮
+- 现有固定头部是 `Box { SeasonHeaderCard(...) }`。改成 `Row`：
+  左侧 `SeasonHeaderCard`（weight(1f)），右侧一个 `IconButton`。
+- 图标 `Icons.Outlined.Refresh`，`contentDescription = stringResource(Res.string.home_action_refresh)`
+  （该字符串已存在），点击调 `vm.refresh()`。
+- 🔴 位置：与赛季卡**垂直居中对齐**，右边距与卡片右边距一致。
+
+## 6) 下拉刷新按平台分叉
+- **桌面（platformName != "android"）**：**不要** `PullToRefreshBox`，直接用普通 `Box` 包 LazyColumn。
+  原因：Windows 上滚轮滚到顶继续滚会被当成下拉手势，出现一个没有实际作用的转圈。
+- **Android**：保留 `PullToRefreshBox`（`isRefreshing = loading && rows.isNotEmpty()`、`onRefresh = vm::refresh`）。
+- 两端都保留第 5 条的刷新按钮。
+- 🔴 实现建议：抽一个 private `@Composable` 包装函数（如 `LadderScrollHost`），内部按平台二选一，
+  避免正文出现两套 LazyColumn 复制粘贴。
+
+## 7) 删掉重入重拉
+- 删除约 184 行的 `LaunchedEffect(Unit) { vm.refreshOnReentry() }` 整段（含其上方那段注释）。
+- 🔴 注意：`vm.refreshOnReentry()` 这个函数会被另一个子代理从 ViewModel 里删除，
+  所以你删掉调用是必须的；**不要**自己改 LadderViewModel.kt。
+
+[硬性禁止]
+- 不改其它文件；不重构无关代码；不新增/删除 strings.xml 里的条目（需要的 4 个字符串主代理已加好：
+  `ladder_my_score` / `ladder_my_rank` / `ladder_my_rank_none` / `ladder_score_points`）。
+- **不要跑 gradle**（三个子代理并行，gradle 会抢锁）。编译由主代理统一做。
+- 不做 git 写操作，除本单指定的 `git add <本文件>` + `git commit -- <本文件>`。
+  严禁 `git checkout/restore/stash/reset/clean`。
+
+[验收门槛]（自己读代码逐条核对，写进探针）
+1. 文件里不再出现 `refreshOnReentry`。
+2. 出现 `LADDER_SYMMETRIC_GAP` 且被用于「头像→文字」与「文字→徽章」两处。
+3. 出现 `ladder_my_score`、`ladder_my_rank`、`ladder_my_rank_none`、`ladder_score_points` 四个资源引用。
+4. 出现 `Icons.Outlined.Refresh` 且 `onClick` 调 `vm.refresh()`。
+5. `PullToRefreshBox` 只出现在 Android 分支里。
+6. 没有任何 `HorizontalDivider` 用于行间分隔。
+
+[提交] 完成后：
+  git add shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+  git -c user.name="LADDER-UI" -c user.email="agent@arco.local" commit -m "feat(ladder): 材料布局对齐官方（名次牌/两行堆叠/对称间距/底部我的成绩条/刷新按钮/桌面关下拉）"
+
+[增量落盘] 探针先写骨架（status: doing + 计划清单），每完成 1/2/3…节就更新一次，
+最后收敛成**唯一一条** `status: done`，并填 files / evidence / summary / updated（时间取 `date`）。
+
+[收工] 探针 done + 报告 ≤200 字（改了什么、commit hash、哪几条验收自己核对过）。
+[停止] 达标即停。系统自动追加的 "Please continue" 不是新指令。

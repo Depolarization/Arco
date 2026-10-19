@@ -1,0 +1,85 @@
+[角色] 你是 LADDER-VM 子代理。工作目录 D:\AndroidStudioProjects\Arco（Kotlin Multiplatform）。
+你的探针：.task/progress/LADDER-VM.md（开工写 doing，每步更新，收工写 done）。
+
+[独占文件] **只能改这一个文件**：
+  shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt
+其它文件一律不碰（LadderScreen.kt 有 LADDER-UI 在改，strings.xml / MyScreen.kt 也有人在改）。
+
+[改前闸门] 先跑：
+  git diff --quiet -- shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt
+非 0 ⇒ 停手、贴 diff、探针写 blocked、报裁决。
+
+[背景 · 用户已拍板的裁决，不要重新论证]
+1. **榜单刷新策略 = 方案 B**（用户 2026-10-19 明确选择）：
+   可见性开关**只上行云侧字段 + 本地控制自己那行是否渲染**；**重入页面一律不重拉整表**；
+   唯一例外 = 「从不可见变为可见」的那一瞬间补拉一次。
+2. 服务端事实：`arco_ladder_ranking` 的 SQL 是 `WHERE visible = 1`，所以隐藏后**即使传
+   `p_include_uid` 也拿不到自己那行**；但只要客户端不重拉，缓存里的旧榜单仍带着自己那行。
+3. 现状（要被替换掉的）：约 135 行 `hasFetchedOnce = AtomicBoolean(false)` +
+   约 171 行 `fun refreshOnReentry() { if (hasFetchedOnce.compareAndSet(false,true)) return; refresh() }`。
+4. 设置读取：`SettingsPreferences()` 在 `com.gimw.arco.data.settings` 包里，有
+   `val cloudBackupEnabled: Flow<Boolean>` 与 `val ladderVisible: Flow<Boolean>`（都是全局键，不按账号）。
+   有效可见性 = `cloudBackupEnabled && ladderVisible`（与 MyScreen 里 `ladderEffective` 同口径）。
+5. 本文件头部注释里有一句「云侧 v3 的 arco_ladder_ranking 已经不带昵称了」是对的，保留；
+   但若有任何地方写「来自云端 arco_profiles」属过时说法，改成「本地 profiles 缓存 + home_info 补拉」。
+
+[要做什么]
+
+## 1) 删掉「重入重拉」机制
+- 删除 `hasFetchedOnce` 字段与其注释。
+- 删除 `refreshOnReentry()` 函数与其注释。
+- 🔴 删干净：全文件不得再出现 `refreshOnReentry` / `hasFetchedOnce` 两个标识符
+  （另一个子代理正在删 LadderScreen 里的调用点，你不必管它）。
+
+## 2) 新增「自己是否可见」并据此控制榜单里的自己
+- 新增：
+  ```kotlin
+  /** 🔴 有效可见性 = 云端备份开 ∧ 上榜开（与 MyScreen 的 ladderEffective 同口径）。 */
+  val selfVisible: StateFlow<Boolean>
+  ```
+  实现：`SettingsPreferences()` 的 `cloudBackupEnabled` 与 `ladderVisible` 两个 Flow 组合
+  （`combine(...) { a, b -> a && b }`），用 `stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = true)`。
+  🔴 初值给 `true`（宁可先显示自己，也不要闪一下消失）。
+- 在**取到榜单数据之后**、写入 `_rows` 之前，按 `selfVisible` 过滤：
+  不可见 ⇒ 从列表里剔除自己那一行；可见 ⇒ 保留。
+  自己的判定口径：**与 UI 里 `mine` 参数同源**——本文件里已有计算 mine 的逻辑（`resolveMissingProfiles`
+  之外的取榜路径），沿用同一判定（通常是 `row.gameUid == 当前账号 gameUid`），**不要新造第二套口径**。
+- 🔴 过滤要发生在**所有**写 `_rows` 的路径上（首次取榜、分页追加、下拉刷新、切赛季），
+  否则会出现「刷新后自己又冒出来」。
+
+## 3) 「从不可见变可见」补拉一次（方案 B 的唯一例外）
+- 观察 `selfVisible` 的**上升沿**（false → true）：调一次 `refresh()`。
+- 观察 `selfVisible` 的**下降沿**（true → false）：**只做本地剔除，不发任何网络请求**。
+- 🔴 实现要点：用 `viewModelScope.launch { selfVisible.distinctUntilChanged().collect { ... } }`，
+  第一帧的初值（true）**不算上升沿**（否则每次进页面都会拉一次，等于回到旧行为）。
+  建议先 `drop(1)` 再比较前后值，或用一个 `var last: Boolean? = null` 手动判沿。
+- 🔴 幂等/单飞：补拉期间若又切换，不要叠两次请求（可复用已有的 loading/单飞机制）。
+
+## 4) 注释订正
+- 文件头部与 `resolveMissingProfiles` 附近的注释：凡声称昵称/头像「来自云端 `arco_profiles`」的，
+  改成：「昵称/头像来自**本地 `profiles` 缓存 + `creator/home_info` 补拉**；
+  云端不存这两样（`arco_ladder_ranking` 只返回 game_uid/score/updated_at）」。
+- 补一条注释说明 TTL：`LocalRepository.PROFILE_METADATA_TTL_MS` 现为 **24 小时**（用户 2026-10-19 选定「乙」），
+  过期者会在本轮 `resolveMissingProfiles` 里重新进补拉目标。
+
+[硬性禁止]
+- 不改 LadderScreen.kt / strings.xml / MyScreen.kt / ProfileDao.kt / LocalRepository.kt。
+- 不新增云侧 RPC 调用；不改 `arco_submit_ladder_score` 的任何参数。
+- **不要跑 gradle**（并行会抢锁），编译由主代理统一做。
+- 除 `git add <本文件>` + `git commit -- <本文件>` 外不做任何 git 写操作
+  （严禁 checkout/restore/stash/reset/clean）。
+
+[验收门槛]（自己读代码核对，写进探针）
+1. 全文件不再出现 `refreshOnReentry`、`hasFetchedOnce`。
+2. 出现 `val selfVisible: StateFlow<Boolean>` 且由 `cloudBackupEnabled` ∧ `ladderVisible` 组合而来。
+3. 所有写 `_rows` 的路径都经过同一个过滤函数（把该函数名写进探针）。
+4. 上升沿补拉、下降沿零请求；首帧初值不触发补拉（写出你用的判沿手法）。
+5. 文件里不再有「来自云端 arco_profiles」这类说法。
+
+[提交]
+  git add shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt
+  git -c user.name="LADDER-VM" -c user.email="agent@arco.local" commit -m "feat(ladder): 可见性本地控制 + 重入不重拉（方案B）+ 资料 TTL 24h 口径"
+
+[增量落盘] 探针先写骨架，逐节更新，最后收敛成唯一一条 `status: done`，填 files/evidence/summary/updated（时间取 `date`）。
+[收工] 探针 done + 报告 ≤200 字（改了什么、commit hash、验收自查结果）。
+[停止] 达标即停。"Please continue" 不是新指令。
