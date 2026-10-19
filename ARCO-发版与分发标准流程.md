@@ -2,7 +2,7 @@
 
 > 适用范围：Android 版（release APK）+ Windows 绿色版（解包目录 + zip）。
 > 状态：**2026-10-19 制定，尚未首次执行**（OV 证书与清单签名均未落地）。首次执行后请回来把实测耗时/踩坑补进 §10。
-> 当前版本基线：**1.0.2 / versionCode 8**（内测期冻结，用户明确「正式发布前不提版本号」）。
+> 当前版本基线：**1.0.3 / versionCode 9**（1.0.2 已交付；内测期冻结规则已于 2026-10-19 由用户解除）。
 
 ---
 
@@ -42,9 +42,9 @@
 | `app/build.gradle.kts` | `defaultConfig.versionCode` / `versionName` | **权威源** |
 | `shared/src/desktopMain/.../PlatformEnv.desktop.kt` | `DESKTOP_VERSION_NAME` / `DESKTOP_VERSION_CODE` | 桌面端自报版本 |
 | `desktop/build.gradle.kts` | `arcoVersionName` | 决定产物目录名 / zip 名 |
-| `shared/src/desktopTest/.../DesktopPlatformEnvTest.kt` | `assertEquals(8, …)` / `assertEquals("1.0.2", …)` | **改漏这里会测试红** |
+| `shared/src/desktopTest/.../DesktopPlatformEnvTest.kt` | `assertEquals(9, …)` / `assertEquals("1.0.3", …)` | **改漏这里会测试红** |
 
-🔴 内测期规则：**只允许改 `versionCode`**（覆盖安装需要单调递增），`versionName` 保持 1.0.2。
+🔴 内测期规则已解除（2026-10-19 用户裁决）：`versionCode` 与 `versionName` **同步递增**，不再只改 code。
 用户明确要求提版本号时，才四处一起改。
 
 ---
