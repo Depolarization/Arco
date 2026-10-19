@@ -503,25 +503,7 @@ class SyncOrchestrator internal constructor(
         //   ② 绝不抛异常、不改变本轮 SyncOutcome（榜单是社交功能，不该搅浑备份判定）；
         //   ③ 全部有分赛季逐行报，服务端 arco_submit_ladder_score 是幂等 upsert。
         if (cloudBackupEnabled) {
-            reportLadderScores(gameUid)
-            // ── 公开资料上报（v3，2026-10-18）──
-            // 天梯榜要显示「头像 + 昵称」，而云侧原先没有任何昵称/头像来源 ⇒ 每人只上报**自己**这条。
-            // 🔴 只能报自己：服务端 arco_submit_profile 用 claims.sub 反查 arco_accounts 校验归属，
-            //    报别人的 gameUid 会被 42501 拒；别人的昵称靠他们各自的客户端上报到位。
-            // 🔴 best-effort：失败只 warn，绝不影响 SyncOutcome，也不写 cloudResults（那是战绩备份的状态位）。
-            profile?.let { p ->
-                val nick = p.nickname.orEmpty()
-                if (nick.isNotBlank()) {
-                    try {
-                        cloud.submitProfile(gameUid, nick, p.avatarType, p.avatarThumbKey)
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        ArcoLog.w(TAG, "submitProfile failed", e)
-                    }
-                }
-            }
-        }
+            reportLadderScores(gameUid)        }
 
         // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
         // 🔴 spec §1.2：上行不再内联在同步里，而是排进 10min 合并窗口——本机跑完立刻返回，

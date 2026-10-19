@@ -126,26 +126,6 @@ interface CloudGateway {
     suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean
 
     /**
-     * 上报**自己的**公开资料（昵称 + 千星头像），供天梯榜展示（v3，2026-10-18 新需求：
-     * 「天梯显示的都是 UID，没什么信息量」）。
-     *
-     * 🔴 **只能报自己**：服务端 `arco_submit_profile` 用 claims.sub 反查 `arco_accounts` 校验归属，
-     *    报别人的 gameUid 会 42501。所以别人的昵称/头像只能靠**他们各自的客户端**上报，
-     *    本地侧只做「已有资料的就地补显」，不试图替他人写云。
-     *
-     * **失败语义**：与 [submitLadderScore] 一致——返回 `false` 而不抛；调用方 best-effort，不得阻塞同步。
-     *
-     * 接口给**默认空实现**（返回 false）：仅为不打破既有测试替身（FakeGateway）——
-     * 生产实现 [CloudBaseGateway] 覆盖它。
-     */
-    suspend fun submitProfile(
-        gameUid: String,
-        nickname: String,
-        avatarType: Int?,
-        avatarThumbKey: String?,
-    ): Boolean = false
-
-    /**
      * 读榜（云侧 `arco_ladder_ranking`）。
      *
      * **何时调**：天梯页展示 / 刷新。🔴 读榜是**公开**的（RLS `select=true`，anon 可读）⇒
