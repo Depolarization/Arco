@@ -60,7 +60,6 @@ import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
 import com.gimw.arco.ui.about.AboutScreen
 import com.gimw.arco.ui.components.ArcoSpacing
-import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
@@ -106,14 +105,11 @@ private class DesktopTabMemory(var route: String = ROUTE_HOME)
 
 @Composable
 internal actual fun ArcoNavHostRoot() {
-    val accounts = LocalAccounts.current
-    val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
+    // 🔴 2026-10-19：**不再按账号 key 重建整棵导航子树**（原先 `key(currentUid)` 会丢掉
+    //    navController / 返回栈 / 滚动位置）。各页 ViewModel 自己按 uid 分 key，换号即换 VM，
+    //    壳保持常驻。与 Android 同一处理。
     val tabMemory = remember { DesktopTabMemory() }
-
-    // 换账号 ⇒ key 变 ⇒ 整套路由重建，起点取 key() 外的那次快照（停在原页），与 Android V39-C 同一处理。
-    key(currentUid) {
-        DesktopNavShell(initialTab = tabMemory.route, onTabChanged = { tabMemory.route = it })
-    }
+    DesktopNavShell(initialTab = tabMemory.route, onTabChanged = { tabMemory.route = it })
 }
 
 /**

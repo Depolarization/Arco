@@ -87,9 +87,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -152,8 +149,6 @@ private val LADDER_SYMMETRIC_GAP = ArcoSpacing.sm
 /** 行的水平内容边距（空态/错误态/加载态与榜单行共用）。 */
 private val LADDER_ROW_H_PADDING = 12.dp
 
-/** 本人行底色相对屏幕左右各内缩的量（仅影响底色，不影响内容列）。 */
-private val LADDER_SELF_BAND_INSET = 8.dp
 
 /** 滚到距底部还有这么多行时触发一轮资料补拉（兜底轮，见 [LadderViewModel.ensureProfiles]）。 */
 private const val LADDER_TAIL_TRIGGER_ROWS = 3
@@ -497,23 +492,15 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
     val located = locate(row.score)
     val cardShape = RoundedCornerShape(ArcoShapes.card)
 
-    // 🔴 本人行：底色**左右各内缩** [LADDER_SELF_BAND_INSET]，不要满屏贴边（用户 2026-10-19 反馈「直接与屏幕同宽，观感略差」）。
-    //    用 drawBehind 画内缩圆角带、而不是外层 padding：后者会把内容列一起挤窄，
-    //    导致本人行的头像/段位列与其它行错位。
-    //    ⇒ 内容 padding 保持左右都是 12dp，所以「色带左边缘→序号列」== 「段位图标→色带右边缘」== 12 + inset，两侧相等。
+    // 🔴 本人行：底色**满宽、无圆角**（drawBehind 画 rect），内容列不受影响。
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .then(
                 if (mine) {
+                    // 🔴 2026-10-19 用户裁决：本人行底色**与屏幕同宽、不要圆角**（内缩版观感更差）。
                     Modifier.drawBehind {
-                        val inset = LADDER_SELF_BAND_INSET.toPx()
-                        drawRoundRect(
-                            color = scheme.primary.copy(alpha = 0.12f),
-                            topLeft = Offset(inset, 0f),
-                            size = Size(size.width - inset * 2f, size.height),
-                            cornerRadius = CornerRadius(ArcoShapes.card.toPx()),
-                        )
+                        drawRect(color = scheme.primary.copy(alpha = 0.12f))
                     }
                 } else {
                     Modifier

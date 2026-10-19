@@ -63,7 +63,6 @@ import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoSpacing
-import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.LocalSyncActions
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
@@ -118,175 +117,175 @@ private class TabMemory(var route: String = ROUTE_HOME)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArcoNavHost() {
-    val accounts = LocalAccounts.current
-    // 🔴 W5e：MyScreen 已迁入共享层 ⇒ W5d 的临时「我的」页槽位删除，直接引用。
-    val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
+    // 🔴 2026-10-19（用户 Windows/真机复测）：**不再按账号 key 重建整棵导航子树**。
+    //    原先这里套了 `key(currentUid) { ... }`，换账号会把 navController / 返回栈 / 滚动位置 /
+    //    所有 remember 一起丢掉（表现：整页重构、底部导航重新选中、列表滚回顶部）。
+    //    各页 ViewModel 本来就按 `key = "<page>_${uid}"` 分实例 ⇒ 换号时 VM 自然换新，
+    //    不需要在导航层重建。壳保持常驻，只换数据。
     val tabMemory = remember { TabMemory() }
 
-    key(currentUid) {
-        // 🔴 本张图的起点：在 key() 作用域内只快照一次。key 不变期间换 tab 只写 tabMemory.route，
-        // 这里不重算 ⇒ startDestination 恒定 ⇒ NavGraph 不重建 ⇒ 各页 ViewModel 保住。
-        val graphStartDestination = remember { tabMemory.route }
-        val navController = rememberNavController()
-        val backStackEntry by navController.currentBackStackEntryAsState()
-        val currentRoute = backStackEntry?.destination?.route
-        val baseRoute = currentRoute?.substringBefore('/')
+    // 🔴 本张图的起点：整壳只快照一次。换 tab 只写 tabMemory.route，这里不重算
+    // ⇒ startDestination 恒定 ⇒ NavGraph 不重建。
+    val graphStartDestination = remember { tabMemory.route }
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val baseRoute = currentRoute?.substringBefore('/')
 
-        LaunchedEffect(baseRoute) {
-            if (baseRoute != null && destinations.any { it.route == baseRoute }) {
-                tabMemory.route = baseRoute
-            }
+    LaunchedEffect(baseRoute) {
+        if (baseRoute != null && destinations.any { it.route == baseRoute }) {
+            tabMemory.route = baseRoute
         }
+    }
 
-        BoxWithConstraints {
-            val useRail = maxWidth >= RAIL_BREAKPOINT
-            // 二级页（baseRoute 不在 destinations 里）⇒ 底栏/侧栏整体隐藏，避免出现「无选中项」的导航条。
-            // baseRoute 还没解析出来的首帧按一级页处理，导航条不做「闪一下再出现」的抖动。
-            val isTopLevel = baseRoute == null || destinations.any { it.route == baseRoute }
+    BoxWithConstraints {
+        val useRail = maxWidth >= RAIL_BREAKPOINT
+        // 二级页（baseRoute 不在 destinations 里）⇒ 底栏/侧栏整体隐藏，避免出现「无选中项」的导航条。
+        // baseRoute 还没解析出来的首帧按一级页处理，导航条不做「闪一下再出现」的抖动。
+        val isTopLevel = baseRoute == null || destinations.any { it.route == baseRoute }
 
-            Scaffold(
-                topBar = {
-                    CenterAlignedTopAppBar(
-                        title = {
-                            val labelRes = when (baseRoute) {
-                                ROUTE_SEASONS -> Res.string.season_screen_title
-                                ROUTE_ABOUT -> Res.string.about_screen_title
-                                else -> destinations.firstOrNull { it.route == baseRoute }?.labelRes
-                            }
-                            Text(
-                                stringResource(labelRes ?: Res.string.app_name),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        navigationIcon = {
-                            if (baseRoute == ROUTE_SEASONS || baseRoute == ROUTE_ABOUT) {
-                                IconButton(onClick = { navController.popBackStack() }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(Res.string.action_back),
-                                    )
-                                }
-                            }
-                        },
-                        actions = {
-                            // 🔴 2026-10-17 用户实测：首页「下拉刷新」不可达。
-                            //    根因：PullToRefreshBox 依赖拖拽/过滚手势，桌面端鼠标滚轮产生不了过滚 ⇒ 手势失效。
-                            //    这里给一个**恒在**的刷新入口（两端行为一致），下拉手势仍保留给触屏。
-                            if (baseRoute == ROUTE_HOME) {
-                                val syncActions = LocalSyncActions.current
-                                val syncState = LocalSyncState.current
-                                IconButton(
-                                    onClick = { syncActions.syncNow() },
-                                    enabled = syncState !is SyncUiState.Running,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = stringResource(Res.string.home_action_refresh),
-                                    )
-                                }
-                            }
-                            // 🔴 天梯页没有全局 running 态可读，不加 enabled；重复点击由 VM 的 loading 单飞吸收。
-                            if (baseRoute == ROUTE_LADDER) {
-                                IconButton(onClick = { LadderRefreshBus.fire() }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = stringResource(Res.string.home_action_refresh),
-                                    )
-                                }
-                            }
-                        },
-                    )
-                },
-                bottomBar = {
-                    if (!useRail && isTopLevel) {
-                        NavigationBar {
-                            destinations.forEach { dest ->
-                                val selected = baseRoute == dest.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navController.navigateToTab(dest.route) },
-                                    icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
-                                    label = {
-                                        Text(
-                                            stringResource(dest.labelRes),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    alwaysShowLabel = true,
-                                    modifier = Modifier.semantics {
-                                        role = Role.Tab
-                                        this.selected = selected
-                                    },
-                                )
-                            }
+        Scaffold(
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = {
+                        val labelRes = when (baseRoute) {
+                            ROUTE_SEASONS -> Res.string.season_screen_title
+                            ROUTE_ABOUT -> Res.string.about_screen_title
+                            else -> destinations.firstOrNull { it.route == baseRoute }?.labelRes
                         }
-                    }
-                },
-            ) { innerPadding ->
-                Row(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                    if (useRail && isTopLevel) {
-                        NavigationRail {
-                            // 🔴 2026-10-17 用户裁决:移除原 header 槽里的 QueryStats 图标 ——
-                            //    它与「游玩」tab 同一个图标、不可点、无标签,读起来像「一个没有文字的重复 tab」。
-                            destinations.forEach { dest ->
-                                val selected = baseRoute == dest.route
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { navController.navigateToTab(dest.route) },
-                                    icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
-                                    label = {
-                                        Text(
-                                            stringResource(dest.labelRes),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    modifier = Modifier.semantics {
-                                        role = Role.Tab
-                                        this.selected = selected
-                                    },
-                                )
-                            }
-                        }
-                        HorizontalDivider(
-                            modifier = Modifier.fillMaxHeight(),
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                        Text(
+                            stringResource(labelRes ?: Res.string.app_name),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    },
+                    navigationIcon = {
+                        if (baseRoute == ROUTE_SEASONS || baseRoute == ROUTE_ABOUT) {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(Res.string.action_back),
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        // 🔴 2026-10-17 用户实测：首页「下拉刷新」不可达。
+                        //    根因：PullToRefreshBox 依赖拖拽/过滚手势，桌面端鼠标滚轮产生不了过滚 ⇒ 手势失效。
+                        //    这里给一个**恒在**的刷新入口（两端行为一致），下拉手势仍保留给触屏。
+                        if (baseRoute == ROUTE_HOME) {
+                            val syncActions = LocalSyncActions.current
+                            val syncState = LocalSyncState.current
+                            IconButton(
+                                onClick = { syncActions.syncNow() },
+                                enabled = syncState !is SyncUiState.Running,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = stringResource(Res.string.home_action_refresh),
+                                )
+                            }
+                        }
+                        // 🔴 天梯页没有全局 running 态可读，不加 enabled；重复点击由 VM 的 loading 单飞吸收。
+                        if (baseRoute == ROUTE_LADDER) {
+                            IconButton(onClick = { LadderRefreshBus.fire() }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = stringResource(Res.string.home_action_refresh),
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (!useRail && isTopLevel) {
+                    NavigationBar {
+                        destinations.forEach { dest ->
+                            val selected = baseRoute == dest.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navController.navigateToTab(dest.route) },
+                                icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
+                                label = {
+                                    Text(
+                                        stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                alwaysShowLabel = true,
+                                modifier = Modifier.semantics {
+                                    role = Role.Tab
+                                    this.selected = selected
+                                },
+                            )
+                        }
                     }
-                    NavHost(
-                        navController = navController,
-                        startDestination = graphStartDestination,
-                        modifier = Modifier.fillMaxSize().weight(1f),
-                    ) {
-                        composable(ROUTE_HOME) { HomeScreen(onOpenDetail = { navController.navigate("detail/${ArcoConstants.LEVEL_ID}") }) }
-                        composable(ROUTE_RECORDS) { RecordsScreen() }
-                        composable(ROUTE_RANK) { RankScreen() }
-                        composable(ROUTE_LADDER) { LadderScreen() }
-                        composable(ROUTE_MY) {
-                            // 函数类型不能具名传参 ⇒ 位置实参（语义仍是「打开关于页」的动作）。
-                            MyScreen { navController.navigate(ROUTE_ABOUT) }
+                }
+            },
+        ) { innerPadding ->
+            Row(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+                if (useRail && isTopLevel) {
+                    NavigationRail {
+                        // 🔴 2026-10-17 用户裁决:移除原 header 槽里的 QueryStats 图标 ——
+                        //    它与「游玩」tab 同一个图标、不可点、无标签,读起来像「一个没有文字的重复 tab」。
+                        destinations.forEach { dest ->
+                            val selected = baseRoute == dest.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navController.navigateToTab(dest.route) },
+                                icon = { Icon(dest.icon, contentDescription = stringResource(dest.labelRes)) },
+                                label = {
+                                    Text(
+                                        stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                modifier = Modifier.semantics {
+                                    role = Role.Tab
+                                    this.selected = selected
+                                },
+                            )
                         }
-                        // 🔴 2026-10-16 用户裁决：奇域详情页**暂不移植到 Windows 版**
-                        //    ⇒ `ui/screens/detail/**`、`data/detail/**`、`data/heat/**`、
-                        //       `data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}.kt`、
-                        //       `MyHeatCard`、`DetailEntryRow` 全部**保留在 :app（不删、不入 shared）**，
-                        //       本路由随之停用（Android 端入口此前已隐藏，此处无可达路径）。
-                        // 🔴 死代码纪律：这些文件一律不得移除；Windows 版将来要补该功能时，
-                        //    把上述文件移入 shared 源集 + 取消本注释 + 取消 HomeScreen/MyScreen 的入口注释即可。
-                        // composable(ROUTE_DETAIL) { entry ->
-                        //     StageDetailScreen(
-                        //         levelId = entry.arguments?.getString("levelId") ?: ArcoConstants.LEVEL_ID,
-                        //         onBack = { navController.popBackStack() },
-                        //     )
-                        // }
-                        composable(ROUTE_SEASONS) {
-                            SeasonScreen(onBack = { navController.popBackStack() })
-                        }
-                        composable(ROUTE_ABOUT) {
-                            AboutScreen()
-                        }
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.fillMaxHeight(),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                }
+                NavHost(
+                    navController = navController,
+                    startDestination = graphStartDestination,
+                    modifier = Modifier.fillMaxSize().weight(1f),
+                ) {
+                    composable(ROUTE_HOME) { HomeScreen(onOpenDetail = { navController.navigate("detail/${ArcoConstants.LEVEL_ID}") }) }
+                    composable(ROUTE_RECORDS) { RecordsScreen() }
+                    composable(ROUTE_RANK) { RankScreen() }
+                    composable(ROUTE_LADDER) { LadderScreen() }
+                    composable(ROUTE_MY) {
+                        // 函数类型不能具名传参 ⇒ 位置实参（语义仍是「打开关于页」的动作）。
+                        MyScreen { navController.navigate(ROUTE_ABOUT) }
+                    }
+                    // 🔴 2026-10-16 用户裁决：奇域详情页**暂不移植到 Windows 版**
+                    //    ⇒ `ui/screens/detail/**`、`data/detail/**`、`data/heat/**`、
+                    //       `data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}.kt`、
+                    //       `MyHeatCard`、`DetailEntryRow` 全部**保留在 :app（不删、不入 shared）**，
+                    //       本路由随之停用（Android 端入口此前已隐藏，此处无可达路径）。
+                    // 🔴 死代码纪律：这些文件一律不得移除；Windows 版将来要补该功能时，
+                    //    把上述文件移入 shared 源集 + 取消本注释 + 取消 HomeScreen/MyScreen 的入口注释即可。
+                    // composable(ROUTE_DETAIL) { entry ->
+                    //     StageDetailScreen(
+                    //         levelId = entry.arguments?.getString("levelId") ?: ArcoConstants.LEVEL_ID,
+                    //         onBack = { navController.popBackStack() },
+                    //     )
+                    // }
+                    composable(ROUTE_SEASONS) {
+                        SeasonScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable(ROUTE_ABOUT) {
+                        AboutScreen()
                     }
                 }
             }
