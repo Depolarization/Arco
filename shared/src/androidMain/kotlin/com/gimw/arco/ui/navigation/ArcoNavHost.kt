@@ -69,6 +69,7 @@ import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 // import com.gimw.arco.ui.screens.detail.StageDetailScreen   // 暂不移植见下方路由注释
 import com.gimw.arco.ui.screens.home.HomeScreen
+import com.gimw.arco.ui.screens.ladder.LadderRefreshBus
 import com.gimw.arco.ui.screens.ladder.LadderScreen
 import com.gimw.arco.ui.screens.records.RecordsScreen
 import com.gimw.arco.ui.about.AboutScreen
@@ -179,6 +180,15 @@ fun ArcoNavHost() {
                                     onClick = { syncActions.syncNow() },
                                     enabled = syncState !is SyncUiState.Running,
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = stringResource(Res.string.home_action_refresh),
+                                    )
+                                }
+                            }
+                            // 🔴 天梯页没有全局 running 态可读，不加 enabled；重复点击由 VM 的 loading 单飞吸收。
+                            if (baseRoute == ROUTE_LADDER) {
+                                IconButton(onClick = { LadderRefreshBus.fire() }) {
                                     Icon(
                                         imageVector = Icons.Outlined.Refresh,
                                         contentDescription = stringResource(Res.string.home_action_refresh),
