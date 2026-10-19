@@ -205,10 +205,10 @@ class LocalRepository(private val database: ArcoDatabase) {
          *
          * 🔴 口径统一：`profiles.fetchedAt` 一律存**毫秒**（2026-10-19 统一；此前 PeerRepository 写秒、
          *    SyncOrchestrator/LadderViewModel 写毫秒 ⇒ 混用会让任何 TTL 比较失真一千倍）。
-         * 🔴 本常量与 `ProfileDao.uidsWithData()` 的 SQL 字面量 `604800000` **必须恒等**
+         * 🔴 本常量与 `ProfileDao.uidsWithData()` 的 SQL 字面量 `86400000` **必须恒等**
          *    （Room `@Query` 只吃编译期常量字符串，插不进来），由 `ProfileDaoTtlTest` 断言兜底。
          */
-        const val PROFILE_METADATA_TTL_MS: Long = 7L * 24 * 3600 * 1000
+        const val PROFILE_METADATA_TTL_MS: Long = 24L * 3600 * 1000
     }
 }
 

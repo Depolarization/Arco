@@ -698,7 +698,11 @@ private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean)
                     (summary.longestWinStreak?.toString() ?: EM_DASH),
                 stringResource(Res.string.home_streak_longest_lose) to
                     (summary.longestLoseStreak?.toString() ?: EM_DASH),
-                stringResource(currentStreakLabel) to formatSigned(summary.currentStreak),
+                // 🔴 2026-10-19 用户裁决：连胜/连败的**方向已由标签承载**（「当前连胜」/「当前连败」），
+                //    数值再带正负号 = 同一个语义表达两次（曾出现「当前连败 -3」）。故此处取绝对值。
+                //    ⚠️ 与上一格「净胜」不同：净胜是真·有符号量（输多赢少就是负），必须保留负号。
+                stringResource(currentStreakLabel) to
+                    (currentStreak?.let { kotlin.math.abs(it).toString() } ?: EM_DASH),
                 stringResource(Res.string.home_kpi_kda) to formatTwoDecimal(summary.kda),
             )
             kpis.chunked(2).forEach { row ->

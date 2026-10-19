@@ -53,9 +53,15 @@ data class PublicGamesResult(
 /**
  * 榜单一行。
  *
- * 🔴 [nickname]/[avatarType]/[avatarThumbKey] 来自云端 `arco_profiles`（v3 起 LEFT JOIN 回榜单）。
- *    **可能为空**：该玩家还没在自己的客户端上过报过一次资料（或从未打开过新版本）。
+ * 🔴 [nickname]/[avatarType]/[avatarThumbKey] **不来自云端**（2026-10-19 线上直查订正）：
+ *    `arco_ladder_ranking` 只返回 `(game_uid, score, updated_at)`；`arco_public_games` 只有
+ *    `(play_at, game_uid, result_raw)`；`arco_profiles` 表在库里**根本不存在**，客户端也从不调用
+ *    `arco_submit_profile`。⇒ 这三个字段由**本地 `profiles` 缓存 + `creator/home_info` 实时补拉**填充，
+ *    云端一个昵称、一个头像都没存（符合用户「只存 UID」的裁决）。
+ *    **可能为空**：本地还没补到这个人（首屏首批未回来 / home_info 失败）。
  *    展示层必须能优雅退化 —— 不得编造昵称、不得自造色块头像（规格 §8.4.1）。
+ *
+ * ⚠️ 旧注释曾写「v3 起 LEFT JOIN arco_profiles 回榜单」，与线上实现不符，已作废。
  */
 data class LadderRow(
     val gameUid: String,

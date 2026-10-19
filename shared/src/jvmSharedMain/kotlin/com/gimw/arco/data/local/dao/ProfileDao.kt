@@ -45,20 +45,20 @@ interface ProfileDao {
      * 用全量 uid 集合判「已补过」会把残行当已补 ⇒ 该 uid 永远不再问 home_info。
      *
      * 🔴 **2026-10-19 起追加 TTL**：只有「新鲜」的资料才算「已补过」，
-     *    超过 [LocalRepository.PROFILE_METADATA_TTL_MS]（7 天）的会重新进补拉目标
+     *    超过 [LocalRepository.PROFILE_METADATA_TTL_MS]（24 小时）的会重新进补拉目标
      *    ⇒ 别人改了昵称/头像，本机不会永远停在旧值（用户真机反馈的病根之一）。
      *
      * 🔴 **阈值在 SQL 里算**（`strftime('%s','now')` = 库内当前 epoch 秒 ×1000 转毫秒）：
      *    本方法的两个调用点（`PeerRepository.android` / `PeerRepository.desktop` 的 RoomPeerStore）
      *    是**无参**调用，属既有接线不可改；而 Room `@Query` 只吃编译期常量字符串、无法插值常量。
-     *    ⇒ 字面量 **604800000** 必须与 `LocalRepository.PROFILE_METADATA_TTL_MS` 恒等，
+     *    ⇒ 字面量 **86400000** 必须与 `LocalRepository.PROFILE_METADATA_TTL_MS` 恒等，
      *    该不变量由 `ProfileDaoTtlTest` 断言兜底（改了常量忘了改 SQL 会红）。
      *    `fetchedAt` 口径 = **毫秒**（2026-10-19 统一；此前 PeerRepository 写秒、其余写毫秒 ⇒ 混用）。
      */
     @Query(
         "SELECT gameUid FROM profiles WHERE nickname IS NOT NULL " +
             "AND fetchedAt IS NOT NULL " +
-            "AND fetchedAt >= (CAST(strftime('%s','now') AS INTEGER) * 1000 - 604800000)"
+            "AND fetchedAt >= (CAST(strftime('%s','now') AS INTEGER) * 1000 - 86400000)"
     )
     suspend fun uidsWithData(): List<String>
 

@@ -114,7 +114,7 @@
     <!-- 🔴 2026-10-19 用户真机复测：开/关两段描述**长度必须接近**。
          原「开」18 字 / 「关」26 字 ⇒ 关闭时换行成两行，整张卡片高度跳一下（开关时布局抖动）。
          现在两段都是 16 字、同一行，切换时高度恒定；信息量不变（关＝不上云也不上榜）。 -->
-    <string name="my_cloud_backup_on_summary">数据自动备份到云端，可跨设备恢复。</string>
+    <string name="my_cloud_backup_on_summary">数据自动备份到云端，可跨设备恢复</string>
     <string name="my_cloud_backup_off_summary">数据仅存本机，不上云也不上榜。</string>
 
     <!-- ── M6 · 空/错态补全：W-03 久未同步提醒（≥21天）+ W-12 KDA 口径脚注 ── -->
@@ -238,11 +238,15 @@
          ⚠️ 底栏第 5 项标签 `nav_ladder` 与页内标题 `ladder_title` 同文案；两处共用同一个「端外天梯」口径。 -->
     <string name="nav_ladder">端外天梯</string>
     <string name="ladder_title">端外天梯</string>
-    <string name="ladder_season_ended_suffix">（已结束）</string>
     <string name="ladder_season_sheet_title">选择赛季</string>
     <!-- 榜单行副文本：昵称已显示时，UID 降为可辨识补充（同名玩家靠它区分）。 -->
     <string name="ladder_uid_inline">UID %1$s</string>
     <string name="ladder_empty">本赛季暂无排名数据</string>
+    <!-- 榜单底部「我的成绩」条（v7 官方对齐）：排名未上榜时显示 ladder_my_rank_none。 -->
+    <string name="ladder_my_score">我的成绩</string>
+    <string name="ladder_my_rank">排名</string>
+    <string name="ladder_my_rank_none">暂未进入</string>
+    <string name="ladder_score_points">%1$s 分</string>
     <!-- 天梯页加载态副文案（榜单拉取中，标题之外的说明行） -->
     <string name="ladder_loading">正在拉取榜单…</string>
     <string name="ladder_my_row">我</string>

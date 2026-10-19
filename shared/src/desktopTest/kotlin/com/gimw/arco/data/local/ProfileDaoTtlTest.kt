@@ -15,7 +15,7 @@ import org.junit.Test
  * 背景：`insertIgnore` + 「补过一次就不再问」叠加 ⇒ 别人改了昵称/头像，本机永远旧值。
  * 修法 = ①判定「补过」加 7 天 TTL；②落库改成「IGNORE 建行 + 刷新可变字段」。
  *
- * 🔴 本类存在的硬目的：`ProfileDao.uidsWithData()` 的 SQL 里 **604800000 是字面量**
+ * 🔴 本类存在的硬目的：`ProfileDao.uidsWithData()` 的 SQL 里 **86400000 是字面量**
  *   （Room `@Query` 只吃编译期常量字符串，插不进 `LocalRepository.PROFILE_METADATA_TTL_MS`）⇒
  *   常量改了而 SQL 忘了改会静默产生 1000 倍偏差。由 [ttlConstantMatchesSqlLiteral] 兜底。
  */
@@ -54,8 +54,8 @@ class ProfileDaoTtlTest {
     /** 🔴 常量必须与 SQL 字面量恒等；改一处忘另一处会在这里红。 */
     @Test
     fun ttlConstantMatchesSqlLiteral() {
-        assertEquals(604_800_000L, LocalRepository.PROFILE_METADATA_TTL_MS)
-        assertEquals(7 * dayMs, LocalRepository.PROFILE_METADATA_TTL_MS)
+        assertEquals(86_400_000L, LocalRepository.PROFILE_METADATA_TTL_MS)
+        assertEquals(dayMs, LocalRepository.PROFILE_METADATA_TTL_MS)
     }
 
     /** 新鲜行（刚抓）算「已补过」⇒ 不再重复问 home_info。 */
