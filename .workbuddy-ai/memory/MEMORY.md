@@ -41,9 +41,10 @@
 
 ## 当前状态速览（每次收尾更新这几行）
 
-- 版本：**1.0.3 / versionCode 9**（1.0.2 已交付；1.0.3 为本轮在制）
-- 云侧：天梯分「可达上下界钳位」已上线；赛季表守卫已上线；更新清单验签已落地
-- 待办：赛季自动维护 workflow（`season-sync`）· 真机冒烟 1.0.3 · `.arco` PBKDF2 提到 60 万轮
+- 版本：**1.0.3 / versionCode 9**（已交付桌面 `C:\Users\oscur\Desktop\Arco-Windows\`；1.0.2 目录已留档）
+- 云侧：天梯分「可达上下界钳位」已上线 · 赛季表守卫已上线 · `arco_admin_upsert_season` 已上线（仅 service_role）· 更新清单 ECDSA 验签已上线且 `.sig` 已发布
+- 运维：`arco-season-sync` 已上线（run 39248232937 success），与客户端上报双兜底
+- 待办：`arco-update.json` 仍写 1.0.0（老用户收不到 1.0.3 提示，需用户点头才发 Release）· `.arco` PBKDF2 提到 60 万轮
 
 ## 记忆维护规则
 
