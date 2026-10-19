@@ -1,0 +1,82 @@
+[角色] 你是 SIGN-UPDATE 子代理；工作目录 D:\AndroidStudioProjects\Arco；Kotlin Multiplatform + Compose。
+[必读] 你的探针 `.task/progress/SIGN-UPDATE.md`；工程纪律见 `.workbuddy-ai/memory/MEMORY.md`（**只读，别改**）。
+[独占文件] 只许改这 5 个（其它一律不碰，尤其不许碰 LadderScreen / MyScreen / SyncOrchestrator / ProfileDao / strings.xml）：
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/update/UpdateApi.kt
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/update/UpdateModels.kt
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/update/UpdateChecker.kt
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/ArcoConstants.kt
+  - shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/update/ 下（新建单测文件）
+[改前闸门] `git diff --quiet -- <上面 4 个 kt>`；非 0 → 停手、贴 diff、探针写 `blocked`。
+
+## 背景（主代理已查证，直接采信，不要重新论证）
+- 更新清单 `arco-update.json` 由 4 个镜像回退读取（jsDelivr → gh-proxy → ghfast.top → ghproxy.net），
+  **首个成功即采用、不做交叉比对**，且**没有任何签名或 hash 校验**（`.agent_work/WIN-SECURITY-1.0.2.md` §6.1 已取证）。
+- 现在要加**清单签名校验**。签名算法定为 **ECDSA P-256 + SHA-256（DER 编码）**，不是 ed25519
+  （Android minSdk 24 的平台 JCA 没有 Ed25519，验签失败会退化成"永远查不到更新"，不能赌机型）。
+- 签名采用**分离文件**：清单本体字节不改，另发 `arco-update.json.sig`（base64 的 DER 签名）。
+  理由：4 个镜像对同一份 JSON 的空白/字段序不一定一致，把签名塞进 JSON 里必然验签失败。
+- 密钥对已由主代理生成，**私钥不在仓库**（在 `D:/Agent/tmp/arco-sign/`，你不用管）。
+  内置公钥（DER SPKI 的 base64）：
+  `MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxO78ObBUpRsgbJs74P7+KKu/4bQ7Tfr38UixcHx/FmviuBGQ9DMBHeRNnR6PYM0t4FuD5kfDMDKEob7Z0LZwg==`
+
+## 要做什么
+
+### A. 常量（ArcoConstants.kt）
+```kotlin
+/** 更新清单签名公钥（ECDSA P-256 / SHA-256，DER SPKI 的 base64）。keyId → 公钥。 */
+val UPDATE_PUBKEYS: Map<String, String> = mapOf("k1" to "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxO78ObBUpRsgbJs74P7+KKu/4bQ7Tfr38UixcHx/FmviuBGQ9DMBHeRNnR6PYM0t4FuD5kfDMDKEob7Z0LZwg==")
+const val UPDATE_DEFAULT_KEY_ID = "k1"
+```
+（放在 `SUPABASE_*` 常量附近，写一行注释说明这是**可公开材料**，私钥只在发版机。）
+
+### B. 模型（UpdateModels.kt）
+`RemoteUpdateInfo` 加一个字段（**只加字段，不改既有字段语义**）：
+```kotlin
+@SerialName("keyId") val keyId: String? = null
+```
+
+### C. 取清单并验签（UpdateApi.kt）
+`fetchUpdateInfo()` 现在的行为：`fetchText(mirror + path)` → `decodeFromString`。
+改成：
+1. 对**同一个镜像**取两份：`<path>` 与 `<path>.sig`（即 `arco-update.json.sig`）。
+   🔴 必须同镜像，不同镜像的缓存窗口不一致会导致对不上；拿不到 `.sig` 就换下一个镜像。
+2. 先把**原始字节**按 UTF-8 转成 `ByteArray` 再验签（不要先 parse 再序列化）。
+3. 验签：
+```kotlin
+val keyBytes = Base64.decode(pubB64OrNull ?: throw ..., Base64.NO_WRAP)   // 用 java.util.Base64（JVM 共享源集）
+val pub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(keyBytes))
+val sig = Signature.getInstance("SHA256withECDSA")
+sig.initVerify(pub); sig.update(rawBytes)
+if (!sig.verify(Base64.decode(sigB64, Base64.NO_WRAP))) throw ...
+```
+   🔴 `keyId` 从哪来？**先验签、后解析**拿不到 keyId。解法：按 `keyId` 顺序尝试
+   （`UPDATE_PUBKEYS` 里所有公钥都试一遍，任一通过即接受），再把解析出来的 `keyId` 与实际命中
+   的公钥 id 做一致性校验：不一致 ⇒ 拒绝（防止用 K2 签名却声称 k1）。
+4. 验签失败 / 缺 `.sig` / 公钥解不开 / 签名格式不对 ⇒ **一律抛异常**，让上层走 `NoSource`。
+
+### D. 上层降级（UpdateChecker.kt）
+⚠️ **先读再做**：确认 `check()`（约 26-28 行）已有 `catch (Throwable) → NoSource`。
+如果已经是这样，**这个文件不需要改**（那就别改它，保持零 diff）；只有在"验签异常没被接住"时才补。
+🔴 无论改不改，都要在探针里写清楚「UpdateChecker 是否改动、依据哪几行」。
+
+## 单测（必须新增，放 `shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/update/`）
+用**测试专用密钥对**（在测试代码里用 `KeyPairGenerator.getInstance("EC")` + `ECGenParameterSpec("secp256r1")` 现生成，别用生产公钥），覆盖：
+1. 正确签名 ⇒ 解析成功；
+2. 改一个字节（签名后篡改清单）⇒ 抛异常；
+3. 缺 `.sig` ⇒ 抛异常；
+4. 公钥不匹配 ⇒ 抛异常。
+🔴 若 `fetchUpdateInfo` 强依赖网络（`fetchText` 是 lambda/接口），按工程既有做法注入 fake；**不要**联网。
+
+## 验收门槛（全过才许提交）
+1. `cd D:/AndroidStudioProjects/Arco && JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew --offline :shared:desktopTest` **BUILD SUCCESSFUL**
+2. 新增的单测**真的跑了**（在 `shared/build/test-results/desktopTest/` 里能找到你的测试类 XML，且 failures=0）
+3. `grep -c "SHA256withECDSA" shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/update/UpdateApi.kt` = 1
+4. 版本号未被改动：`grep -n "versionName\|versionCode" app/build.gradle.kts` 仍为 `1.0.2` / `8`
+5. `git diff --stat` 只含你独占的 4 个源文件 + 新增测试文件
+
+## 提交
+`git -c user.name=ArcoAgent -c user.email=agent@local add <精确路径>` → `git commit -- <同样路径>`。
+严禁 `git add -A`、严禁 `git checkout/restore/reset/stash`。一次提交即可。
+[增量落盘] 开工 `status: doing`；A/B/C/D 每完成一项立即更新探针（时间取 `date`，**不许编**）。
+[收工] 探针 `status: done` + ≤200 字回报（结论 + commit hash + UpdateChecker 是否改动及依据 + 单测类名）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

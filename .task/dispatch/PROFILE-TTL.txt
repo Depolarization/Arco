@@ -1,0 +1,111 @@
+[角色] 你是 PROFILE-TTL 子代理；工作目录 D:\AndroidStudioProjects\Arco；Kotlin Multiplatform + Room + Compose。
+[必读] 探针 `.task/progress/PROFILE-TTL.md`；工程纪律见 `.workbuddy-ai/memory/MEMORY.md`（**只读，别改**）。
+[独占文件] 只许改这 5 个 + 对应测试：
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/dao/ProfileDao.kt
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/LocalRepository.kt
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/peers/PeerRepository.kt
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt
+  - shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/peers/PeerRepositoryTest.kt（及同目录相关测试）
+其它一律不碰（**尤其不许改** LadderScreen.kt / MyScreen.kt / SyncOrchestrator.kt / strings.xml / 任何 *.gradle.kts / ArcoDatabase.kt）。
+[改前闸门] `git diff --quiet -- <上面 4 个主文件>`；非 0 → 停手、贴 diff、探针写 `blocked`。
+
+## 背景（主代理已查证，直接采信，不要重新论证）
+用户真机反馈：别人换了头像/昵称后，本机永远显示旧值。已定位到**两个机制叠加**：
+
+1. `ProfileDao.insertIgnore`（`OnConflictStrategy.IGNORE`）⇒ 已存在的 uid **永远不被覆盖**；
+   注释写明了当初为什么用 IGNORE：「peer 资料只有昵称/缩略头像，不能用 REPLACE——否则覆盖本机自己的 avatar_full_key」。
+   ⇒ 🔴 **不能简单改成 upsert/REPLACE**，会毁掉本人的 `avatarFullKey`（首页大图用）。
+2. `PeerRepository` 用 `store.knownProfileUids()`（= 所有已存 uid）过滤补拉目标 ⇒ **补过一次就不再问**。
+
+受影响：端外天梯的他人行、逐局记录页的同玩者资料。本人不受影响（`SyncOrchestrator` 每次 `upsertProfile`）。
+
+**另外发现一个必须一起修的单位 bug**：`fetchedAt` 列**混用了秒和毫秒**——
+`PeerRepository` 写 `nowSec`（秒），`SyncOrchestrator` 写 `startedMs`（毫秒），`LadderViewModel` 写毫秒。
+任何 TTL 比较都会错（秒值看起来是"一千倍以前"）。**统一成毫秒**。
+
+## 要做什么
+
+### A. 统一 fetchedAt = 毫秒
+`PeerRepository.kt`：
+- `publicRowToProfile(r, nowSec)` 与 `homeInfoToProfile(uid, info, nowSec)` 内部 `fetchedAt = nowSec` ⇒ 改为**新增一个 `nowMs: Long` 参数**，`fetchedAt = nowMs`。
+- 🔴 `syncedAt = nowSec`（match 表口径是**秒**）**保持不变**，别一起改。
+- `fetchAndStore` 调用点传 `System.currentTimeMillis()`。
+- 顺手把这两个函数的 `nowSec` 参数在该函数内只用于 `fetchedAt` 的事实核对一遍；若 `nowSec` 在函数里没有别的用途，**直接改名成 `nowMs` 并改调用点**（比加参数更干净）。二选一，选改动面小的那个，并在探针里写明选了哪种。
+
+### B. DAO：只更新 peer 可覆盖的四个字段（不碰 avatarFullKey）
+`ProfileDao.kt` 新增：
+```kotlin
+/**
+ * 🔴 peer 刷新**只覆盖这四个字段**，绝不碰 avatarFullKey（本人的完整资料要用它）。
+ */
+@Query(
+    "UPDATE profiles SET nickname = :nickname, avatarType = :avatarType, " +
+        "avatarThumbKey = :avatarThumbKey, fetchedAt = :fetchedAt WHERE gameUid = :gameUid"
+)
+suspend fun refreshPeerFields(
+    gameUid: String,
+    nickname: String?,
+    avatarType: Int?,
+    avatarThumbKey: String?,
+    fetchedAt: Long?,
+)
+
+/** 先 IGNORE 插（没有就建行、且不破坏本机已有行的 full_key），再逐条刷新可变字段。 */
+@Transaction
+suspend fun upsertPeerProfiles(profiles: List<ProfileEntity>) {
+    insertIgnore(profiles)
+    profiles.forEach {
+        refreshPeerFields(it.gameUid, it.nickname, it.avatarType, it.avatarThumbKey, it.fetchedAt)
+    }
+}
+```
+（`@Transaction` 从 `androidx.room.Transaction` 导入；`insertIgnore` **保留不删**，它仍是第一步。）
+`LocalRepository.insertPeerProfiles` 改调 `upsertPeerProfiles`。
+
+### C. TTL
+`ProfileDao`：
+- 现有 `uidsWithData()`（`WHERE nickname IS NOT NULL`）改成带参数：
+  `@Query("SELECT gameUid FROM profiles WHERE nickname IS NOT NULL AND (fetchedAt IS NULL OR fetchedAt < :staleBeforeMs)") suspend fun uidsWithDataBefore(staleBeforeMs: Long): List<String>`
+- 新增「该刷新的人」查询（给天梯页用）：
+  `@Query("SELECT gameUid FROM profiles WHERE nickname IS NULL OR fetchedAt IS NULL OR fetchedAt < :staleBeforeMs") suspend fun staleUids(staleBeforeMs: Long): List<String>`
+`LocalRepository` 透出这两个方法（`profileMetadataTtlMs` 常量放这里或 `PeerRepository` 的 companion，二选一并注明）。
+🔴 TTL = **7 天**（`7L * 24 * 3600 * 1000`）。写成具名常量，别散落魔数。
+
+`PeerRepository.kt`：`fetchAndStore` 里把 `store.knownProfileUids()` 换成 `uidsWithDataBefore(now - TTL)`，
+语义变成「**只有新鲜的**才算补过」。`MAX_PEER_PROFILE_FETCHES` 不变。
+
+### D. 天梯页：过期的也要重新拉，且允许覆盖
+`LadderViewModel.kt`：
+- `applyLocalProfiles` 用本地缓存填充 —— **保持不变**（陈旧值先用，stale-while-revalidate）。
+- `resolveMissingProfiles` 的目标集合从「仅 `!hasNickname`」扩为「`!hasNickname` **或** uid ∈ 过期集合」：
+  ```kotlin
+  val stale = try { localRepo.staleUids(nowMs - TTL) } catch (...) { emptyList() }
+  val targets = _rows.value.filter { !it.hasNickname || it.gameUid in stale }.map { it.gameUid }.distinct()
+  ```
+- 🔴 `applyLearned(profile)` 现在有 `if (hasNickname) return this`（云端权威，不许本地覆盖）——
+  **云端这里根本没有昵称**（v3 已把云侧昵称去掉），所以要改成：**只要这次是"刷新"（该 uid 在 stale 集合里），
+  就必须覆盖**。最简做法：给 `resolveMissingProfiles` 里对 stale 命中的人走另一条 `applyRefreshed()`，
+  它无条件写入 nickname/avatarType/avatarThumbKey（**不动 avatarFullKey**——LadderRow 里也没有这个字段）。
+- 保持「每批只 `_rows.update` 一次」与「只在当前赛季仍选中时写」两条既有约束不变。
+
+## 单测（必须新增/更新，放 `shared/src/jvmSharedTest/`）
+1. `PeerRepositoryTest` 适配签名变化（**保持既有断言语义不变**）。
+2. 新增 TTL 用例（≥3 条）：
+   - 新鲜资料（fetchedAt = now）⇒ 不在补拉目标里；
+   - 过期资料（fetchedAt = now − 8 天）⇒ 在补拉目标里；
+   - `fetchedAt = null` ⇒ 在补拉目标里。
+3. 新增「刷新不破坏 avatarFullKey」用例（DAO 层或仓库层，二选一，用内存 Room 或既有 fake）。
+
+## 验收门槛（全过才许提交）
+1. `JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew --offline :shared:desktopTest` **BUILD SUCCESSFUL**
+2. 你新增/改动的测试类在 `shared/build/test-results/desktopTest/` 里有 XML 且 failures=0
+3. `grep -rn "OnConflictStrategy.IGNORE" shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/dao/ProfileDao.kt` 仍然存在（**没有**被换成 REPLACE）
+4. `grep -rn "avatarFullKey" shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/local/dao/ProfileDao.kt` 的 UPDATE 语句里**不出现**（只出现在注释里可以）
+5. `git diff --stat` 只含你独占的文件
+
+## 提交
+`git -c user.name=ArcoAgent -c user.email=agent@local add <精确路径>` → `git commit -- <同样路径>`（可分 2 次：A+B 一次、C+D 一次）。
+严禁 `git add -A`、严禁 `git checkout/restore/reset/stash`。
+[增量落盘] 开工 `status: doing`；A/B/C/D 每完成一项立即更新探针（时间取 `date`，**不许编**）。
+[收工] 探针 `status: done` + ≤200 字回报（结论 + commit hash + 你选了哪种签名改法 + TTL 常量放在哪 + 新增测试类名）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

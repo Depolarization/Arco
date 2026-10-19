@@ -68,6 +68,7 @@ class PeerRepositoryTest {
         val profiles = ArrayList<ProfileEntity>()
         var matchCalls = 0
         var profileCalls = 0
+        /** 🔴 语义 = 「**新鲜**且有昵称」的 uid（TTL 判据在 store 侧/DAO 侧算，接口保持无参）。 */
         var knownUids: Set<String> = emptySet()
 
         override suspend fun saveMatches(rows: List<MatchEntity>) {
@@ -251,6 +252,48 @@ class PeerRepositoryTest {
 
         assertEquals(listOf(222L), asked)
         assertEquals(listOf("222"), store.profiles.map { it.gameUid })
+    }
+
+    // ------------------------------------------------------------------ TTL（补源判据）
+
+    @Test
+    fun fetchAndStore_staleProfile_isAskedAgain_andOverwritesWithNewName() = runTest {
+        // 🔴 2026-10-19：knownProfileUids 的语义已收紧为「**新鲜的**才算补过」。
+        //    store 只把「仍在 TTL 内」的人报成 known ⇒ 过期/没抓过时刻的人不在集合里 ⇒ 会重问 home_info。
+        val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bareRow("111"), bareRow("222"))))
+        val store = RecordingStore().apply { knownUids = setOf("111") }
+        val asked = ArrayList<Long>()
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            asked += uid
+            CreatorHomeInfo(uid, "新昵称$uid", 900002, null, "thumb-$uid")
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
+
+        assertEquals("只有不在新鲜集合里的 222 被重问", listOf(222L), asked)
+        assertEquals("新昵称222", store.profiles.single().nickname)
+    }
+
+    @Test
+    fun fetchAndStore_fetchedAtIsMilliseconds_whileSyncedAtStaysSeconds() = runTest {
+        // 🔴 单位事故（2026-10-19 修）：fetchedAt 曾混用秒/毫秒 —— 本仓写秒、同步链与天梯页写毫秒。
+        //    任何 TTL 比较都会被秒值骗成「一千倍以前」。断言两条线的口径各自成立。
+        val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bareRow("111"))))
+        val store = RecordingStore()
+        val beforeMs = System.currentTimeMillis()
+        PeerRepository(gateway, store, homeInfo = { uid ->
+            CreatorHomeInfo(uid, "昵称", 900001, null, "thumb")
+        }).fetchAndStore(SELF_UID, setOf(SELF_UID), 0L, 10L)
+        val afterMs = System.currentTimeMillis()
+
+        val profile = store.profiles.single()
+        assertTrue(
+            "profile.fetchedAt 必须是毫秒（$beforeMs..$afterMs），实际 ${profile.fetchedAt}",
+            profile.fetchedAt != null && profile.fetchedAt in beforeMs..afterMs,
+        )
+        val match = store.matches.single()
+        assertTrue(
+            "match.syncedAt 保持秒口径（~1.7e9），实际 ${match.syncedAt}",
+            match.syncedAt < 100_000_000_000L && match.syncedAt > 1_700_000_000L,
+        )
     }
 
     @Test
