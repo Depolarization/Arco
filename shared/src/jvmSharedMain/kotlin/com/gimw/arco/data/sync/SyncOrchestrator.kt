@@ -629,17 +629,28 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun setLadderVisibility(visible: Boolean) {
         val gameUid = auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid } ?: return
+        // 🔴 2026-10-19 用户指令：**发布控制状态之前，先比对目标状态与当前状态，相同则不发。**
+        //    切号会重跑发布点（账号相关状态一起变），不加比对就会每次都发一次 RPC 并触发一轮状态回流，
+        //    用户感知为「开关被重新选中 / 页面重载」。
+        // 🔴 只缓存**发布成功**的值：失败（例如凭据 401）不进缓存 ⇒ 下次仍会重试，
+        //    否则会把「云端卡在 visible=0 再也不写回 1」那个老 bug 重新引进来。
+        if (lastPublishedLadderVisible[gameUid] == visible) return
         try {
-            cloud.setLadderVisibility(
+            val ok = cloud.setLadderVisibility(
                 gameUid,
                 if (visible) LADDER_VISIBLE_LISTED else LADDER_VISIBLE_UNLISTED,
             )
+            if (ok) lastPublishedLadderVisible[gameUid] = visible
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             ArcoLog.w(TAG, "setLadderVisibility failed", e)
         }
     }
+
+    /** `gameUid → 最近一次**成功**发布的上榜可见性`；见 [setLadderVisibility] 的比对闸。 */
+    private val lastPublishedLadderVisible =
+        java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     /**
      * 段位派生重算（§4.4 递推 / §10.5.2 补丁 5）：

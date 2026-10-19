@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +44,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -281,13 +281,21 @@ private fun CloudSyncCard(currentUid: String?) {
     //    修法：把「云侧应该是什么」收敛成**有效值**这一个来源——有效值一变就发布一次；
     //          `LaunchedEffect` 在首次进入本页时也会跑一次 ⇒ 顺带把历史上已经裂开的状态自愈。
     //    🔴 幂等：服务端是 `UPDATE ... SET visible = $1`，重复发同一个值无副作用。
-    LaunchedEffect(ladderEffective) {
-        SyncOrchestrator.get().setLadderVisibility(ladderEffective)
+    // 🔴 2026-10-19 用户指令（Windows 复测后）：**控制状态之前先比对目标值与当前值，相同则不动**。
+    //    上一版发布点挂在 `ladderEffective`（由两个偏好 `collectAsStateWithLifecycle(initialValue = true)`
+    //    派生）上：切号让本卡片重新求值时，开关会先拿到**常量初值 true**，于是「目标值」是个假值，
+    //    真去发了一次 RPC（把别人的上榜状态覆盖成 1/0），回来再纠正 ⇒ 用户看到的就是「重新选中」。
+    //    修法：**不再用 UI 状态派生值去发布**，直接收集两路偏好的 `combine`——它的首帧就是真实值，
+    //    不存在「常量初值」这一层。跨组合/跨账号的重复去重由 `SyncOrchestrator.setLadderVisibility`
+    //    内部的「已成功发布值」缓存兜底（只缓存成功值，失败仍会重试）。
+    LaunchedEffect(Unit) {
+        combine(prefs.cloudBackupEnabled, prefs.ladderVisible) { backup, ladder -> backup && ladder }
+            .collect { effective -> SyncOrchestrator.get().setLadderVisibility(effective) }
     }
 
     SectionCard(title = stringResource(Res.string.my_section_cloud_sync)) {
-        // 🔴 本卡片的高度必须稳定：任何**按条件出现/消失**的内容一律放在卡片最底部并预留高度，
-        //   否则切号时同步状态变化会顶动上方开关，用户会感知为『页面重载 / 开关重新选中』。
+        // 🔴 本卡片的高度必须稳定：任何**按条件出现/消失**的内容一律放在卡片最底部，
+        //   且**不许用固定高度占位**（会让卡片凭空变高，用户已明确否掉）；防抖在源头做（见下方发布比对闸）。
         // 「云端备份」总闸：整行点击切换，Switch 自身不接收点击（照「忽略完成对局」行范式）。
         // 🔴 下榜 RPC **不写在这里**：它跟着 `ladderEffective` 的变化走（见上面的 LaunchedEffect），
         //    否则「关备份下榜 / 开备份回榜」只有前半段有实现——那正是本次 bug 的来源。
@@ -365,44 +373,39 @@ private fun CloudSyncCard(currentUid: String?) {
             Switch(checked = ladderEffective, onCheckedChange = null, enabled = backupEnabled)
         }
 
-        // 🔴 同步状态行（**本卡片最后一行**，固定最小高度占位）：
+        // 🔴 同步状态行（本卡片最后一行）：
         //   两条失败来源（本机同步 Failed / 云端上行持久化失败）**合并成一条**，只渲染一次 sync_failed_retry，
         //   避免同时出现两行重复文案；cloudBanner.message 非空时沿用既有括号拼接补在行末（不新增字符串资源）。
-        //   位置必须在所有开关行之后，且用 heightIn(min=…) 预留高度 ⇒ 出现/消失不产生布局位移
-        //   （切号触发新账号同步 Running→Failed 时不再顶动上方开关，消除「页面重载 / 开关重新选中」的错觉）。
+        //   🔴 2026-10-19 用户复测返工：**不许**用「固定最小高度占位」来防位移 ——
+        //      上一版给了一个常驻 `heightIn(min=28.dp)` 的空盒子，结果卡片底部凭空多出 ~36dp 空白，
+        //      被用户判为「距底被错误加大」。改为**只在失败时渲染**，恢复原有内边距。
+        //      防抖动改在**源头**做：见下方「发布可见性前先比对目标值与上次已发值」。
         val cloudBanner = cloudFailureBanner(LocalCloudStatus.current.lastUpload)
         val syncFailed = syncState is SyncUiState.Failed
         val cloudFailed = cloudBanner is CloudFailureBanner.Show
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 28.dp)
-                .padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (syncFailed || cloudFailed) {
-                val shower = cloudBanner as? CloudFailureBanner.Show
-                val detail = shower?.message?.takeIf { it.isNotBlank() }
-                val code = shower?.code
-                val head = stringResource(Res.string.sync_failed_retry)
-                Text(
-                    buildString {
-                        append(head)
-                        if (detail != null) {
-                            append("（")
-                            append(detail)
-                            if (code != null) append(" #").append(code)
-                            append("）")
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (syncFailed) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
+        if (syncFailed || cloudFailed) {
+            val shower = cloudBanner as? CloudFailureBanner.Show
+            val detail = shower?.message?.takeIf { it.isNotBlank() }
+            val code = shower?.code
+            val head = stringResource(Res.string.sync_failed_retry)
+            Text(
+                buildString {
+                    append(head)
+                    if (detail != null) {
+                        append("（")
+                        append(detail)
+                        if (code != null) append(" #").append(code)
+                        append("）")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (syncFailed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
+            )
         }
     }
 }
