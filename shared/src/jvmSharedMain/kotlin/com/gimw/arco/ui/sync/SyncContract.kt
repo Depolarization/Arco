@@ -51,7 +51,13 @@ val LocalCloudRestoreAction = compositionLocalOf<() -> Unit> { error("LocalCloud
  *    `ok` 也是 false，但它们**不是失败**，绝不能弹「同步失败」。
  */
 sealed interface CloudFailureBanner {
-    data class Show(val message: String, val code: Long?) : CloudFailureBanner
+    /**
+     * @param atMs 这条失败记录**产生**的时刻（[CloudLastUpload.atMs]）——不是「现在」。
+     *   🔴 2026-10-19 用户报「每次切到我的页都弹云同步失败」根因：`lastUpload` 是**持久化的旧记录**
+     *      （AppGate 读 `CloudResultStore.snapshot(uid)`），失败态会跨会话重放。带上 atMs 后调用方
+     *      才能区分「新失败」与「同一条旧失败的重放」。
+     */
+    data class Show(val message: String, val code: Long?, val atMs: Long) : CloudFailureBanner
     data object None : CloudFailureBanner
 }
 
@@ -62,5 +68,18 @@ fun cloudFailureBanner(lastUpload: CloudLastUpload?): CloudFailureBanner {
     if (msg == CloudResultStore.MSG_SKIPPED_NEVER || msg == CloudResultStore.MSG_SKIPPED_NOT_DUE) {
         return CloudFailureBanner.None
     }
-    return CloudFailureBanner.Show(message = msg ?: "", code = lastUpload.code)
+    return CloudFailureBanner.Show(message = msg ?: "", code = lastUpload.code, atMs = lastUpload.atMs)
+}
+
+/**
+ * 「本次会话该不该为 [banner] 弹 Snackbar」——**纯决策**，可单测。
+ *
+ * 🔴 [lastAnnouncedAtMs] = 本次会话已经提示过的那条失败的 atMs（UI 用 `rememberSaveable` 持有）。
+ *    语义只有两条：
+ *    • 同样的 atMs ⇒ **同一次**失败，已提示过 ⇒ 不再刷屏（持久记录的失败会跨会话重放，必须挡住）；
+ *    • atMs 不同 ⇒ 新的失败（或换了账号）⇒ 照常提示。
+ */
+fun shouldAnnounceCloudFailure(banner: CloudFailureBanner, lastAnnouncedAtMs: Long?): Boolean {
+    if (banner !is CloudFailureBanner.Show) return false
+    return banner.atMs != lastAnnouncedAtMs
 }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.CloudFailureBanner
 import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.cloudFailureBanner
+import com.gimw.arco.ui.sync.shouldAnnounceCloudFailure
 import com.gimw.arco.ui.sync.LocalSyncState
 import com.gimw.arco.ui.sync.SyncUiState
 import java.util.Locale
@@ -94,12 +96,19 @@ fun MyScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     // 云端上行失败唯一 UI 出口:此前 LocalCloudStatus 全 UI 零消费⇒失败静默。
-    // key=atMs ⇒ 同一次失败只弹一次,新的失败(新时刻)会再弹。
     // 判定逻辑抽在纯函数 cloudFailureBanner()(可单测,不依赖真实失败)。
+    //
+    // 🔴 2026-10-19 用户真机复测:「每次切到我的页都弹云端同步失败,网络却是好的」。
+    //   根因:lastUpload 是 CloudResultStore.snapshot(uid) 的**持久化旧记录**,失败态跨会话重放,
+    //   与本次同步是否成功无关;文案「云端同步失败:云同步失败」还是两层模板套壳,零信息量。
+    //   修法:记住「本次会话已提示过的失败 atMs」,同一条失败(同 atMs)只弹一次;
+    //   真失败(新 atMs)或换账号仍照常提示。失败态本身改由卡片内常驻状态行承载(见 CloudSyncCard)。
     val cloudStatus = LocalCloudStatus.current
+    var lastAnnouncedAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(cloudStatus.lastUpload?.atMs) {
         val banner = cloudFailureBanner(cloudStatus.lastUpload)
-        if (banner !is CloudFailureBanner.Show) return@LaunchedEffect
+        if (!shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs)) return@LaunchedEffect
+        lastAnnouncedAtMs = (banner as CloudFailureBanner.Show).atMs
         val text = if (banner.code != null) {
             getString(Res.string.cloud_sync_failed_with_code, banner.message, banner.code)
         } else {
@@ -266,7 +275,6 @@ private fun CloudSyncCard(currentUid: String?) {
     SectionCard(title = stringResource(Res.string.my_section_cloud_sync)) {
         // 「云端备份」总闸：整行点击切换，Switch 自身不接收点击（照「忽略完成对局」行范式）。
         // 🔴 spec §2.5：从开切到关时顺手补一次下榜 RPC——把已在榜的行撤下（可见性专线，不等下次同步）。
-        HorizontalDivider(modifier = Modifier.padding(vertical = ArcoSpacing.xs))
         Row(
             Modifier.fillMaxWidth()
                 .clickable {
@@ -348,6 +356,31 @@ private fun CloudSyncCard(currentUid: String?) {
                 stringResource(Res.string.sync_failed_retry),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
+            )
+        }
+
+        // 🔴 2026-10-19 用户真机复测①：云端上行失败是**持久化的旧记录**（CloudResultStore.snapshot），
+        //   过去只靠一次性 Snackbar ⇒ 一旦失败就再也看不到，而 Snackbar 又会跨会话重放旧失败（问题①）。
+        //   改为卡片内**常驻**状态行：成功即自动消失（ok=true / 从未同步过 / 按设置没走云端 ⇒ 都不渲染）。
+        //   文案分级：固定主文案复用既有 sync_failed_retry，原始 message 与错误码以括号补在行末
+        //   （形如「同步失败，请稍后重试（云请求失败（HTTP 500））」）——🔴 不新增任何字符串资源。
+        val cloudBanner = cloudFailureBanner(LocalCloudStatus.current.lastUpload)
+        if (cloudBanner is CloudFailureBanner.Show) {
+            val detail = cloudBanner.message.takeIf { it.isNotBlank() }
+            val head = stringResource(Res.string.sync_failed_retry)
+            Text(
+                buildString {
+                    append(head)
+                    if (detail != null) {
+                        append("（")
+                        append(detail)
+                        if (cloudBanner.code != null) append(" #").append(cloudBanner.code)
+                        append("）")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = 4.dp),
             )
         }
