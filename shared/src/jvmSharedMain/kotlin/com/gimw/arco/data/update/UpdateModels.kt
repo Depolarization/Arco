@@ -14,6 +14,10 @@ data class RemoteUpdateInfo(
     //   测试包「过期」即由运营侧把它切 true 实现（正式版永远 false ⇒ 永不过期）。
     @SerialName("force") val force: Boolean = false,
     @SerialName("links") val links: List<UpdateLink> = emptyList(),
+    // 🔴 签名用的 keyId（对应 ArcoConstants.UPDATE_PUBKEYS 的键）。**先验签后解析**，故验签时
+    //   是「所有内置公钥逐个试」，解析出本字段后再与实际命中的 keyId 交叉校验（防「用 K2 签却
+    //   声称 k1」）。缺省 null ⇒ 不做该交叉校验（向后兼容旧清单）。
+    @SerialName("keyId") val keyId: String? = null,
 )
 
 @Serializable

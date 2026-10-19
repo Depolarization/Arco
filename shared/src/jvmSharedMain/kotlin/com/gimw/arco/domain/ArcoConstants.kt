@@ -35,6 +35,17 @@ object ArcoConstants {
     const val ARCO_AUTH_FN = "/functions/v1/arco-auth"            // Edge Function：换 ES256 JWT
     const val CLOUD_USERNAME_PREFIX = "u"                   // u<gameUid>（§4.2）
 
+    // ── 更新清单签名 ──
+    // 🔴 **可公开材料**：这里只有公钥（DER SPKI 的 base64），公钥本来就是发出去的、可进 APK 的；
+    //    **私钥只在发版机**（不入 git、不进 APK）。算法 ECDSA P-256 / SHA-256，签名走分离文件
+    //    `arco-update.json.sig`（base64 的 DER 签名），清单本体字节不动——四个镜像对同一份 JSON
+    //    的空白/字段序不保证一致，把签名塞进 JSON 里必然验不过。
+    /** keyId → 公钥；验签时逐个尝试，任一通过即接受，再回查清单里的 keyId 与命中公钥是否一致。 */
+    val UPDATE_PUBKEYS: Map<String, String> = mapOf(
+        "k1" to "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxO78ObBUpRsgbJs74P7+KKu/4bQ7Tfr38UixcHx/FmviuBGQ9DMBHeRNnR6PYM0t4FuD5kfDMDKEob7Z0LZwg==",
+    )
+    const val UPDATE_DEFAULT_KEY_ID = "k1"
+
     // ── 关于页（D-10）──
     const val FEEDBACK_URL = "https://space.bilibili.com/560719483"   // 用户 B 站主页，ACTION_VIEW 打开
 

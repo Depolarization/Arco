@@ -35,6 +35,13 @@ class UpdateChecker(
             return evaluateMirrorResult(info, source)
         }
 
+        // 🔴 验签失败 ⇒ **禁止降级**到未签名的 GitHub Releases 路径。
+        //    理由是攻击面：清单验签唯一的用途就是防假清单；若「打挂四个镜像即可退回未签名路径」，
+        //    那验签等于没做。反之，镜像纯网络故障（非验签类）仍允许回落，避免更新提示长期不可用。
+        if (mirrorResult.exceptionOrNull() is ManifestSignatureException) {
+            return UpdateResult.NoSource
+        }
+
         return try {
             val release = api.fetchLatestRelease()
             evaluateReleaseResult(release)
