@@ -1,0 +1,9 @@
+[角色] 只读能力探针 2：验证你能否**自己读取本地图片文件**。工作目录 D:\AndroidStudioProjects\Arco。不许改任何文件。
+
+[任务]
+1. 用你的文件读取能力打开 `D:/Agent/tmp/v5-10-ladder-top.png`（一张安卓截图）。
+2. 只回答两行：
+   - `READ_IMAGE: yes|no`
+   - 若能看见：说出图中第 4 名那一行的玩家昵称与 UID；若看不见：写 `cannot see`。
+
+[停止] 两行答完立即停。

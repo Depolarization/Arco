@@ -1,0 +1,70 @@
+[角色] Windows 版应用安全审计子代理（第二轮·聚焦补充）。工作目录 D:\AndroidStudioProjects\Arco。
+Kotlin Multiplatform + Compose 工程；Android 端有 R8 混淆，**Windows 端没有**。
+
+[⚠️ 只读] 本单**只许读、只许写一个报告文件**：`.task/progress/WIN-SEC-AUDIT2.md`。
+不许改任何 .kt / .sql / .md（除该报告）/ strings.xml；不许跑 gradle、不许 adb、不许联网调用任何接口。
+
+## 背景（主代理已查证，直接采信，不要重复论证）
+- 已有报告 `.agent_work/WIN-SECURITY-1.0.2.md`（2026-10-18）**先读它**。它已覆盖：
+  可执行文件签名逐项取证、包内无 service_role/JWT/keystore、全量出口域名、DPAPI 存凭据、
+  jlink 8 模块最小化、`arco-update.json` 零校验的取证与定级。
+- 它**自认未覆盖**：静态逆向审计、SQL/RLS 逐表权限矩阵、投毒与注入对抗。
+- 用户本次点名要「着重检查：网络/数据库安全性、机器逆向防护、恶意投毒与代码注入对抗、是否要做签名校验」。
+
+## 要产出的四节（每节都要「结论 + 证据 file:line + 定级 + 可执行建议」）
+
+### §A 数据库与网络攻击面（服务端为主）
+读：`.agent_work/pg-ddl.sql`、`.agent_work/p0-hardening.sql`、`.agent_work/ladder.sql`、`.agent_work/ladder-v2.sql`、
+`shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudBaseGateway.kt`、`CloudBaseHttp.kt`、`CloudAccess.kt`、`ArcoAuthClient.kt`
+必答：
+1. 每张表（`arco_accounts`/`arco_matches`/`arco_ladder_scores`/`arco_level_heat` 等）的 RLS 开没开、策略是 own-only 还是 public、**GRANT 矩阵**（anon/authenticated 各能干什么）。
+2. 写路径是否全部走 RPC / SECURITY DEFINER 函数；函数内有没有 `EXECUTE format(...)` 这类**字符串拼 SQL** 的注入面；`search_path` 有没有固定。
+3. 客户端有没有把用户输入（UID、赛季 key、limit）直接拼进 PostgREST 的 URL/JSON 而不校验 —— 找注入/越权的现实路径。
+4. 配额与滥用：单次/单用户/全表三档闸是否真的在服务端，客户端能否绕过；公开榜被爬的代价。
+5. 错误信息泄露：客户端把服务端原文、URL、JWT 写进日志或 UI 的地方（grep `ArcoLog.*e.message`、`CloudException` 的 message 构造）。
+
+### §B 机器逆向防护（Windows 端为主）
+读：`desktop/build.gradle.kts`、`app/build.gradle.kts` 的 R8 配置、`shared/src/desktopMain/**`、`shared/src/jvmSharedMain/kotlin/com/gimw/arco/domain/ArcoConstants.kt`、`data/auth/CredentialStore.desktop.kt`、`data/auth/CredentialStore.android.kt`
+必答：
+1. Windows 产物里 `.jar` + `.class` 可被直接反编译 ⇒ 能读到什么（anon key、RPC 名单、Supabase URL、业务规则、段位算法）？哪些是**设计上可公开**的、哪些是**不该给但对攻击者也无用**的？逐项定级。
+2. 混淆现状的不对称：Android 有 R8、Windows 无。要不要给 Windows 加（ProGuard/R8 对 JVM 桌面是否可行、代价、会不会破坏 Compose/Skiko 反射）——给出**明确建议：做 / 不做 / 有条件做**，并说清「防看」与「防改」各能挡什么。
+3. 本地凭据：Windows 的 DPAPI 整文件加密 vs Android 的 AES+Keystore，强度对比；`device_id` 可伪造的后果。
+4. 客户端内嵌的段位算法若被改写（本地改包刷分），服务端有没有任何交叉校验？结论要落到「这是不是可接受的信任模型」。
+
+### §C 投毒与代码注入对抗
+读：`shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/transfer/BackupCodec.kt`、`BackupRepository.kt`、`BackupModels.kt`、
+`data/update/*.kt`、`data/gateway/ProtoCodec.kt`、`GameRecordsDecoder.kt`、`data/cloud/CloudBaseGateway.kt`（反序列化）
+必答：
+1. **备份导入**：`.arco` 文件的解析有没有大小上限、条数上限、字段范围校验？构造一个恶意备份能否写出越界数据、撑爆 DB、或注入非本人 gameUid 的条目（进而污染他人榜单/同玩者数据）？
+2. **云端数据回灌**：`arco_public_games` 之类的公开视图数据被别的客户端污染后，本端展示逻辑会不会被它带偏（超长昵称、负数、非法 tier）？找有没有下限/上限钳制。
+3. **更新清单**：已有报告已定级；本节只需给「若要修，最小改动是什么」（hint：清单内自校验 + host 白名单 + 与官方 releases API 交叉约束）。
+4. **反序列化**：服务端 JSON 进 kotlinx.serialization 时是否 `ignoreUnknownKeys`、有无类型强转崩溃面（DoS 级）。
+5. **日志注入**：用户可控字符串（昵称）进 logcat/文件日志时是否转义。
+
+### §D 签名校验：做还是不做
+必答：
+1. `arco-update.json` 加签名/hash 校验的价值与最小实现（公私钥放哪、轮换怎么办、失败时降级策略）。
+2. 应用自身完整性自校验（自校验 exe/jar 哈希）**能不能真防篡改**？给出「不能防到什么程度」的诚实结论（客户端自校验可被改跳）。
+3. 代码签名证书（OV/EV）的成本与收益，是否值得在**公开分发前**做。给一句明确建议。
+
+## 输出格式（严格遵守）
+`.task/progress/WIN-SEC-AUDIT2.md`：
+```
+# Windows 安全审计（第二轮·聚焦）
+## 结论摘要
+（3–6 行；每条都带定级 🔴高/🟡中/🟢低）
+## §A 数据库与网络攻击面
+## §B 机器逆向防护
+## §C 投毒与代码注入对抗
+## §D 签名校验：做还是不做
+## 加固清单（按性价比排序，最多 8 条，每条：改什么 / 挡住什么 / 代价 / 建议做不做）
+## 本次未覆盖与举证边界
+```
+🔴 纪律：
+- 每条结论必须给**证据**（`文件:行号` 或 SQL 片段行号）。没有证据的推断写「未定」，不要写「已证伪」。
+- 拒绝性结论（「不存在 X」）必须说明**你搜了哪些模式**，否则写「未定」。
+- 不要复述已有报告的内容，只写**补充与修正**；若发现已有报告有错，单列一条「对旧报告的修正」。
+- 不要提出需要改代码的建议以外的动作，你只写报告。
+
+[收工] 报告写完后，≤200 字回报：四节各自最高定级 + 你认为最该先做的一条加固。
+[停止] 报告落盘即停。

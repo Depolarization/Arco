@@ -93,6 +93,21 @@
 - 🔴 **冒烟派单不许写「步骤0：卸载旧版」**：卸载会销毁登录态，重装后落扫码墙，所有需登录的功能校验全部作废（2026-10-18 实测踩到）。正确姿势 = **先 `pm install -r` 覆盖安装保登录态**；只有确需验首装链路时才卸载。
 - 🔴 **`DebugCredentialInjector` 免扫码方案已废弃**：release 的 R8 把 `org.json.JSONObject` 重命名并裁掉其 `<init>(String)` ⇒ 测试包报 `NoSuchMethodError`；修它需给 `org.json` 加 keep 规则（削弱产物混淆强度），**裁决不做**。
 
+## 冒烟方法论（2026-10-19 用户明令返工后固化）
+- 🔴 **冒烟必须看图**：只看代码/logcat 就写「通过」= 无效冒烟。用户原话「冒烟测试必须查新功能的可用以及新布局的视觉效果」。
+- 🔴 **子代理可以自己读 png**（space-bunny 的 Read 支持图片，实测能报出截图里第 4 名昵称/UID）⇒ 派单写「自己 `screencap` → 自己 `Read` 判断」。
+- 🔴 **`opencode run -f <png>` 必须放在 message 之后**：`-f` 是 array 类型，放前面会把 message 当文件名吞掉（`Error: File not found: [角色]...`）。
+- 🔴 **本机 `adb shell input` 全线失效**（`SecurityException: INJECT_EVENTS`；`tap`/`keyevent`/MCP `adb_tap` 全挂）⇒ 唯一姿势 `adb shell "su -c 'input tap X Y'"`（设备 Magisk root）。
+- 🔴 **设备休眠会让 `screencap` 得到全白图**（不是全黑）⇒ 冒烟开工先 `su -c 'svc power stayon true'` + `settings put system screen_off_timeout 1800000`。
+- 🔴 **坐标只从 `uiautomator dump` 的 bounds 取**：截图是 484×1050 缩放图，设备 1080×2340，按比例换算必点偏。
+- 🔴 **点屏方向**：`input swipe x y1 x y2`，y 变小 = 列表往后翻（手指上滑）。
+
+## 云侧安全（2026-10-19 线上实测）
+- 🔴 **`arco_public_games` 是可自动更新视图**（owner=postgres、无 `security_invoker`）⇒ 对它 DML 会绕过基表 RLS 落到 `arco_matches`。已迁移 `revoke_dml_on_public_games_view` 收回 anon/authenticated 的 DML（客户端只读该视图，零功能影响）。**新增视图/表后必须核对 `has_table_privilege`，不能只看 SQL 文本**（`pg-ddl.sql` 是过期快照、环境 ID 都不同）。
+- 🔴 **`anon` 有表级 INSERT/UPDATE 权限 ≠ 能写**：RLS 策略按 `TO authenticated` 限定后 anon 会被 42501 挡；**判断权限要同时看 `pg_policies.roles` + `role_table_grants` + 实测**。
+- 🔴 **`arco-auth` 401 = 凭据被服务端拒**（不是网络）：伪短 token 返 400（格式先校验），格式合法的真 token 才 401 ⇒ 需要重新扫码。此时**所有云端写入静默失败**（`setLadderVisibility` 等只 `ArcoLog.w` 不冒泡）。
+- ⚠️ 待裁决：`arco_matches` 缺 `cloud_uid ↔ game_uid` 绑定；天梯分服务端零校验；`authenticated` 可插任意赛季行；`.arco` 备份口令是 6 段明文拼片。
+
 ## 工作量估算纪律
 1. 🔴 **禁止用「文件数」当工作量代理**（= 平台能力数 × 每能力成本）。
 2. 🔴 **抽样结论必须标样本量**；否定性结论必须**全量举证**。
