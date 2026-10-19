@@ -87,8 +87,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -148,6 +152,9 @@ private val LADDER_SYMMETRIC_GAP = ArcoSpacing.sm
 /** 行的水平内容边距（空态/错误态/加载态与榜单行共用）。 */
 private val LADDER_ROW_H_PADDING = 12.dp
 
+/** 本人行底色相对屏幕左右各内缩的量（仅影响底色，不影响内容列）。 */
+private val LADDER_SELF_BAND_INSET = 8.dp
+
 /** 滚到距底部还有这么多行时触发一轮资料补拉（兜底轮，见 [LadderViewModel.ensureProfiles]）。 */
 private const val LADDER_TAIL_TRIGGER_ROWS = 3
 
@@ -186,6 +193,10 @@ private fun LadderContent(vm: LadderViewModel) {
     LaunchedEffect(Unit) {
         LadderRefreshBus.ticks.drop(1).collect { vm.refresh() }
     }
+
+    // 🔴 把当前账号交给 VM：两个上榜开关按账号独立，VM 需要 uid 才能读对设置。
+    val selfUid = LocalAccounts.current.firstOrNull { it.isCurrent }?.gameUid
+    LaunchedEffect(selfUid) { vm.bindSelfUid(selfUid) }
 
     // 🔴 兜底轮：滑到接近底部再补一轮昵称/头像（补首轮漏掉/超时的人）。
     //    [LadderViewModel.ensureProfiles] 自身单飞 + 幂等，这里只管「什么时候提示一下」。
@@ -486,14 +497,24 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
     val located = locate(row.score)
     val cardShape = RoundedCornerShape(ArcoShapes.card)
 
+    // 🔴 本人行：底色**左右各内缩** [LADDER_SELF_BAND_INSET]，不要满屏贴边（用户 2026-10-19 反馈「直接与屏幕同宽，观感略差」）。
+    //    用 drawBehind 画内缩圆角带、而不是外层 padding：后者会把内容列一起挤窄，
+    //    导致本人行的头像/段位列与其它行错位。
+    //    ⇒ 内容 padding 保持左右都是 12dp，所以「色带左边缘→序号列」== 「段位图标→色带右边缘」== 12 + inset，两侧相等。
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .then(
                 if (mine) {
-                    Modifier
-                        .clip(cardShape)
-                        .background(scheme.primary.copy(alpha = 0.12f))
+                    Modifier.drawBehind {
+                        val inset = LADDER_SELF_BAND_INSET.toPx()
+                        drawRoundRect(
+                            color = scheme.primary.copy(alpha = 0.12f),
+                            topLeft = Offset(inset, 0f),
+                            size = Size(size.width - inset * 2f, size.height),
+                            cornerRadius = CornerRadius(ArcoShapes.card.toPx()),
+                        )
+                    }
                 } else {
                     Modifier
                 }

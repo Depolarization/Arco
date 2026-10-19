@@ -459,7 +459,8 @@ class SyncOrchestrator internal constructor(
         // ── 云端闸门（spec §1：全自动同步策略）──
         // 🔴 总闸从「1/3/7/永不 四档」换成「云端备份 开/关」：关闭 ⇒ 上行/下行**一个请求都不发**。
         //    下行额外受 12h 节流（首启/换号必做一次）；上行改为 10min 合并窗口（UploadMerger）。
-        val cloudBackupEnabled = settings.cloudBackupEnabled.first()
+        // 🔴 2026-10-19：备份开关按账号独立 ⇒ 必须带 gameUid 读。
+        val cloudBackupEnabled = settings.cloudBackupEnabled(gameUid).first()
         if (!cloudBackupEnabled) {
             ArcoLog.i(TAG, "Cloud skipped: ${CloudResultStore.MSG_SKIPPED_NEVER}")
             cloudResults.recordSkipped(gameUid, CloudResultStore.MSG_SKIPPED_NEVER)
@@ -604,7 +605,7 @@ class SyncOrchestrator internal constructor(
      */
     private suspend fun reportLadderScores(gameUid: String) {
         try {
-            if (!settings.ladderVisible.first()) return
+            if (!settings.ladderVisible(gameUid).first()) return
             val rows = local.observeTierScores(gameUid).first()
             rows.forEach { row ->
                 cloud.submitLadderScore(gameUid, row.seasonKey, row.endScore)
@@ -764,6 +765,9 @@ class SyncOrchestrator internal constructor(
                 restoredLevelStats++
             }
 
+            // 🔴 一次性收尾（2026-10-19）：season_key 改存版本号后，旧格式 `7.1-霄练赛季` 会与新 `7.1`
+            //    在本地并存（云恢复只 upsert 不删行）⇒ 赛季选择器出现重复赛季。先清旧键再落新键。
+            local.deleteLegacySeasonKeys()
             for (season in typedSeasons) {
                 local.upsertSeason(season)
             }
@@ -789,14 +793,15 @@ class SyncOrchestrator internal constructor(
         // 与 sync() 同理：本函数体内是阻塞 DPAPI + OkHttp，必须在 IO 上（见 sync() 注释）。
         // 下行同样受「云端备份」总闸控制：接口当前无 UI 消费者，先把闸设上，
         // 防止日后接上按钮就绕过用户裁决。
-        if (!settings.cloudBackupEnabled.first()) {
-            return@withContext CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
-        }
         val accountKey = auth.activeAccountKey()
             ?: return@withContext CloudRestoreOutcome.Failed("relogin_required")
         val cred = auth.loadCredential(accountKey)
         val gameUid = cred?.gameUid
             ?: return@withContext CloudRestoreOutcome.Failed("relogin_required")
+        // 🔴 备份开关按账号独立 ⇒ 必须先解析出 gameUid 再判闸（顺序已从「先判闸」调整为「先取账号」）。
+        if (!settings.cloudBackupEnabled(gameUid).first()) {
+            return@withContext CloudRestoreOutcome.Skipped(CloudResultStore.MSG_SKIPPED_NEVER)
+        }
         restoreFromCloud(gameUid, System.currentTimeMillis(), onProgress, since = null)
     }
 

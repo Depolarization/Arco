@@ -10,6 +10,7 @@ import com.gimw.arco.domain.sync.backupEnabledFromLegacyInterval
 import com.gimw.arco.platform.ArcoDataStores
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 
 /** 天的分界默认值（D12：原神换日时间 4 点）；全工程引用此常量，禁止各处再写字面量 4。 */
 const val DEFAULT_BOUNDARY_HOUR = 4
@@ -21,6 +22,10 @@ const val DEFAULT_IGNORE_FINISHED = true
 const val DEFAULT_LADDER_VISIBLE = true
 
 class SettingsPreferences internal constructor() {
+
+    /** 见 [cachedCloudBackupEnabled]：进程内最近一次读到的值，仅作 UI 初值，不参与任何判定。 */
+    private val backupCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val ladderCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     private val store = ArcoDataStores.settings
 
@@ -58,17 +63,28 @@ class SettingsPreferences internal constructor() {
     /**
      * 「云端备份」总闸（spec §1.1 唯一保留的用户控件）：关 ⇒ 上行/下行**一个请求都不发**。
      *
-     * 🔴 存量迁移（spec §1.6）：新键缺失 ⇒ 读旧键 [Keys.CLOUD_SYNC_INTERVAL_DAYS] 经
-     *    [backupEnabledFromLegacyInterval] 归一（1/3/7/20 → 开，0 → 关，缺失/未知 → 开）。
-     *    用户第一次写新键即固化；旧键**不清除**（留着只读、不再消费），回滚老版本仍能读。
+     * 🔴 **按账号独立**（2026-10-19 用户裁决）：这是**唯一**可能在不同账号间不一致的设置项
+     *    （「天的分界」「忽略完成对局」是全局共享的）。A 号关掉备份不影响 B 号。
+     * 🔴 读路径的兜底顺序：本账号键 → 旧全局键（[Keys.CLOUD_BACKUP_ENABLED]）→ 旧档位键归一 → 默认开。
+     *    后两级是**只读兜底**，不是迁移框架：用户第一次拨这个账号的开关就写本账号键，从此只认它。
+     *    保留兜底的理由是隐私：若直接默认「开」，升级后会把当初主动关掉备份的用户静默打开。
      */
-    val cloudBackupEnabled: Flow<Boolean> = store.data.map { prefs ->
-        prefs[Keys.CLOUD_BACKUP_ENABLED]
+    fun cloudBackupEnabled(gameUid: String): Flow<Boolean> = store.data.map { prefs ->
+        prefs[Keys.cloudBackupEnabled(gameUid)]
+            ?: prefs[Keys.CLOUD_BACKUP_ENABLED]
             ?: backupEnabledFromLegacyInterval(prefs[Keys.CLOUD_SYNC_INTERVAL_DAYS])
-    }
+    }.onEach { backupCache[gameUid] = it }
 
-    suspend fun setCloudBackupEnabled(value: Boolean) {
-        store.edit { prefs -> prefs[Keys.CLOUD_BACKUP_ENABLED] = value }
+    /**
+     * 本进程**最近一次读到的**该账号备份开关值；UI 用它作 `collectAsStateWithLifecycle` 的初值。
+     *
+     * 🔴 为什么需要：切号时 flow 会重新订阅，若初值仍写常量 `true`，会先渲染「开」再跳到真实值
+     *    （= 用户看到的「开关重新选中」）。用上次读到的值作初值，切回已看过的账号就不再闪。
+     */
+    fun cachedCloudBackupEnabled(gameUid: String): Boolean? = backupCache[gameUid]
+
+    suspend fun setCloudBackupEnabled(gameUid: String, value: Boolean) {
+        store.edit { prefs -> prefs[Keys.cloudBackupEnabled(gameUid)] = value }
     }
 
     /**
@@ -100,22 +116,27 @@ class SettingsPreferences internal constructor() {
     }
 
     /**
-     * 端外天梯上榜开关（方案 §2.5）；键缺失 ⇒ 默认 [DEFAULT_LADDER_VISIBLE]（true，开榜）。
+     * 端外天梯上榜开关（方案 §2.5）；**按账号独立**（2026-10-19 用户裁决）。
+     * 键缺失 ⇒ 旧全局键 → 默认 [DEFAULT_LADDER_VISIBLE]（true，开榜）。
      *
      * 🔴 **与「云端备份」的耦合刻意不在本 Flow 内做**：云端备份关 ⇒ 有效值恒为 false，
      *    但那是**产品语义（UI 置灰 + 客户端补一次下榜 RPC）**，判定归上层，别把两个独立开关
      *    在持久层揉成一个值——否则用户重新打开备份时会连同他当初的选择一起被抹掉。
      *    本 Flow 只如实反映「用户选了什么」，读取方负责 `cloudBackupEnabled && ladderVisible` 的合取。
      *
-     * 🔴 本开关**不直接写云**：它是本地偏好，切换时由 UI 直连 `CloudGateway.setLadderVisibility`
-     *    （可见性专线，不受同步窗口 / 合并上行门控）。
+     * 🔴 本开关**不直接写云**：它是本地偏好，切换时由 UI 经 `SyncOrchestrator.setLadderVisibility` 上行。
      */
-    val ladderVisible: Flow<Boolean> = store.data.map { prefs ->
-        prefs[Keys.LADDER_VISIBLE] ?: DEFAULT_LADDER_VISIBLE
-    }
+    fun ladderVisible(gameUid: String): Flow<Boolean> = store.data.map { prefs ->
+        prefs[Keys.ladderVisible(gameUid)]
+            ?: prefs[Keys.LADDER_VISIBLE]
+            ?: DEFAULT_LADDER_VISIBLE
+    }.onEach { ladderCache[gameUid] = it }
 
-    suspend fun setLadderVisible(value: Boolean) {
-        store.edit { prefs -> prefs[Keys.LADDER_VISIBLE] = value }
+    /** 同 [cachedCloudBackupEnabled]，用于「参与端外天梯」开关。 */
+    fun cachedLadderVisible(gameUid: String): Boolean? = ladderCache[gameUid]
+
+    suspend fun setLadderVisible(gameUid: String, value: Boolean) {
+        store.edit { prefs -> prefs[Keys.ladderVisible(gameUid)] = value }
     }
 }
 
@@ -127,11 +148,18 @@ private object Keys {
      * 永不清除——回滚老版本仍能读出用户原档位。
      */
     val CLOUD_SYNC_INTERVAL_DAYS = intPreferencesKey("cloud_sync_interval_days")
+    /** 🔴 旧**全局**键，只作新账号键缺失时的只读兜底（见 [cloudBackupEnabled]）。 */
     val CLOUD_BACKUP_ENABLED = booleanPreferencesKey("cloud_backup_enabled")
     val LAST_EVENT_SYNC_AT = longPreferencesKey("last_event_sync_at")
 
-    /** 端外天梯上榜开关（方案 §2.5）；缺失 ⇒ [DEFAULT_LADDER_VISIBLE]。 */
+    /** 🔴 旧**全局**键，只作新账号键缺失时的只读兜底（见 [ladderVisible]）。 */
     val LADDER_VISIBLE = booleanPreferencesKey("ladder_visible")
+
+    /** 动态键：每个 gameUid 一份「云端备份」总闸。 */
+    fun cloudBackupEnabled(gameUid: String) = booleanPreferencesKey("cloud_backup_enabled_$gameUid")
+
+    /** 动态键：每个 gameUid 一份端外天梯上榜开关。 */
+    fun ladderVisible(gameUid: String) = booleanPreferencesKey("ladder_visible_$gameUid")
 
     /** 动态键：每个 gameUid 一条上次云端同步时刻。 */
     fun cloudSyncAt(gameUid: String) = longPreferencesKey("cloud_sync_at_$gameUid")

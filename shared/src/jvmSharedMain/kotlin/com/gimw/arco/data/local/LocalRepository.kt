@@ -84,6 +84,11 @@ class LocalRepository(private val database: ArcoDatabase) {
         database.seasonDao().upsertSeason(season)
     }
 
+    /** 删掉旧格式赛季键（含 `-`）；返回删除行数。见 [SeasonDao.deleteLegacyKeyed]。 */
+    suspend fun deleteLegacySeasonKeys(): Int = withContext(Dispatchers.IO) {
+        database.seasonDao().deleteLegacyKeyed()
+    }
+
     // Room Flow 自带后台查询 + 主线程投递，无需 withContext（M4 赛季预设 / 赛季管理页）
     fun observeSeasons(): Flow<List<SeasonEntity>> = database.seasonDao().observeAll()
 

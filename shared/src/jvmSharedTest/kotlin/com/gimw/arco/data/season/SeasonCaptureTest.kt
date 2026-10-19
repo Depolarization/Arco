@@ -82,7 +82,7 @@ class SeasonCaptureTest {
         assertEquals(21_900L, season.annId)
         assertEquals("霄练赛季", season.name)
         assertEquals("7.1", season.versionLabel)
-        assertEquals("7.1-霄练赛季", season.seasonKey)
+        assertEquals("7.1", season.seasonKey)
         // §7.4 本期唯一取值
         assertEquals("OFFICIAL", season.source)
         assertEquals(1, season.parsedBy)
@@ -182,7 +182,7 @@ class SeasonCaptureTest {
             .capture(GAME_UID)
 
         val season = (result as SeasonCaptureResult.Captured).season
-        assertEquals("7.2-测试赛季", season.seasonKey)
+        assertEquals("7.2", season.seasonKey)
         assertNull(season.wholeStart)
         assertNull(season.wholeEnd)
         assertNull(season.playStart)

@@ -427,10 +427,16 @@ fun AppGate() {
     // （探测在 VM 触发，这里不发请求）。第一个操作数是根本判据：关「云端备份」⇒ 云端入口整体消失（用户裁决：等同解绑）。
     // 🔴 spec §1.1/§1.6：频率档位（1/3/7/永不）已整体退役，读路径含存量迁移（缺失⇒开、旧 0⇒关）。
     val settings = remember { SettingsPreferences() }
-    val cloudBackupEnabled by settings.cloudBackupEnabled.collectAsStateWithLifecycle(initialValue = true)
+    // 🔴 2026-10-19：备份开关**按账号独立** ⇒ 必须先有 uid 再订阅（顺序不能反）。
+    val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
+    // 初值取该账号上次读到的值，避免切号瞬间先用常量 true 渲染一次（= 视觉抖动）。
+    val cloudBackupEnabled by remember(currentUid) {
+        currentUid?.let { settings.cloudBackupEnabled(it) } ?: kotlinx.coroutines.flow.flowOf(true)
+    }.collectAsStateWithLifecycle(
+        initialValue = currentUid?.let { settings.cachedCloudBackupEnabled(it) } ?: true,
+    )
     val cloudChannelReady by vm.cloudReady.collectAsStateWithLifecycle()
     val cloudEnabled = cloudBackupEnabled && cloudChannelReady
-    val currentUid = accounts.firstOrNull { it.isCurrent }?.gameUid
     // R11：关「云端备份」⇒ 清洗本地同玩者残留行（与关于页「关备份 = 同玩者查询一并关闭」文案对齐）。
     // 🔴 语义平移：旧版判据是「间隔 = 永不（0 天）」，新总闸等价于它（关 = 永不）。
     // 幂等：每次开关/账号变化都跑一次 DELETE（百行级，<10ms；已清过删 0 行）。

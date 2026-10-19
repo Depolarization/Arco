@@ -92,7 +92,7 @@ class SeasonCapture(
 
         // A8 / A9
         val season = SeasonEntity(
-            seasonKey = "$versionLabel-$seasonName",
+            seasonKey = versionLabel,
             name = seasonName,
             versionLabel = versionLabel,
             prepStart = resolve(parsed.prep?.start),

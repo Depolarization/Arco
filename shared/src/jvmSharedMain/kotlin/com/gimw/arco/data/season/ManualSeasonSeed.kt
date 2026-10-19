@@ -15,7 +15,7 @@ import java.time.ZonedDateTime
  */
 object ManualSeasonSeed {
 
-    private const val SEASON_KEY = "7.0-幻演赛季" // 遵循 SeasonCapture 的 "$versionLabel-$seasonName"
+    private const val SEASON_KEY = "7.0" // 🔴 2026-10-19：season_key 只记版本号（原 "7.0-幻演赛季" 已作废），赛季名单独存 name 字段
 
     private const val NAME = "幻演赛季"
     private const val VERSION_LABEL = "7.0"
@@ -36,7 +36,7 @@ object ManualSeasonSeed {
     private fun zdt(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime =
         ZonedDateTime.of(LocalDateTime.of(year, month, day, hour, minute, 0), ZONE)
 
-    /** 幂等补录「7.0-幻演赛季」。已存在 ⇒ 直接返回。 */
+    /** 幂等补录 7.0 赛季（season_key 只存版本号）。已存在 ⇒ 直接返回。 */
     suspend fun ensureHuanYan(local: LocalRepository) {
         if (local.getSeason(SEASON_KEY) != null) return
 

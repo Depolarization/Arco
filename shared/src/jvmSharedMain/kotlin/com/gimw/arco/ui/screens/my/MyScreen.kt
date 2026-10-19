@@ -262,15 +262,22 @@ fun MyScreen(
  */
 @Composable
 private fun CloudSyncCard(currentUid: String?) {
+    // 🔴 2026-10-19：两个开关**按账号独立**（唯一会随账号不同的设置项）。没有当前账号就不渲染本卡。
+    val uid = currentUid ?: return
     val scope = rememberCoroutineScope()
     val prefs = remember { SettingsPreferences() }
     val syncState = LocalSyncState.current
 
-    // 🔴 spec §1.6：读路径含存量迁移（键缺失⇒开、旧 0「永不」⇒关），初值取默认「开」。
-    val backupEnabled by prefs.cloudBackupEnabled.collectAsStateWithLifecycle(initialValue = true)
+    // 🔴 初值取「本进程上次读到的该账号值」，而不是常量 true —— 否则切号时 flow 重新订阅会先渲染
+    //    「开」再跳到真实值，用户看到的就是「开关重新选中」。
+    val backupEnabled by prefs.cloudBackupEnabled(uid).collectAsStateWithLifecycle(
+        initialValue = prefs.cachedCloudBackupEnabled(uid) ?: true,
+    )
     // 上榜开关（spec §2.5）：本地偏好只如实反映「用户选了什么」，与备份的合取在这里做——
     // 备份关 ⇒ 有效值恒为 false 且开关置灰（持久层刻意不揉成一个值，见 SettingsPreferences.ladderVisible）。
-    val ladderVisible by prefs.ladderVisible.collectAsStateWithLifecycle(initialValue = true)
+    val ladderVisible by prefs.ladderVisible(uid).collectAsStateWithLifecycle(
+        initialValue = prefs.cachedLadderVisible(uid) ?: true,
+    )
     val ladderEffective = backupEnabled && ladderVisible
 
     // 🔴 2026-10-19 用户真机复测（bug）：关掉「云端备份」再打开，「参与端外天梯」界面显示为开，
@@ -289,7 +296,7 @@ private fun CloudSyncCard(currentUid: String?) {
     //    不存在「常量初值」这一层。跨组合/跨账号的重复去重由 `SyncOrchestrator.setLadderVisibility`
     //    内部的「已成功发布值」缓存兜底（只缓存成功值，失败仍会重试）。
     LaunchedEffect(Unit) {
-        combine(prefs.cloudBackupEnabled, prefs.ladderVisible) { backup, ladder -> backup && ladder }
+        combine(prefs.cloudBackupEnabled(uid), prefs.ladderVisible(uid)) { backup, ladder -> backup && ladder }
             .collect { effective -> SyncOrchestrator.get().setLadderVisibility(effective) }
     }
 
@@ -302,7 +309,7 @@ private fun CloudSyncCard(currentUid: String?) {
         Row(
             Modifier.fillMaxWidth()
                 .clickable {
-                    scope.launch { prefs.setCloudBackupEnabled(!backupEnabled) }
+                    scope.launch { prefs.setCloudBackupEnabled(uid, !backupEnabled) }
                 }
                 .semantics {
                     role = Role.Switch
@@ -334,7 +341,7 @@ private fun CloudSyncCard(currentUid: String?) {
             Modifier.fillMaxWidth()
                 .clickable(enabled = backupEnabled) {
                     // 只写「用户选了什么」；云侧发布统一由 ladderEffective 的 LaunchedEffect 做。
-                    scope.launch { prefs.setLadderVisible(!ladderVisible) }
+                    scope.launch { prefs.setLadderVisible(uid, !ladderVisible) }
                 }
                 .semantics {
                     role = Role.Switch

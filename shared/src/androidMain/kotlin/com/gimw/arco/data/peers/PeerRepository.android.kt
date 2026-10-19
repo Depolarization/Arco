@@ -47,7 +47,7 @@ actual fun createPeerRepository(context: Any?): PeerRepository {
         // 判据 = 「云端备份」放行（spec §1.1 总闸，读路径含存量档位迁移）∧ 云通道可用（Edge Function 可达 ∧ 拿到 JWT）。
         // 🔴 [CloudAccess.probe] 自带缓存（正例到票面到期、负例 60s 冷却）⇒ 拉数据不会因为开关本身反复探测。
         cloudEnabled = { selfGameUid ->
-            settings.cloudBackupEnabled.first() &&
+            settings.cloudBackupEnabled(selfGameUid).first() &&
                 CloudAccess.Shared.probe(selfGameUid)
         },
         // 复用同步链路的同一个网关实例（同一条 token 缓存、同一份节流预算），不另起一套鉴权。

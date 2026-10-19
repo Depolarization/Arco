@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -146,11 +147,21 @@ class LadderViewModel(
      * 只用于**本地**控制「自己那行」是否渲染 + 判断补拉时机；云侧可见性字段由设置页直连网关上行。
      * 🔴 初值给 `true`：宁可先显示自己，也不要进页面时闪一下消失。
      */
-    val selfVisible: StateFlow<Boolean> = combine(
-        settings.cloudBackupEnabled,
-        settings.ladderVisible,
-    ) { backup, ladder -> backup && ladder }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = true)
+    /** 当前账号 uid；由页面在拿到 `LocalAccounts` 后调用 [bindSelfUid] 注入（账号可能晚于 VM 就绪）。 */
+    private val selfUid = MutableStateFlow<String?>(null)
+
+    fun bindSelfUid(uid: String?) {
+        selfUid.value = uid
+    }
+
+    val selfVisible: StateFlow<Boolean> = selfUid.flatMapLatest { uid ->
+        // 🔴 2026-10-19：两个开关按账号独立 ⇒ 必须带 uid 读；uid 未就绪时先按「可见」处理（不闪消失）。
+        if (uid == null) {
+            kotlinx.coroutines.flow.flowOf(true)
+        } else {
+            combine(settings.cloudBackupEnabled(uid), settings.ladderVisible(uid)) { backup, ladder -> backup && ladder }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = true)
 
     /** 补拉轮单飞闸：滚到底会反复触发，只允许一个轮次在跑（见 [ensureProfiles]）。 */
     private val profileRoundRunning = AtomicBoolean(false)
