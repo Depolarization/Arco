@@ -226,6 +226,8 @@
     <string name="rank_next_star">距 %1$s %2$d 星 还差 %3$d 分</string>
     <string name="rank_cap_reached">已达本玩法段位上限</string>
     <string name="rank_empty_no_record">尚无游玩记录</string>
+    <!-- 空态说明（与首页/逐局记录同一版式：图标 + 标题 + 说明）。 -->
+    <string name="rank_empty_no_record_body">打一局之后，这里会显示你的段位进度与历届赛季记录</string>
     <string name="rank_metric_best">记录内最高</string>
     <string name="rank_metric_delta">本赛季涨跌</string>
     <string name="rank_delta_up">+%1$d</string>

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.domain.rank.RankTables
+import com.gimw.arco.ui.components.ArcoEmptyState
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.RankBadge
@@ -364,23 +365,13 @@ private fun HistoryRow(entry: RankHistoryEntry) {
 // ── 空态 / 加载态（§4）─────────────────────────────────────
 @Composable
 private fun EmptyBody() {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = ArcoSpacing.xxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.WorkspacePremium,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.size(48.dp),
-        )
-        Text(
-            text = stringResource(Res.string.rank_empty_no_record),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-    }
+    // 🔴 2026-10-19 用户要求：段位空态与其它页保持一致 ⇒ 统一走 [ArcoEmptyState]
+    //    （主色图标 + 标题 + 说明）。此前是本页私有实现：灰色 48dp 图标 + 只有标题，观感与首页/逐局记录不一致。
+    ArcoEmptyState(
+        icon = Icons.Outlined.WorkspacePremium,
+        title = stringResource(Res.string.rank_empty_no_record),
+        body = stringResource(Res.string.rank_empty_no_record_body),
+    )
 }
 
 @Composable
