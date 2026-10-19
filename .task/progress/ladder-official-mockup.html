@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>端外天梯 · 官方材料布局对齐设计稿（待批准）</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --card:#1e222b; --line:#2b3140;
+    --txt:#e8eaf0; --dim:#9aa3b2; --primary:#b9a7ff; --own:#2a2440;
+    --gold:#f0c463; --silver:#c9d1d9; --bronze:#d08b5b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#0a0c10;color:var(--txt);
+       font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;padding:28px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:22px}
+  .wrap{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+  .col{flex:1 1 380px;min-width:340px}
+  .cap{font-size:12px;color:var(--dim);margin:0 0 8px;letter-spacing:.04em}
+  .phone{background:var(--bg);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+  .bar{display:flex;align-items:center;justify-content:center;position:relative;
+       padding:14px 16px 6px;font-size:17px;font-weight:600}
+  .bar .act{position:absolute;right:12px;top:12px;width:28px;height:28px;border-radius:14px;
+            border:1px solid var(--line);display:grid;place-items:center;color:var(--dim);font-size:13px}
+  .count{text-align:center;font-size:11.5px;color:var(--dim);margin-bottom:10px}
+  .season{margin:0 14px 12px;padding:12px 14px;border-radius:12px;background:var(--card);
+          display:flex;align-items:center;gap:10px}
+  .season .t{font-size:14px;font-weight:600}
+  .season .s{font-size:11.5px;color:var(--dim)}
+  .list{padding:0 10px 10px}
+  /* ── 现状：扁平行 + 分割线 ── */
+  .flat{display:flex;align-items:center;gap:10px;padding:11px 8px;border-bottom:1px solid var(--line)}
+  .flat .no{width:26px;text-align:center;color:var(--dim);font-size:13px}
+  .flat .av{width:34px;height:34px;border-radius:17px;background:#33405a}
+  .flat .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .flat .tier{color:var(--dim);font-size:12.5px}
+  .flat .bd{width:26px;height:26px;border-radius:6px;background:#4a3f7a}
+  /* ── 提案：官方卡片行 ── */
+  .row{display:flex;align-items:center;gap:11px;padding:10px 12px;margin-bottom:8px;
+       background:var(--card);border-radius:12px}
+  .row.own{background:var(--own);box-shadow:inset 3px 0 0 var(--primary)}
+  .plate{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;
+         font-weight:700;font-size:15px;color:var(--dim);border:1px solid var(--line);flex:0 0 auto}
+  .plate.p1{background:#3a2e12;color:var(--gold);border-color:#5a461a}
+  .plate.p2{background:#2b3038;color:var(--silver);border-color:#3c444f}
+  .plate.p3{background:#33241b;color:var(--bronze);border-color:#4a3426}
+  .av2{width:44px;height:44px;border-radius:22px;background:#33405a;
+       box-shadow:0 0 0 2px rgba(185,167,255,.35);flex:0 0 auto}
+  .nm2{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+       font-size:14px;font-weight:500}
+  .right{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+  .stack{text-align:right;line-height:1.25}
+  .stack .a{font-size:13.5px;color:var(--txt)}
+  .stack .b{font-size:11.5px;color:var(--dim)}
+  .emblem{width:36px;height:36px;border-radius:8px;
+          background:radial-gradient(circle at 50% 40%,#7f6ae0,#3b2f6e);flex:0 0 auto}
+  .footer{display:flex;align-items:center;gap:14px;padding:12px 16px;border-top:1px solid var(--line);
+          background:var(--panel);font-size:12.5px;color:var(--dim)}
+  .footer b{color:var(--txt);font-weight:600}
+  .note{margin-top:26px;border-top:1px solid var(--line);padding-top:16px}
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:var(--panel);color:var(--dim);font-weight:600}
+  code{background:#20252f;padding:1px 5px;border-radius:4px;font-size:12px}
+  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;
+       border:1px solid var(--line);color:var(--dim);margin-right:6px}
+  .ok{color:#7ddba0}.warn{color:#f0c463}
+</style>
+</head>
+<body>
+
+<h1>端外天梯 · 材料布局对齐官方设计（待批准）</h1>
+<p class="sub">左＝当前实现（扁平行 + 分割线）；右＝提案（官方卡片行 + 名次牌 + 右侧两行堆叠 + 底部我的成绩条）。深色主题沿用本 App，只搬官方**结构**不搬配色。</p>
+
+<div class="wrap">
+
+  <!-- 现状 -->
+  <div class="col">
+    <p class="cap">A · 现状（1.0.3 已发版）</p>
+    <div class="phone">
+      <div class="bar">端外天梯<span class="act">↻</span></div>
+      <div class="count">（无结算倒计时）</div>
+      <div class="season"><div style="width:18px;height:18px;border-radius:4px;background:#4a3f7a"></div>
+        <div><div class="t">霄练赛季</div><div class="s">2026/09/23 – 2026/11/04</div></div></div>
+      <div class="list">
+        <div class="flat"><div class="no">1</div><div class="av"></div><div class="nm">木木夕</div><div class="tier">传奇 72 星</div><div class="bd"></div></div>
+        <div class="flat"><div class="no">2</div><div class="av"></div><div class="nm">旅行者</div><div class="tier">传奇 71 星</div><div class="bd"></div></div>
+        <div class="flat"><div class="no">3</div><div class="av"></div><div class="nm">凛夙GLINT</div><div class="tier">传奇 61 星</div><div class="bd"></div></div>
+        <div class="flat" style="background:var(--own)"><div class="no">4</div><div class="av"></div><div class="nm">Oscuro</div><div class="tier">传奇 56 星</div><div class="bd"></div></div>
+        <div class="flat"><div class="no">5</div><div class="av"></div><div class="nm">☆Sirin☆</div><div class="tier">传奇 54 星</div><div class="bd"></div></div>
+      </div>
+    </div>
+    <p class="cap" style="margin-top:10px">问题：① 段位与分数挤在一行，徽章只能塞在文字右侧、尺寸被压到 32dp；② 名次只是数字，没有官方的名次牌视觉；③ 底部没有「我的成绩」常驻条，自己要滑到第 4 行才看得见；④ 没有结算倒计时，赛季紧迫感弱。</p>
+  </div>
+
+  <!-- 提案 -->
+  <div class="col">
+    <p class="cap">B · 提案（对齐官方材料布局）</p>
+    <div class="phone">
+      <div class="bar">端外天梯<span class="act">↻</span></div>
+      <div class="count">距结算 14 天 7 小时</div>
+      <div class="season"><div style="width:18px;height:18px;border-radius:4px;background:#4a3f7a"></div>
+        <div><div class="t">霄练赛季</div><div class="s">2026/09/23 – 2026/11/04</div></div></div>
+      <div class="list">
+        <div class="row"><div class="plate p1">1</div><div class="av2"></div><div class="nm2">木木夕</div>
+          <div class="right"><div class="stack"><div class="a">传奇 72 星</div><div class="b">4052 分</div></div><div class="emblem"></div></div></div>
+        <div class="row"><div class="plate p2">2</div><div class="av2"></div><div class="nm2">旅行者</div>
+          <div class="right"><div class="stack"><div class="a">传奇 71 星</div><div class="b">3920 分</div></div><div class="emblem"></div></div></div>
+        <div class="row"><div class="plate p3">3</div><div class="av2"></div><div class="nm2">凛夙GLINT</div>
+          <div class="right"><div class="stack"><div class="a">传奇 61 星</div><div class="b">3410 分</div></div><div class="emblem"></div></div></div>
+        <div class="row own"><div class="plate">4</div><div class="av2"></div><div class="nm2">Oscuro</div>
+          <div class="right"><div class="stack"><div class="a">传奇 56 星</div><div class="b">8660 分</div></div><div class="emblem"></div></div></div>
+        <div class="row"><div class="plate">5</div><div class="av2"></div><div class="nm2">☆Sirin☆</div>
+          <div class="right"><div class="stack"><div class="a">传奇 54 星</div><div class="b">3128 分</div></div><div class="emblem"></div></div></div>
+      </div>
+      <div class="footer"><span>我的成绩</span><span>排名 <b>#4</b></span><span>段位 <b>传奇 56 星</b></span></div>
+    </div>
+    <p class="cap" style="margin-top:10px">对应官方截图的四件事：<b>名次牌</b>（前三金银铜）、<b>右侧两行堆叠</b>（段位星数／分数）、<b>徽章置于最右</b>、<b>底部我的成绩条</b>。倒计时来自赛季 <code>whole_end</code>，不需要新接口。</p>
+  </div>
+</div>
+
+<div class="note">
+<h1 style="font-size:16px;margin-bottom:10px">规格表（批准后按此实现）</h1>
+<table>
+<tr><th>元素</th><th>规格</th><th>与现状差异</th></tr>
+<tr><td>行容器</td><td>圆角 12dp，卡底色 <code>surfaceVariant</code>，行间距 8dp，内边距 10×12dp</td><td class="warn">改：扁平行+分割线 → 卡片+间距</td></tr>
+<tr><td>名次牌</td><td>40×40dp，圆角 10dp；1/2/3 名用金/银/铜三色（低饱和，暗色主题下不刺眼），其余为描边空牌</td><td class="ok">新增</td></tr>
+<tr><td>头像</td><td>44dp 圆，外描边 2dp <code>primary @35%</code></td><td class="warn">改：34 → 44dp，加描边</td></tr>
+<tr><td>昵称</td><td><code>titleSmall</code>，单行省略，占据剩余宽度</td><td class="ok">不变</td></tr>
+<tr><td>右侧堆叠</td><td>右对齐两行：第一行「段位 + 星」<code>bodyMedium</code>；第二行「分数」<code>bodySmall/onSurfaceVariant</code>，行高 1.25</td><td class="warn">改：拆成两行，信息量翻倍</td></tr>
+<tr><td>段位徽章</td><td>36dp，置于最右，与文字间距 9dp</td><td class="warn">改：32 → 36dp（两行堆叠后不再与文字抢宽度）</td></tr>
+<tr><td>本人行</td><td>底色 <code>primary @12%</code> + 左侧 3dp 强调条</td><td class="ok">增强（现仅改底色）</td></tr>
+<tr><td>底部条</td><td>高 56dp，顶部分割线，内容：我的成绩 ｜ 排名 #N ｜ 段位；未上榜显示「暂未进入」</td><td class="ok">新增</td></tr>
+<tr><td>副标题</td><td>标题下方一行 <code>bodySmall</code>：距结算 X 天 Y 小时（由 <code>whole_end</code> 计算，已过则隐藏）</td><td class="ok">新增</td></tr>
+</table>
+
+<p class="cap" style="margin-top:14px">
+<span class="tag">待你决定</span>官方顶部有「天梯总览 / 好友段位」分段控件；本 App 无好友体系，我倾向<b>不做分段</b>（做了也是空页）。
+若你希望保留视觉位置，可换成「天梯总览 / 我的赛季」两个分段，但「我的赛季」目前没有独立内容，属于为对齐而对齐。
+</p>
+</div>
+
+</body>
+</html>
