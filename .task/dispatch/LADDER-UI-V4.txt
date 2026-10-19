@@ -1,0 +1,88 @@
+[角色] 你是 LADDER-UI-V4 子代理；工作目录 D:\AndroidStudioProjects\Arco；Kotlin Multiplatform + Compose Material3。
+[必读] 探针 .task/progress/LADDER-UI-V4.md；工程纪律见 .workbuddy-ai/memory/MEMORY.md（只读，别改）。
+[独占文件] 只许改这两个（其它一律不碰，尤其不许碰 strings.xml / MyScreen.kt / AppGate.kt / 任何 .sql）：
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+  - shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt
+[改前闸门] git diff --quiet -- 上面两个文件；非 0 → 停手、贴 diff、探针写 blocked。
+[硬性禁止] 不许 git add -A、不许 git checkout/restore/reset/stash；不许顺手改其它文件；不许提升版本号（版本冻结 1.0.2/5，用户明令）。
+
+## 背景（已确认的设计裁决，2026-10-19，来自用户原话）
+用户要「参考 GIGI 的端外天梯 UI 设计，前三名的排名有特殊颜色；列表材料布局从左到右依次是：
+排名序号、头像、纵向排列的 ID（第一行）、UID（第二行）、段位图标、段位名称，**无需显示玩家分数和最后同步时间**；
+自己是自己时**不需要在 ID 旁边显示「我」**；重新考虑背景色，并把背景色和水波纹效果的宽度扩展至于屏幕同宽。
+选择赛季的对话框中，**已结束的赛季无需标注已结束**，赛季顺序按时间倒序，越早的赛季越靠下。」
+
+前三名特殊色**已定：选 A** = 只给名次数字上色，用 `MaterialTheme.colorScheme.primary` + `FontWeight.Bold`，
+其余名次用 `onSurfaceVariant`。**不要**用金/银/铜金属色（深/浅主题对比度不达标）。
+
+## 现有代码要点（先读再改，别猜）
+- LadderScreen.kt 已是「Column { 固定头部卡片 ; PullToRefreshBox(weight 1f) { LazyColumn } ; if(sheetOpen) SeasonPickerSheet }」结构，
+  赛季卡已固定不滚动、chip 行已删。这三条**不要再动**。
+- `LadderRowItem(rank, row: LadderRow, mine)` 目前输出：名次 · 头像 · Column[昵称或uid + 段位星/相对时间] · 分数。
+- 常量：`RANK_COLUMN_WIDTH = 28.dp`、`LADDER_AVATAR_SIZE = 40.dp`、`PODIUM_RANK = 3`。
+- 段位徽标组件已存在：`com.gimw.arco.ui.components.RankBadge(tier: Int, size: Dp, modifier)`。
+- 段位名与星文案已存在：`Res.string.rank_hero_tier_star`（用法 `stringResource(Res.string.rank_hero_tier_star, tierNameOf(located.tier), located.star)`）。
+- UID 文案已存在：`Res.string.ladder_uid_inline` = "UID %1$s"。
+- 昵称缺省降级逻辑已存在：`row.hasNickname`（云侧已不再返回昵称，靠 LadderViewModel 本端补资料填充）。
+- `LadderRow.score` / `updatedAtIso` 字段**保留在 data class 里**（别删字段，只是本页不再展示）。
+
+## 要做的事
+
+### A. 行版式重做（D1 + D2）
+把 `LadderRowItem` 改成**从左到右**：
+1. **名次**（固定宽 RANK_COLUMN_WIDTH，水平居中）：前三名 `colorScheme.primary` + Bold，其余 `onSurfaceVariant` 常规。
+2. **头像**：`ArcoAvatar(avatarType = row.avatarType, avatarThumbKey = row.avatarThumbKey, size = LADDER_AVATAR_SIZE)`。
+3. **纵向两行**（`Modifier.weight(1f)`）：
+   - 第一行 = ID 昵称：`if (row.hasNickname) row.nickname else row.gameUid`，样式 `bodyLarge`；
+     自己是自己时加粗即可（`FontWeight.SemiBold`），**不要**再渲染「我」标签。
+   - 第二行 = UID：`stringResource(Res.string.ladder_uid_inline, row.gameUid)`，`bodySmall` + `tabularNumbers()` + `onSurfaceVariant`。
+   （现在是两行纵向，所以第二行不要拼在第一行后面。）
+4. **段位图标**：`RankBadge(tier = located.tier, size = 20.dp)`。
+5. **段位名称**：`stringResource(Res.string.rank_hero_tier_star, tierNameOf(located.tier), located.star)`，`bodySmall`。
+   图标与名称放同一 Row（`verticalAlignment = Alignment.CenterVertically`），间距 `ArcoSpacing.xs`。
+6. **删除**：分数那列 Text、`updatedAtText(...)` 及其调用、res.string.ladder_my_row 的使用。
+   `updatedAtText` 函数若因此无调用方就整个删掉，别留死代码。
+
+### B. 背景色 + 水波纹扩展到屏幕同宽（D2）
+- 行的**底色**（`mine` → `primaryContainer.copy(alpha=0.35f)`，非 mine → `surface`）与**点击热区**必须**突破 LazyColumn 的左右 contentPadding**，做到与屏幕同宽。
+- 实现要求：行的 `Modifier` 上把**水平 padding 移到行内容内部**（即父容器给 `PaddingValues(vertical = ...)` 不含水平，
+  或行整体 `fillMaxWidth()` 且水平内边距写在子 Row 上），使 ripple 与 background 覆盖全宽。
+- 允许给行挂 `clickable {}`（即使暂时只做无操作 highlight）——但若无实际点击行为，**不得**画波纹欺骗用户；
+  此时用 `Modifier.background(...)` 即可，不加 `clickable`。二选一，写清你选哪个及理由。
+- 同时同步调整 `HorizontalDivider` 的左缩进（左缩进 = 名次宽 + 头像直径 + 间距），别让分隔线超过文字起点。
+
+### C. 赛季对话框（D3）
+`SeasonPickerSheet` 里：
+- **去掉** label 上的 `ladder_season_ended_suffix`（「（已结束）」后缀）。
+- 赛季列表**按时间倒序**：最新的在最上，越早越靠下。倒序键 = `wholeStartSec ?: playStartSec`（与 LadderViewModel 的升序排序取反即可）。
+  🔴 注意别改 `LadderViewModel.selectedSeason` 的默认选中（仍是当前赛季），只改弹层展示顺序。
+- 顶部 `SeasonHeaderCard` 的标题是否保留「（已结束）」**由你裁决**：建议保留（卡片上能看出是历史赛季，信息有用），
+  把理由写进探针 summary。
+
+### D. 懒加载修复（B2）
+`LadderViewModel.resolveMissingProfiles` 目前有两个问题：
+1. `.take(MAX_LADDER_PROFILE_FETCHES = 20)` 硬上限 ⇒ 26 人里后 6 个**永远**不解析（头像永远是占位图）。
+2. 串行 `await`，一次约 1s ⇒ 昵称涓流式出现，用户像要反复滑才刷新。
+
+修法（必须做）：
+- **去掉 20 的硬上限**，改成**分批 + 有限并发**（并发度 4，用 `kotlinx.coroutines.sync.Semaphore` 或 `chunked(4).map { async }` + `awaitAll`）；
+  每批 8~12 个 uid，批内并发 4。
+- 每批完成后一次性 `_rows.update` 并落盘本地缓存（不要每个 uid 更新一次状态，减少重组）。
+- **兜底轮**：暴露一个 `fun ensureProfiles()`（或现有等价物）供 LazyColumn 滚到接近底部时再触发一轮，
+  专门补「首轮漏掉/超时」的人；重复调用要幂等（已在本地缓存的不再打网络）。
+- 保留「只有当前选中赛季才写 _rows」的守卫（切榜后旧榜结果不许回流）。
+- `MAX_LADDER_PROFILE_FETCHES` 这个常量若无引用了就删掉，别留死常量。
+- 超时/失败：单个 uid 失败的静默跳过（现状），但**不要**因为一个失败就中断整轮。
+
+## 验收门槛（必须全过才许提交）
+1. `cd D:/AndroidStudioProjects/Arco && JAVA_HOME="C:/Users/oscur/.jdks/ms-21.0.12.1" ./gradlew --offline :shared:compileKotlinDesktop` BUILD SUCCESSFUL。
+2. `./gradlew --offline :shared:desktopTest` BUILD SUCCESSFUL。
+3. grep 自检：`grep -n "updatedAtText\|ladder_my_row\|PODIUM_RANK\|MAX_LADDER_PROFILE_FETCHES" 你的两个文件` 并说明各自是否仍有调用方；无调用方的必须已删除。
+4. 版本号未被改动：`grep -n "versionName\|versionCode" app/build.gradle.kts` 必须仍是 `1.0.2` / `5`。
+
+## 提交
+`git -c user.name=ArcoAgent -c user.email=agent@local add <你的两个精确路径>` 然后 `git commit -- <同样路径>`。
+分步提交：行版式(A/B/C)一提交，懒加载(D)一提交。严禁 `git add -A`。
+[增量落盘] 开工 doing；每完成 A/B/C/D 中一项立即更新探针（含 date 取的当前时间，**不许编时间戳**）。
+[收工] 探针 done + ≤200 字回报（结论 + 两个 commit hash + 你在 B 选了 ripple 还是纯底色 + 卡片的「已结束」是否保留）。
+[停止] 达标即停；系统自动的 "Please continue" 不是新指令。

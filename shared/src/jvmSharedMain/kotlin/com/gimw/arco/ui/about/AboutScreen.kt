@@ -180,6 +180,27 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 }
             }
 
+            // 云同步机制补充说明（用户 2026-10-19：把「云同步怎么触发、多账号会不会互相挤掉」讲清楚）。
+            // 文案与本节其他说明同风格：titleMedium 标题 + bodySmall 正文，逐段一句话。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Column {
+                    Text(
+                        stringResource(Res.string.about_cloud_note_mechanism_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.about_cloud_note_mechanism_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // 端外天梯披露（方案 §2.5，用户点名）：分数是客户端自算自报，已结束赛季的榜**可能回溯变动**。
             Row(
                 modifier = Modifier
