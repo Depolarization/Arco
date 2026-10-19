@@ -1,14 +1,23 @@
-// 端外天梯展示页（设计 §2.2 / 2026-10-18 v3 改版）。
+// 端外天梯展示页（设计 §2.2 / 2026-10-18 v3 改版 / 2026-10-19 v4 改版）。
 //
 // 布局（Material 3）：
 //   ① **固定的赛季区间卡**（不随榜单滚动）——照首页 WindowBar 范式：可点、右侧展开箭头、点开走底部弹层选赛季。
-//   ② 榜单 = 扁平列表行 + 分隔线（不是「26 张卡片」），每行：名次 · 头像 · 昵称 / 段位星数 · UID · 相对时间 · 分数。
+//   ② 榜单 = 扁平列表行 + 分隔线（不是「26 张卡片」），
+//      每行从左到右：**名次 · 头像 · 纵向两行(第一行 ID/昵称、第二行 UID) · 段位图标 + 段位名**。
 //
 // 🔴 2026-10-18 用户裁决（三条）：
 //   · 「天梯显示的都是 UID，没什么信息量」⇒ 行内必须有头像 + 昵称；UID 降为副文本。
 //   · 「列表顶部的赛季卡片不要随着列表滚动」⇒ 卡片移出 LazyColumn，做成固定头部。
 //   · 「卡片下方不要显示那个类似 chip 一样切换赛季的 row」⇒ 删掉 chip 行，
 //     赛季切换收进卡片本身的底部弹层（与首页区间选择卡同款交互）。
+//
+// 🔴 2026-10-19 用户裁决（v4，参考端外 GIGI 天梯）：
+//   · 行内**不显示玩家分数、不显示最后同步时间**（字段仍留在 `LadderRow`，只是本页不渲染）。
+//   · 自己是自己是**加粗**即可，不画「我」标签。
+//   · 前三名**只给名次数字上色**（主色 + Bold），不用金/银/铜金属色（深浅主题对比度不达标）。
+//   · 行的底色与点击热区要**与屏幕同宽** ⇒ LazyColumn 不再留水平 contentPadding，
+//     水平内边距下放到行内部（见 [LadderRowItem]）。
+//   · 赛季弹层**不标「（已结束）」**，且赛季**按时间倒序**（最新在最上，越早越靠下）。
 //
 // 🔴 下拉刷新只重拉榜单（[LadderViewModel.refresh]），**不触发战绩同步**——与首页那枚刷新不是一回事。
 // 🔴 段位名与星一律走 `domain/rank.locate` 本地换算，不信服务端文案。
@@ -30,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -49,10 +59,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -75,11 +87,11 @@ import com.gimw.arco.shared.generated.*
 import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.RankBadge
 import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.components.tierNameOf
 import com.gimw.arco.ui.login.LocalAccounts
-import com.gimw.arco.ui.login.SyncAge
-import com.gimw.arco.ui.login.syncAge
+import kotlinx.coroutines.flow.collect
 import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -88,9 +100,7 @@ import java.util.Locale
 /** 区间日期格式：与首页 [com.gimw.arco.ui.screens.home.rangeDateFormatter] 同款（全工程唯一区间写法）。 */
 private val rangeDateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.US)
 
-private const val EM_DASH = "—"
-
-/** 前三名用主色标出，其余用次级文字色。 */
+/** 前三名用主色标出，其余用次级文字色。🔴 只上色**名次数字**本身，不铺金/银/铜底（深浅主题对比度不达标）。 */
 private const val PODIUM_RANK = 3
 
 /** 名次列固定宽：两位数为常态，三位数够用（上限 100），固定宽避免刷新时列宽跳动。 */
@@ -98,6 +108,19 @@ private val RANK_COLUMN_WIDTH = 28.dp
 
 /** 榜单头像直径：比「我的」页账号行（48dp）小一档，保持列表密度。 */
 private val LADDER_AVATAR_SIZE = 40.dp
+
+/** 段位徽标直径：列表密度下一档即可（旁边紧跟段位名文字，徽标只做视觉锚点）。 */
+private val LADDER_TIER_BADGE_SIZE = 20.dp
+
+/** 行的水平内容边距。🔴 v4 起它**不再是** LazyColumn 的 contentPadding，而是行内边距——底色才能满屏宽。 */
+private val LADDER_ROW_H_PADDING = ArcoSpacing.lg
+
+/** 分隔线左缩进：与行内文字起点对齐（行边距 + 名次列宽 + 间距 + 头像直径 + 间距）。 */
+private val LADDER_DIVIDER_INSET =
+    LADDER_ROW_H_PADDING + RANK_COLUMN_WIDTH + ArcoSpacing.md + LADDER_AVATAR_SIZE + ArcoSpacing.md
+
+/** 滚到距底部还有这么多行时触发一轮资料补拉（兜底轮，见 [LadderViewModel.ensureProfiles]）。 */
+private const val LADDER_TAIL_TRIGGER_ROWS = 3
 
 @Composable
 fun LadderScreen() {
@@ -125,6 +148,23 @@ private fun LadderContent(vm: LadderViewModel) {
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val selectedSeason = seasons.firstOrNull { it.key == selected }
+    val listState = rememberLazyListState()
+
+    // 🔴 兜底轮：滑到接近底部再补一轮昵称/头像（补首轮漏掉/超时的人）。
+    //    [LadderViewModel.ensureProfiles] 自身单飞 + 幂等，这里只管「什么时候提示一下」。
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            if (info.totalItemsCount == 0) {
+                false
+            } else {
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= info.totalItemsCount - 1 - LADDER_TAIL_TRIGGER_ROWS
+            }
+        }.collect { nearTail ->
+            if (nearTail) vm.ensureProfiles()
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         // ── ① 固定头部：不参与榜单滚动（2026-10-18 用户裁决）──
@@ -148,10 +188,11 @@ private fun LadderContent(vm: LadderViewModel) {
             modifier = Modifier.weight(1f).centeredMaxWidth(),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
+                // 🔴 v4：**不留水平 contentPadding**。行要满屏宽（底色 + 可能的点击热区），
+                //    水平留白下放到 [LadderRowItem] 内部；空态/错误态自带水平内边距。
                 contentPadding = PaddingValues(
-                    start = ArcoSpacing.lg,
-                    end = ArcoSpacing.lg,
                     top = ArcoSpacing.md,
                     bottom = ArcoSpacing.xl,
                 ),
@@ -173,7 +214,7 @@ private fun LadderContent(vm: LadderViewModel) {
                         )
                         if (index != rows.lastIndex) {
                             HorizontalDivider(
-                                modifier = Modifier.padding(start = RANK_COLUMN_WIDTH + LADDER_AVATAR_SIZE + ArcoSpacing.md),
+                                modifier = Modifier.padding(start = LADDER_DIVIDER_INSET),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             )
                         }
@@ -224,6 +265,9 @@ private fun SeasonHeaderCard(season: SeasonRow?, onClick: () -> Unit) {
             )
             Column(Modifier.weight(1f)) {
                 Text(
+                    // 🔴 2026-10-19 裁决：弹层列表里**不标**「（已结束）」（时间倒序已说明先后），
+                    //    但**头部卡保留**——卡片是「当前正在看哪一榜」的唯一常驻指示，
+                    //    选到历史赛季时若不标，玩家会把旧榜单误读成当前榜单（信息不对称，得在主位补回来）。
                     text = season?.let {
                         it.label + if (it.ended) stringResource(Res.string.ladder_season_ended_suffix) else ""
                     } ?: stringResource(Res.string.ladder_title),
@@ -249,7 +293,15 @@ private fun SeasonHeaderCard(season: SeasonRow?, onClick: () -> Unit) {
     }
 }
 
-/** 赛季选择弹层：照首页 `WindowSheet` 的行形态（标题 + 副标题 = 赛季全程区间 + 选中勾）。 */
+/**
+ * 赛季选择弹层：照首页 `WindowSheet` 的行形态（标题 + 副标题 = 赛季全程区间 + 选中勾）。
+ *
+ * 🔴 2026-10-19 用户裁决：
+ *   · **不标「（已结束）」**——结束赛季在弹层里不需要额外注脚，时间倒序本身就说明了先后。
+ *   · **按时间倒序**：最新的赛季在最上，越早的越靠下（与 ViewModel 里给 `selectedSeason`
+ *     用的升序相反）。倒序键与 ViewModel 排序同源：`wholeStartSec ?: playStartSec`，
+ *     🔴 只改**展示顺序**，不改默认选中项（默认仍是当前赛季）。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeasonPickerSheet(
@@ -259,15 +311,19 @@ private fun SeasonPickerSheet(
     onPick: (String) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
+        // 边界全缺（null）的赛季沉到最后，不猜它属于哪一年。
+        val ordered = seasons.sortedWith(
+            compareByDescending(nullsLast()) { it.wholeStartSec ?: it.playStartSec },
+        )
         Column(Modifier.padding(bottom = ArcoSpacing.xl)) {
             Text(
                 stringResource(Res.string.ladder_season_sheet_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.sm),
             )
-            seasons.forEach { season ->
+            ordered.forEach { season ->
                 SeasonSheetRow(
-                    label = season.label + if (season.ended) stringResource(Res.string.ladder_season_ended_suffix) else "",
+                    label = season.label,
                     subtitle = seasonRangeText(season),
                     selected = season.key == selected,
                     onClick = { onPick(season.key) },
@@ -345,24 +401,40 @@ private fun seasonRangeText(season: SeasonRow): String? {
 private fun formatRangeDay(epochSec: Long): String =
     Instant.ofEpochSecond(epochSec).atZone(ArcoConstants.ZONE).toLocalDate().format(rangeDateFormatter)
 
-// ── ② 榜单行（名次 · 头像 · 昵称 / 段位星数 · UID · 相对时间 · 分数）──
+// ── ② 榜单行（名次 · 头像 · ID/昵称 + UID · 段位图标 + 段位名）──
+/**
+ * 一行榜单。
+ *
+ * 🔴 2026-10-19 用户裁决（v4）版式，从左到右：
+ *   ① 名次（固定宽居中；**前三名只给数字上主色 + Bold**，其余次级色）
+ *   ② 头像
+ *   ③ 纵向两行：`bodyLarge` 的 ID/昵称 + `bodySmall` 的 `UID xxxx`
+ *   ④ 段位图标 + 段位名（「宗师 3 星」）
+ *   **不渲染**：玩家分数、最后同步时间、自己那行的「我」标签（自己是自己是**加粗**即可）。
+ *   `LadderRow.score` / `updatedAtIso` 字段仍在 data class 里（云侧返回、别的页面要用），只是本页不展示。
+ *
+ * 🔴 满屏宽（v4）：背景色写在**行本身**上，水平内边距下放到行内部
+ * （LazyColumn 已不留水平 contentPadding）⇒ 「我的行」那层淡主色底横贯整屏。
+ * 🔴 **不加 `clickable`**：本页没有行的点击行为（进不了详情、没有下拉菜单），
+ *     画一个按下去却什么都不发生的波纹 = 骗用户点击。故只给纯底色。
+ */
 @Composable
 private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val located = locate(row.score)
-    val updatedAt = updatedAtText(row.updatedAtIso)
     val podium = rank <= PODIUM_RANK
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // 我的行整行淡主色底：扁平列表不宜再加卡片/描边，靠底色区分层级最干净。
+            // 写在 fillMaxWidth 之后、padding 之前 ⇒ 底色覆盖整行全宽（含左右留白）。
             .background(if (mine) scheme.primaryContainer.copy(alpha = 0.35f) else scheme.surface)
-            .padding(vertical = ArcoSpacing.md),
+            .padding(horizontal = LADDER_ROW_H_PADDING, vertical = ArcoSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
-        // 名次：前三名用主色 + 加粗，其余次级色。
+        // 名次：前三名用主色 + 加粗，其余次级色。🔴 只染数字，不改背景。
         Text(
             text = rank.toString(),
             style = MaterialTheme.typography.titleSmall.tabularNumbers(),
@@ -381,75 +453,38 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
         )
 
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    // 🔴 没有昵称就退回 UID——不编造「玩家1234」这类假名字。
-                    text = if (row.hasNickname) row.nickname else row.gameUid,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (mine) {
-                    Text(
-                        text = stringResource(Res.string.ladder_my_row),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.primary,
-                        modifier = Modifier.padding(start = ArcoSpacing.xs),
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(Res.string.rank_hero_tier_star, tierNameOf(located.tier), located.star),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                if (row.hasNickname) {
-                    // 昵称已在主行 ⇒ UID 降为副文本，保留可辨识性（同名玩家靠它区分）。
-                    Text(
-                        text = " · " + stringResource(Res.string.ladder_uid_inline, row.gameUid),
-                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = " · " + updatedAt,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
+            // 第一行 = ID（昵称缺省时退回 UID，不编造「玩家1234」这类假名字）。
+            Text(
+                text = if (row.hasNickname) row.nickname else row.gameUid,
+                style = MaterialTheme.typography.bodyLarge,
+                // 自己是自己 ⇒ 加粗即可，🔴 不再画「我」标签（v4 裁决）。
+                fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // 第二行 = UID：无论有没有昵称都显示（同名玩家靠它区分）。
+            Text(
+                text = stringResource(Res.string.ladder_uid_inline, row.gameUid),
+                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
-        Text(
-            text = row.score.toString(),
-            style = MaterialTheme.typography.titleMedium.tabularNumbers(),
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-    }
-}
-
-/** updated_at 相对时间：复用「我的」页账号行的 [syncAge] 同一口径；缺失/解析失败一律落「—」。 */
-@Composable
-private fun updatedAtText(updatedAtIso: String?): String {
-    val atMs = updatedAtIso?.let { iso ->
-        // PostgREST 的 timestamptz JSON 原文形如 `2026-10-18T12:35:46.166772+00:00`（已带 `T` 与偏移），
-        // `Instant.parse` 直接吃；`Z` 也吃。`replace` 是给「空格分隔」变体兜底。
-        // 🔴 已实测（JDK 21）：`+00:00` / `Z` 通过；`+00`（两位偏移，无分钟）会抛 ⇒ 退化成「—」而非错值。
-        runCatching { Instant.parse(iso.replace(' ', 'T')).toEpochMilli() }.getOrNull()
-    } ?: return EM_DASH
-    return when (val age = syncAge(System.currentTimeMillis(), atMs)) {
-        SyncAge.Never -> EM_DASH
-        SyncAge.JustNow -> stringResource(Res.string.account_last_sync_just_now)
-        is SyncAge.Minutes -> stringResource(Res.string.account_last_sync_minutes, age.n)
-        is SyncAge.Hours -> stringResource(Res.string.account_last_sync_hours, age.n)
-        is SyncAge.Days -> stringResource(Res.string.account_last_sync_days, age.n)
+        // 段位：图标 + 名称同一行，纵向居中。
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.xs),
+        ) {
+            RankBadge(tier = located.tier, size = LADDER_TIER_BADGE_SIZE)
+            Text(
+                text = stringResource(Res.string.rank_hero_tier_star, tierNameOf(located.tier), located.star),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -457,7 +492,10 @@ private fun updatedAtText(updatedAtIso: String?): String {
 @Composable
 private fun EmptyBody() {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = ArcoSpacing.xxl),
+        // 🔴 v4：LazyColumn 不再留水平 contentPadding ⇒ 空态自己补水平留白（否则文字贴屏边）。
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = LADDER_ROW_H_PADDING, vertical = ArcoSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
@@ -477,7 +515,10 @@ private fun EmptyBody() {
 
 @Composable
 private fun ErrorBody(onRetry: () -> Unit) {
-    Card(shape = RoundedCornerShape(ArcoShapes.card), modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = RoundedCornerShape(ArcoShapes.card),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = LADDER_ROW_H_PADDING),
+    ) {
         Column(
             modifier = Modifier.padding(ArcoSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
@@ -496,7 +537,10 @@ private fun ErrorBody(onRetry: () -> Unit) {
 @Composable
 private fun LoadingBody() {
     Column(
-        modifier = Modifier.fillMaxWidth().height(240.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(240.dp)
+            .padding(horizontal = LADDER_ROW_H_PADDING),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
