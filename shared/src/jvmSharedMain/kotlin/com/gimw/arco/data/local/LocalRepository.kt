@@ -89,6 +89,11 @@ class LocalRepository(private val database: ArcoDatabase) {
         database.seasonDao().deleteLegacyKeyed()
     }
 
+    /** 删掉旧格式赛季键的段位分；见 [TierScoreDao.deleteLegacyKeyed]。由下一轮 recomputeRanks 重建。 */
+    suspend fun deleteLegacyTierScoreKeys(): Int = withContext(Dispatchers.IO) {
+        database.tierScoreDao().deleteLegacyKeyed()
+    }
+
     // Room Flow 自带后台查询 + 主线程投递，无需 withContext（M4 赛季预设 / 赛季管理页）
     fun observeSeasons(): Flow<List<SeasonEntity>> = database.seasonDao().observeAll()
 
@@ -126,6 +131,10 @@ class LocalRepository(private val database: ArcoDatabase) {
 
     fun observeTierScores(gameUid: String): Flow<List<TierScoreEntity>> =
         database.tierScoreDao().observeForGame(gameUid)
+
+    suspend fun listTierScores(gameUid: String): List<TierScoreEntity> = withContext(Dispatchers.IO) {
+        database.tierScoreDao().listForGame(gameUid)
+    }
 
     // 段位页只读本地 Flow：该账号的全部局（最长连胜）。
     fun observeMatchesForGame(gameUid: String): Flow<List<MatchEntity>> =

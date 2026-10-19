@@ -58,6 +58,17 @@ class HomeViewModel(
 
     private fun currentHour(): Int = LocalDateTime.now(clock).hour
 
+    /**
+     * 🔴 段位按需补齐：`tier_scores` 是本地战绩的派生值，不该依赖「同步恰好跑过」。
+     *    同步有 10min 冷却 + 12h 恢复节流，冷却期内进页面时它可能是空的 ⇒ 顶部段位显示「—」。
+     *    这里进页面补一次（已有数据则直接返回）。
+     */
+    init {
+        viewModelScope.launch {
+            com.gimw.arco.data.sync.SyncOrchestrator.get().ensureRanksComputed(gameUid)
+        }
+    }
+
     private val earliestFlow = localRepo.observeEarliest(gameUid)
 
     private val seasonFlow = localRepo.observeSeasons()

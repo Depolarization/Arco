@@ -687,8 +687,35 @@ class SyncOrchestrator internal constructor(
      * [com.gimw.arco.domain.rank.simulate] 逐局模拟 → upsert tier_scores（computedAtMs=本次起始时刻）。
      * 🔴 UpToDate 路径不进 runOnce，天然不重算；任一步异常只 ArcoLog.w，不改 Outcome。
      */
+    /**
+     * 按需补齐段位分：本地 `tier_scores` 为空但已有战绩时，立即重算一次。
+     *
+     * 🔴 为什么需要：`recomputeRanks` 原先**只挂在同步链路上**，而同步有 10 分钟事件冷却、
+     *    云端恢复还有 12h 节流 ⇒ 冷却期内打开 App，`tier_scores` 可能是空的，
+     *    表现为「游玩页顶部段位显示 —、段位页当前赛季空白」。段位是**本地战绩的确定性派生值**，
+     *    不该依赖「同步恰好跑过」。页面初始化时调一次即可（纯本地计算，几百行量级，开销可忽略）。
+     */
+    suspend fun ensureRanksComputed(gameUid: String) {
+        try {
+            if (local.listTierScores(gameUid).isNotEmpty()) return
+            recomputeRanks(gameUid, System.currentTimeMillis())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "ensureRanksComputed failed", e)
+        }
+    }
+
     private suspend fun recomputeRanks(gameUid: String, computedAtMs: Long) {
         try {
+            // 🔴 一次性收尾（2026-10-19）：season_key 从 `7.1-霄练赛季` 改为 `7.1` 后，
+            //    本地 seasons / tier_scores 可能还留着旧键 ⇒ 当前赛季查不到段位
+            //    （游玩页顶部「—」、段位页当前赛季空白）。
+            //    🔴 必须在这里清、并且**紧接着就重算**：若只在恢复路径清、重算又要等下一轮同步，
+            //       就会出现「键已删、新行还没写」的空窗，用户看到的就是段位消失。
+            //    两条 DELETE 都是幂等的（旧键不存在时删 0 行）。
+            local.deleteLegacySeasonKeys()
+            local.deleteLegacyTierScoreKeys()
             val seasons = local.listSeasons()
             val matches = local.listMatchesForGame(gameUid)
             val seasonInputs = seasons.map {
@@ -795,7 +822,8 @@ class SyncOrchestrator internal constructor(
 
             // 🔴 一次性收尾（2026-10-19）：season_key 改存版本号后，旧格式 `7.1-霄练赛季` 会与新 `7.1`
             //    在本地并存（云恢复只 upsert 不删行）⇒ 赛季选择器出现重复赛季。先清旧键再落新键。
-            local.deleteLegacySeasonKeys()
+            // 🔴 旧格式键的清理由 `recomputeRanks` 统一负责（见该函数开头），
+            //    放在那里可以保证「清完立即重算」，不会出现「键清了、段位分还没生成」的空窗。
             for (season in typedSeasons) {
                 local.upsertSeason(season)
             }

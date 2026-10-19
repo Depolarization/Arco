@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.settings.SettingsPreferences
@@ -23,6 +24,14 @@ import kotlinx.coroutines.flow.stateIn
 class RankViewModel(
     gameUid: String,
 ) : ViewModel() {
+    /**
+     * 🔴 段位按需补齐（同 HomeViewModel）：避免「同步冷却期内 tier_scores 为空 ⇒ 本页空白」。
+     */
+    init {
+        viewModelScope.launch {
+            com.gimw.arco.data.sync.SyncOrchestrator.get().ensureRanksComputed(gameUid)
+        }
+    }
 
     private val localRepo = LocalRepository()
     private val settings = SettingsPreferences()
