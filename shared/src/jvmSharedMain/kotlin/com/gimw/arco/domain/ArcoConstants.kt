@@ -46,6 +46,28 @@ object ArcoConstants {
     )
     const val UPDATE_DEFAULT_KEY_ID = "k1"
 
+    /**
+     * 关于页「下载新版」的**直链**（platform → 标签 → URL）。
+     *
+     * 🔴 2026-10-20 用户反馈：下载要反复重试、速度慢。实测（4.3MB APK）：
+     *    gh-proxy.com **2.35MB/s 满速** > ghfast.top 67KB/s > ghproxy.net 12KB/s，
+     *    而**官方直链在国内经常直接不通**（curl 实测 HTTP 000）。⇒ 顺序按实测速度排。
+     * 🔴 发布新版本时必须同步更新这里的 tag 与文件名；本页不走 update.json，
+     *    因为「已是最新」时客户端拿不到 links（见 UpdateApi.evaluateMirrorResult）。
+     */
+    val UPDATE_DOWNLOAD_LINKS: Map<String, List<Pair<String, String>>> = mapOf(
+        "android" to listOf(
+            "镜像一（快）" to "https://gh-proxy.com/https://github.com/Depolarization/Arco/releases/download/v1.0.1/Arco-1.0.1.apk",
+            "镜像二" to "https://ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.0.1/Arco-1.0.1.apk",
+            "镜像三" to "https://ghproxy.net/https://github.com/Depolarization/Arco/releases/download/v1.0.1/Arco-1.0.1.apk",
+        ),
+        "windows" to listOf(
+            "镜像一（快）" to "https://gh-proxy.com/https://github.com/Depolarization/Arco/releases/download/v1.0.1/Arco-1.0.1-windows-x64.zip",
+            "镜像二" to "https://ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.0.1/Arco-1.0.1-windows-x64.zip",
+            "镜像三" to "https://ghproxy.net/https://github.com/Depolarization/Arco/releases/download/v1.0.1/Arco-1.0.1-windows-x64.zip",
+        ),
+    )
+
     // ── 关于页（D-10）──
     const val FEEDBACK_URL = "https://space.bilibili.com/560719483"   // 用户 B 站主页，ACTION_VIEW 打开
 

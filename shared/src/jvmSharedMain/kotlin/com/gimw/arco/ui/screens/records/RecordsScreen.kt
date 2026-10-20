@@ -7,6 +7,7 @@ package com.gimw.arco.ui.screens.records
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -531,7 +532,9 @@ private fun SortFlag(active: Boolean, direction: SortDirection, iconSize: Dp = 1
             Icons.Filled.ArrowDropDown,
             contentDescription = null,
             tint = down,
-            modifier = Modifier.size(iconSize),
+            // 🔴 2026-10-20 用户实测反馈：两颗三角间距过大。Material 的 DropDown 系列图标自带
+            //    左右内边距，并排时中间会出现明显空档 ⇒ 把第二颗左移 4dp 收紧（视觉间距≈0，大小不变）。
+            modifier = Modifier.size(iconSize).offset(x = (-4).dp),
         )
     }
 }

@@ -65,7 +65,7 @@ private const val TAG = "ArcoLadder"
  *    现在改成**分批 + 有限并发**：一批一批来，每批结束才刷一次 UI。
  *    取 10 = 一页正常人数（26）≈ 3 批，既能在几秒内补完，又不会一次打满网关。
  */
-private const val LADDER_PROFILE_BATCH_SIZE = 10
+private const val LADDER_PROFILE_BATCH_SIZE = 25
 
 /**
  * 批内并发度（v4）。
@@ -74,7 +74,7 @@ private const val LADDER_PROFILE_BATCH_SIZE = 10
  *    而并发拉的是**别人**的资料，失败只是昵称晚点出现，不值得赌。
  *    4 路足够把「串行 ≈26s」压到「≈2s 一批」。
  */
-private const val LADDER_PROFILE_CONCURRENCY = 4
+private const val LADDER_PROFILE_CONCURRENCY = 8
 
 /** 赛季选择器的一行：全部赛季（含已结束），按 playStart 升序。 */
 data class SeasonRow(
@@ -120,6 +120,14 @@ class LadderViewModel(
 
     private val _selectedSeason = MutableStateFlow<String?>(null)
     val selectedSeason: StateFlow<String?> = _selectedSeason.asStateFlow()
+
+    /**
+     * **最近一次加载完成**的赛季（成功或失败都算完成）。
+     * 🔴 2026-10-20：供 UI 判断「这一榜的数据真的到了」再回顶。
+     *    只用 rows 判断会失效——切榜瞬间 rows 还是上一榜的非空数据。
+     */
+    private val _lastLoadedSeason = MutableStateFlow<String?>(null)
+    val lastLoadedSeason: StateFlow<String?> = _lastLoadedSeason.asStateFlow()
 
     /** 刷新计数：只当「再拉一次」的信号位用，不携带任何数据。 */
     private val _refreshTicks = MutableStateFlow(0)
@@ -174,6 +182,14 @@ class LadderViewModel(
 
     /** 补拉轮单飞闸：滚到底会反复触发，只允许一个轮次在跑（见 [ensureProfiles]）。 */
     private val profileRoundRunning = AtomicBoolean(false)
+
+    /**
+     * 是否正在补拉玩家资料（头像/昵称）。
+     * 🔴 2026-10-20 用户实测反馈（新设备）：占位头像阶段停留过久且**没有加载动画**，
+     *    用户看不出「是在加载还是就这样了」。暴露该状态让行上能画一个 loading 指示。
+     */
+    private val _profilesLoading = MutableStateFlow(false)
+    val profilesLoading: StateFlow<Boolean> = _profilesLoading.asStateFlow()
 
     init {
         // 🔴 开关变化 ⇒ 榜单内容会变（自己上榜/下榜），自动重拉一次。
@@ -265,6 +281,8 @@ class LadderViewModel(
             _rows.value = applySelfVisibility(emptyList())
             _error.value = true
         } finally {
+            // 🔴 不论成败都标记「这一榜加载过了」，UI 据此回顶（失败也要回，否则停在半空）。
+            _lastLoadedSeason.value = seasonKey
             _loading.value = false
         }
     }
@@ -389,6 +407,7 @@ class LadderViewModel(
         val seasonKey = _selectedSeason.value ?: return
         if (!profileRoundRunning.compareAndSet(false, true)) return
         viewModelScope.launch {
+            _profilesLoading.value = true
             try {
                 resolveMissingProfiles(seasonKey)
             } catch (e: CancellationException) {
@@ -397,6 +416,7 @@ class LadderViewModel(
                 ArcoLog.w(TAG, "resolve profiles failed", e)
             } finally {
                 profileRoundRunning.set(false)
+                _profilesLoading.value = false
             }
         }
     }

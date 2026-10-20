@@ -1,6 +1,7 @@
 package com.gimw.arco.ui.about
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -31,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
+import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.update.LocalUpdateActions
@@ -137,6 +141,50 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.End,
                         )
+                    }
+                }
+            }
+
+            // ── 下载新版（2026-10-20 用户要求：提到两版并附下载直链）──
+            //    应用内更新走 update.json；这里是**兜底直链**，供更新失败/打不开时手动下载。
+            //    链接按实测速度排序（gh-proxy 满速 2.35MB/s > ghfast.top > ghproxy.net；官方直链国内常不通）。
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Text(
+                    stringResource(Res.string.about_download_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(Res.string.about_download_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(ArcoSpacing.md))
+                listOf(
+                    Res.string.about_download_android to "android",
+                    Res.string.about_download_windows to "windows",
+                ).forEach { (labelRes, platform) ->
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = ArcoSpacing.sm),
+                    )
+                    // 🔴 可点击标识 = 下划线 + 主色（用户要求「下划线+标色文本标识可点击」）。
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
+                        ArcoConstants.UPDATE_DOWNLOAD_LINKS[platform].orEmpty().forEach { (label, url) ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                textDecoration = TextDecoration.Underline,
+                                modifier = Modifier.clickable { ArcoRuntime.platform.openUrl(url) },
+                            )
+                        }
                     }
                 }
             }

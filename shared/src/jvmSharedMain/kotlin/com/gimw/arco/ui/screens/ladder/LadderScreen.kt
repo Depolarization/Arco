@@ -45,6 +45,7 @@ package com.gimw.arco.ui.screens.ladder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -178,6 +179,7 @@ private fun LadderContent(vm: LadderViewModel) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val profilesLoading by vm.profilesLoading.collectAsStateWithLifecycle()
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val selectedSeason = seasons.firstOrNull { it.key == selected }
@@ -202,7 +204,11 @@ private fun LadderContent(vm: LadderViewModel) {
     //    而 LazyColumn 在 items 变化时会按 **item key 重锚定**（把原先可见的那个 key 保持在原位）
     //    ⇒ 新榜单渲染时又把列表拽回中部。必须等这一榜的数据真正渲染出来之后再回顶。
     LaunchedEffect(selected) {
-        snapshotFlow { vm.rows.value.isNotEmpty() || vm.error.value }.first { it }
+        // 🔴 2026-10-20 第三次修正（前两次都没生效，真机复测确认）：
+        //    判据必须是「**这一季**的数据加载完成」——不能用 rows 非空（切榜瞬间 rows 还是上一榜的），
+        //    也不能用 loading 变 false（可能压根没进入 loading）。用 VM 的 lastLoadedSeason 最稳。
+        val key = selected ?: return@LaunchedEffect
+        snapshotFlow { vm.lastLoadedSeason.value == key }.first { it }
         listState.scrollToItem(0)
     }
 
@@ -274,6 +280,7 @@ private fun LadderContent(vm: LadderViewModel) {
                             rank = index + 1,
                             row = row,
                             mine = row.gameUid == vm.myUid,
+                            profilesLoading = profilesLoading,
                         )
                     }
                 }
@@ -500,7 +507,7 @@ private fun formatRangeDay(epochSec: Long): String =
  * 🔴 **不加 `clickable`**：本页没有行的点击行为，画波纹 = 骗用户点击。
  */
 @Composable
-private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
+private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean, profilesLoading: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val located = locate(row.score)
     val cardShape = RoundedCornerShape(ArcoShapes.card)
@@ -556,6 +563,15 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
                     avatarThumbKey = row.avatarThumbKey,
                     size = LADDER_AVATAR_SIZE,
                 )
+                // 🔴 2026-10-20 用户实测反馈：新设备上占位头像阶段停留过久、且**没有加载动画**，
+                //    看起来像「卡住/没数据」。正在补拉资料且这一行还没有昵称 ⇒ 盖一个 loading 指示。
+                if (profilesLoading && !row.hasNickname) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(LADDER_AVATAR_SIZE * 0.42f),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
             Column(Modifier.weight(1f)) {

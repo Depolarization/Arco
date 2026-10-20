@@ -86,6 +86,11 @@
     <string name="about_no_browser">未找到可打开链接的浏览器</string>
     <string name="about_author">作者</string>
     <string name="about_check_update">检查更新</string>
+    <!-- 下载新版：两版直链 + 下划线标色（用户 2026-10-20 要求「提到两版并附下载链接」）。 -->
+    <string name="about_download_title">下载新版</string>
+    <string name="about_download_body">若应用内更新失败，可点下面任一链接用浏览器直接下载</string>
+    <string name="about_download_android">安卓版</string>
+    <string name="about_download_windows">Windows 版</string>
     <string name="about_version_only">版本 %1$s</string>
     <string name="about_checking_update">检查中…</string>
 
