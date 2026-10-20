@@ -117,6 +117,7 @@ import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.components.tierNameOf
 import com.gimw.arco.ui.login.LocalAccounts
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
@@ -197,7 +198,11 @@ private fun LadderContent(vm: LadderViewModel) {
     LaunchedEffect(selfUid) { vm.bindSelfUid(selfUid) }
 
     // 🔴 切换赛季后回到列表顶部：换榜是「看另一份榜单」，停在旧位置会让人以为数据没变。
+    // ⚠️ 2026-10-20 真机复测发现「立刻 scroll」**不生效**：切榜是先换 key、再异步拉数据，
+    //    而 LazyColumn 在 items 变化时会按 **item key 重锚定**（把原先可见的那个 key 保持在原位）
+    //    ⇒ 新榜单渲染时又把列表拽回中部。必须等这一榜的数据真正渲染出来之后再回顶。
     LaunchedEffect(selected) {
+        snapshotFlow { vm.rows.value.isNotEmpty() || vm.error.value }.first { it }
         listState.scrollToItem(0)
     }
 
