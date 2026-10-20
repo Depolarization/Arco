@@ -87,9 +87,10 @@
     <string name="about_author">作者</string>
     <string name="about_check_update">检查更新</string>
     <!-- 介绍补充：双版本 + 下载去处（用户 2026-10-20 要求）。中间那段是唯一的下划线链接文本。 -->
+    <string name="about_intro_a">Arco 是《千星奇域》「元素战争·猛弓」的端外数据工具，战绩保存在本机，并同步到你自己的云端账号。</string>
     <string name="about_intro_platforms_a">本应用提供安卓版与 Windows 版，最新版统一发布在</string>
     <string name="about_intro_download_link">GitHub Releases 页面</string>
-    <string name="about_intro_platforms_b">。应用内更新失败时，请到该页面选择对应平台的安装包手动下载。</string>
+    <string name="about_intro_platforms_b">。应用内更新失败时，请到该页面选择对应平台的安装包手动下载。Windows 版需要 64 位 Windows 10/11。</string>
     <string name="about_version_only">版本 %1$s</string>
     <string name="about_checking_update">检查中…</string>
 
