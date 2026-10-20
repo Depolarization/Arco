@@ -79,8 +79,8 @@
 | 1.0.4 | 7 | 10-19 | 段位系统数据获取 |
 | 1.0.5 | 11 | 10-19 | 稳定性修复 |
 
-> ⚠️ 这批包的 versionName 比 1.0.0 高，**装机后会被客户端判定为「已是最新」而收不到 1.0.1**。
-> 若要收更新，卸载后装正式版。
+> 🔴 已确认（2026-10-20 用户告知）：**这批包从未在任何真机上安装过**，仅作历史归档，无需处置。
+> （提醒保留：它们的 versionName 比 1.0.0 高，若将来装机则会被判定「已是最新」而收不到正式版更新。）
 
 ### 10-19 夜 ~ 10-20（版本体系重设后，versionName 恒为 1.0.1）
 
@@ -106,6 +106,9 @@
 3. **改 `arco-update.json`**：`versionName / versionCode / force / body / links`（links 必须含 **windows** 两条）。
 4. **签名**：`java SignUpdateManifest.java arco-update.json <私钥>`；签完**必须复验**（`verify=true`）。
 5. **推清单**：GitHub Contents API，`branch=main`，只推这两个文件（**绝不推 master**）。
+5.5 **强制刷新 jsDelivr**（🔴 不可省略）：对 `arco-update.json` 与 `arco-update.json.sig` 各执行一次
+   `curl -s "https://purge.jsdelivr.net/gh/Depolarization/Arco@main/<文件>"`，响应须含 `"status": "finished"`。
+   ⚠️ **必须用 GET**；POST 会返回 `MethodNotAllowed`（我曾据此误判「purge 无效」）。
 6. **四镜像逐一验签**：jsDelivr / gh-proxy / ghfast.top / ghproxy.net 全部 `verify=true` 才算完。
 7. **本文档 §3 补一行 + §4 把该 versionCode 标记为已发布。**
 
@@ -119,7 +122,7 @@
 
 | 风险 | 现状 | 处置 |
 |---|---|---|
-| **jsDelivr 缓存陈旧** | 2026-10-20 实测：清单已更新，但那台 1.0.0 真机仍判定「已是最新」。原因 = 该机从 jsDelivr（候选第一个）读到**旧 1.0.0 清单 + 旧签名**，验签通过后直接返回 UpToDate，不再试后续镜像。purge 接口已禁用（`MethodNotAllowed`） | 用户裁决：**保留 jsDelivr，本版不改代码、不动已推包**。等 CDN 自然过期；下版本再评估是否调整候选顺序 |
+| **jsDelivr 缓存陈旧** | 2026-10-20 实测：清单已更新，但那台 1.0.0 真机仍判定「已是最新」。原因 = 该机从 jsDelivr（候选第一个）读到**旧 1.0.0 清单 + 旧签名**，验签通过后直接返回 UpToDate，不再试后续镜像。<br>**已修复**：`GET https://purge.jsdelivr.net/gh/Depolarization/Arco@main/arco-update.json`（**必须 GET**，POST 返回 `MethodNotAllowed`），把 `.json` 与 `.sig` 各 purge 一次，CF/Fastly 双节点均 `status: finished`；复验 3/3 返回 1.0.1 且 `verify=true`。 | **每次改完清单，必须立即 purge 这两个文件**，否则边缘节点会用旧清单(+有效旧签名)让老用户判定「已是最新」。见 §5 第 5.5 步 |
 | 内测旧包收不到更新 | 10-18~19 上半夜的 1.0.2~1.0.5 包 versionName 高于 1.0.1 | 见 §4 告警 |
 | 关于页不显示 versionCode | 用户无法区分同名内测包 | 待下版本加 `版本 X.Y.Z（构建 N）` |
 
