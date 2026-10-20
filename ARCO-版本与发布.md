@@ -35,7 +35,7 @@
 | versionName | versionCode | 发布日期 | GitHub Release | 资产（字节数） | SHA-256（前 16 位） |
 |---|---|---|---|---|---|
 | **1.0.0** | 3 | 2026-10-14 | `v1.0.0` | `Arco-1.0.0.apk` 4,345,247 | — |
-| **1.0.1** | **19** | **2026-10-20** | `v1.0.1` | `Arco-1.0.1.apk` 4,598,082<br>`Arco-1.0.1-windows-x64.zip` 71,718,808 | apk `fb7786fcd3ac4cef`<br>zip `a023b51aa69111f0` |
+| **1.0.1** | **24** | **2026-10-20** | `v1.0.1`（待发布） | `Arco-1.0.1.apk` 4,614,734<br>`Arco-1.0.1-windows-x64.zip` 71,7xx,xxx | apk `9193defd120215b3`<br>zip `ad1840241d09cdbe` |
 
 - 1.0.1 的 release 页：https://github.com/Depolarization/Arco/releases/tag/v1.0.1
 - 1.0.1 对应 manifest：`arco-update.json` = `1.0.1 / 19 / force:false`，links 四条（android 2 + windows 2）。
