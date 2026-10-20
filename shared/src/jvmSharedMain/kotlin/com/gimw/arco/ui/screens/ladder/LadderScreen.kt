@@ -196,6 +196,11 @@ private fun LadderContent(vm: LadderViewModel) {
     val selfUid = LocalAccounts.current.firstOrNull { it.isCurrent }?.gameUid
     LaunchedEffect(selfUid) { vm.bindSelfUid(selfUid) }
 
+    // 🔴 切换赛季后回到列表顶部：换榜是「看另一份榜单」，停在旧位置会让人以为数据没变。
+    LaunchedEffect(selected) {
+        listState.scrollToItem(0)
+    }
+
     // 🔴 兜底轮：滑到接近底部再补一轮昵称/头像（补首轮漏掉/超时的人）。
     //    [LadderViewModel.ensureProfiles] 自身单飞 + 幂等，这里只管「什么时候提示一下」。
     LaunchedEffect(listState, vm) {

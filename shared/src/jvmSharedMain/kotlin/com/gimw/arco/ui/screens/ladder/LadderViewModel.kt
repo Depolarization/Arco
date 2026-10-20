@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -154,6 +155,14 @@ class LadderViewModel(
         selfUid.value = uid
     }
 
+    /**
+     * 🔴 2026-10-20 用户反馈（回归）：在「我的」页拨「参与端外天梯」后，天梯列表不会自动更新。
+     *    根因：本页从未订阅 `selfVisible`，开关变化对榜单的影响没人接。
+     *    🔴 监听必须放在 **ViewModel**（作用域跨 tab 存活），不能放页面：
+     *       放在页面时，用户切到「我的」拨开关，天梯页的组合已被销毁、收集器被取消，
+     *       切回来时 `drop(1)` 又会跳过当前值 ⇒ 依然不刷新。
+     *    `drop(1)` 只跳过 StateFlow 的初值，避免进页面多拉一次。
+     */
     val selfVisible: StateFlow<Boolean> = selfUid.flatMapLatest { uid ->
         // 🔴 2026-10-19：两个开关按账号独立 ⇒ 必须带 uid 读；uid 未就绪时先按「可见」处理（不闪消失）。
         if (uid == null) {
@@ -167,6 +176,12 @@ class LadderViewModel(
     private val profileRoundRunning = AtomicBoolean(false)
 
     init {
+        // 🔴 开关变化 ⇒ 榜单内容会变（自己上榜/下榜），自动重拉一次。
+        //    ⚠️ 必须放在 `selfVisible` 声明**之后**的 init 里：Kotlin 按声明顺序初始化，
+        //       放在前面会在运行时拿到未初始化的属性（NPE）。
+        viewModelScope.launch {
+            selfVisible.drop(1).collect { refresh() }
+        }
         // 赛季源 = 本地 seasons 表全量（设计 §2.2）。列表会随补抓而变，选中项掉出列表时重选。
         viewModelScope.launch {
             localRepo.observeSeasons().collect { entities ->
