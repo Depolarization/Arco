@@ -509,13 +509,13 @@ private fun SortableHeaderCell(
             },
             maxLines = 1,
         )
-        SortFlag(active = active, direction = direction)
+        SortFlag(active = active, direction = direction, iconSize = RecordsColumnMetrics.sortFlagIconSize)
     }
 }
 
 /** 排序 flag：纵向双三角。非主排序列 ⇒ 两颗都淡；主排序列 ⇒ 方向对应那颗 primary、另一颗 0.38。 */
 @Composable
-private fun SortFlag(active: Boolean, direction: SortDirection) {
+private fun SortFlag(active: Boolean, direction: SortDirection, iconSize: Dp = 16.dp) {
     val faded = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
     val up = if (active && direction == SortDirection.ASC) MaterialTheme.colorScheme.primary else faded
     val down = if (active && direction == SortDirection.DESC) MaterialTheme.colorScheme.primary else faded
@@ -525,13 +525,13 @@ private fun SortFlag(active: Boolean, direction: SortDirection) {
             Icons.Filled.ArrowDropUp,
             contentDescription = null,
             tint = up,
-            modifier = Modifier.size(10.dp),
+            modifier = Modifier.size(iconSize),
         )
         Icon(
             Icons.Filled.ArrowDropDown,
             contentDescription = null,
             tint = down,
-            modifier = Modifier.size(10.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -565,9 +565,12 @@ private fun RankCard(row: RankedRow, onClick: () -> Unit) {
             GameCardTone.Lose -> DataCell(stringResource(Res.string.result_lose_short), Modifier.width(m.resultWidth), semantic.lose)
             else -> DataCell("/", Modifier.width(m.resultWidth), neutral)
         }
-        DataCell(kdaCell(row.kill), Modifier.width(m.rankKdaWidth))
-        DataCell(kdaCell(row.death), Modifier.width(m.rankKdaWidth))
-        DataCell(kdaCell(row.assist), Modifier.width(m.rankKdaWidth))
+        // 🔴 2026-10-20 用户实测反馈：表头与下方列对不齐。根因 = 表头 K/D/A 是
+        //    `SortableHeaderCell`（内部 Arrangement.Center），而数据格默认左对齐 ⇒ 数字和标签错位。
+        //    修法：K/D/A 数据格同样居中（列宽不变，仅改对齐）。名次/时间/胜负列保持左对齐。
+        DataCell(kdaCell(row.kill), Modifier.width(m.rankKdaWidth), align = TextAlign.Center)
+        DataCell(kdaCell(row.death), Modifier.width(m.rankKdaWidth), align = TextAlign.Center)
+        DataCell(kdaCell(row.assist), Modifier.width(m.rankKdaWidth), align = TextAlign.Center)
     }
 }
 
@@ -660,6 +663,8 @@ internal object RecordsColumnMetrics {
     // 2026-10-17 实测：排序三角改横向并列后，34dp 装不下「字母 + ▲▼」⇒ 40dp
     val rankKdaWidth = 40.dp
     // 表头加高到 44dp：K/D/A 三格要装下「文字 + 纵向双三角 flag」两行（原 ~32dp 装不下）。
+    /** 排序三角图标边长（2026-10-20 用户实测反馈：10dp 太小，加大到 16dp）。 */
+    val sortFlagIconSize = 16.dp
     val rankHeaderHeight = 44.dp
 
     // —— 余量估算系数（labelSmall / tabularNumbers 口径）——

@@ -700,8 +700,18 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun reconcileLadderVisibility(gameUid: String) {
         try {
+            // 🔴 2026-10-20 用户真机复测（Windows，回归）：进页面回读云端再写回本地时，
+            //    若用户正好在这段网络等待期间拨了开关，回读完成后会用**云端旧值**把用户的选择覆盖掉
+            //    ⇒ 表现为「点击后选中状态不变，像开关坏了」。第一次对账过后不再覆盖，
+            //    于是「切一次账号就正常了」——正是用户描述的现象。
+            //    修法：读前存快照，网络回来后**再读一次**；值变了说明用户刚拨过 ⇒ 以用户为准，直接放弃覆盖。
+            val localBefore = settings.ladderVisible(gameUid).first()
             val remote = cloud.fetchLadderVisibility(gameUid) ?: return
             val local = settings.ladderVisible(gameUid).first()
+            if (local != localBefore) {
+                ArcoLog.i(TAG, "可见性对账放弃：等待回读期间用户已手动拨动（$localBefore → $local）")
+                return
+            }
             if (local != remote.second) {
                 ArcoLog.i(TAG, "可见性对账：云端=${remote.second} 本地=$local ⇒ 以云端为准")
                 settings.setLadderVisible(gameUid, remote.second)
