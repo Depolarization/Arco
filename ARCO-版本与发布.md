@@ -109,6 +109,11 @@
 5.5 **强制刷新 jsDelivr**（🔴 不可省略）：对 `arco-update.json` 与 `arco-update.json.sig` 各执行一次
    `curl -s "https://purge.jsdelivr.net/gh/Depolarization/Arco@main/<文件>"`，响应须含 `"status": "finished"`。
    ⚠️ **必须用 GET**；POST 会返回 `MethodNotAllowed`（我曾据此误判「purge 无效」）。
+5.6 **purge 后必须逐个镜像复验实际内容**（不能只看 purge 返回 finished）：
+   jsDelivr 的**分支解析结果**有自己的缓存（实测响应头 `s-maxage=43200` ≈ 12h），
+   且其 data API 可能 502（「Couldn't fetch versions」，与 2026-10-14 同症状）。
+   这种情况下 purge 虽报告 `CF:true/FY:true`，源站仍返回**旧 commit 的内容** ⇒ 复验会发现它没变。
+   另三个镜像（gh-proxy / ghfast.top / ghproxy.net）直读 raw.githubusercontent，purge 后立即生效。
 6. **四镜像逐一验签**：jsDelivr / gh-proxy / ghfast.top / ghproxy.net 全部 `verify=true` 才算完。
 7. **本文档 §3 补一行 + §4 把该 versionCode 标记为已发布。**
 
@@ -122,6 +127,7 @@
 
 | 风险 | 现状 | 处置 |
 |---|---|---|
+| **旧格式赛季键（`7.1-霄练赛季`）** | 老客户端本地缓存旧键 ⇒ 读榜匹配不到行，PostgREST 回 `200 + []` ⇒ **空榜但不报错**；提交则被格式 CHECK 拒（23514）⇒ 上不了榜 | ✅ **已在服务端兜住**（2026-10-20）：`arco_ladder_ranking` 与 `arco_submit_ladder_score` 入口都把 `p_season` 归一化到第一个 `-` 之前。实测新旧键都返回同样行数。见 `.agent_work/ladder-v4-season-key-compat.sql` |
 | **jsDelivr 缓存陈旧** | 2026-10-20 实测：清单已更新，但那台 1.0.0 真机仍判定「已是最新」。原因 = 该机从 jsDelivr（候选第一个）读到**旧 1.0.0 清单 + 旧签名**，验签通过后直接返回 UpToDate，不再试后续镜像。<br>**已修复**：`GET https://purge.jsdelivr.net/gh/Depolarization/Arco@main/arco-update.json`（**必须 GET**，POST 返回 `MethodNotAllowed`），把 `.json` 与 `.sig` 各 purge 一次，CF/Fastly 双节点均 `status: finished`；复验 3/3 返回 1.0.1 且 `verify=true`。 | **每次改完清单，必须立即 purge 这两个文件**，否则边缘节点会用旧清单(+有效旧签名)让老用户判定「已是最新」。见 §5 第 5.5 步 |
 | 内测旧包收不到更新 | 10-18~19 上半夜的 1.0.2~1.0.5 包 versionName 高于 1.0.1 | 见 §4 告警 |
 | 关于页不显示 versionCode | 用户无法区分同名内测包 | 待下版本加 `版本 X.Y.Z（构建 N）` |
