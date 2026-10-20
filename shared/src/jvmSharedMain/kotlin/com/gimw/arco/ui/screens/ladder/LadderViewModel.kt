@@ -244,7 +244,19 @@ class LadderViewModel(
     }
 
     fun selectSeason(key: String) {
+        if (_selectedSeason.value == key) return
         _selectedSeason.value = key
+        // 🔴 2026-10-20 根因修复（用户第五次反馈「切榜不回顶」）：
+        //    拉取路径 `fetch()` **不清空 rows**，于是切榜后短时间内列表仍是上一季的数据；
+        //    等新数据到达、items 变化时，LazyColumn 会按 **item key 重锚定**（保证原先可见的 key 还在原地），
+        //    而两个赛季的榜单**共用大量 uid** ⇒ 列表被拽回相近下标，表现为「停在榜中部」。
+        //    同时 `isRefreshing = loading && rows.isNotEmpty()` 在旧数据还在时为 true，
+        //    PullToRefreshBox 转圈 ⇒ 用户看到「被强制刷新了一下」。
+        //    清空后列表只剩 `item(key = "loading")`：新数据到达时没有可锚定的 key ⇒ 必然从顶部开始；
+        //    且 rows 空 ⇒ 不会误触发下拉刷新的转圈，改走整页 loading 分支。
+        //    「下拉刷新」路径不经这里，仍保留滚动位置（常规预期）。
+        _rows.value = emptyList()
+        _lastLoadedSeason.value = null
     }
 
     /**

@@ -86,11 +86,10 @@
     <string name="about_no_browser">未找到可打开链接的浏览器</string>
     <string name="about_author">作者</string>
     <string name="about_check_update">检查更新</string>
-    <!-- 下载新版：两版直链 + 下划线标色（用户 2026-10-20 要求「提到两版并附下载链接」）。 -->
-    <string name="about_download_title">下载新版</string>
-    <string name="about_download_body">若应用内更新失败，可点下面任一链接用浏览器直接下载</string>
-    <string name="about_download_android">安卓版</string>
-    <string name="about_download_windows">Windows 版</string>
+    <!-- 介绍补充：双版本 + 下载去处（用户 2026-10-20 要求）。中间那段是唯一的下划线链接文本。 -->
+    <string name="about_intro_platforms_a">本应用提供安卓版与 Windows 版，最新版统一发布在</string>
+    <string name="about_intro_download_link">GitHub Releases 页面</string>
+    <string name="about_intro_platforms_b">。应用内更新失败时，请到该页面选择对应平台的安装包手动下载。</string>
     <string name="about_version_only">版本 %1$s</string>
     <string name="about_checking_update">检查中…</string>
 

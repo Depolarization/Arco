@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -84,6 +85,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -183,7 +185,13 @@ private fun LadderContent(vm: LadderViewModel) {
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val selectedSeason = seasons.firstOrNull { it.key == selected }
-    val listState = rememberLazyListState()
+    // 🔴 2026-10-20 用户四次反馈「切赛季不回顶」。前三次都在「加载完再 scrollToItem(0)」上打转，
+    //    真机复测全部无效（切过去仍停在榜第 7 名一带）。根因是 LazyColumn 在 items 变化时会按
+    //    item key 重锚定，而两个赛季的榜单**共用大量 uid**，原先可见的那个 key 在新榜里同样存在，
+    //    于是被拽回相近下标——不论 scroll 发生在数据前后。
+    //    ⇒ 改成**按赛季重建列表状态**：换了榜就是一个全新的 LazyListState，不存在可保留的旧位置。
+    //    代价：同一赛季内刷新/补拉资料仍复用同一 state（只有 selected 变才重建），滚动不被重置。
+    val listState = remember(selected) { LazyListState() }
     // 🔴 v7：「不重入重拉」——刷新策略改为显式按钮 + 下拉（仅 Android），见 LADDER-VM 单。
     val isAndroid = ArcoRuntime.platform.platformName == "android"
 
@@ -198,19 +206,6 @@ private fun LadderContent(vm: LadderViewModel) {
     // 🔴 把当前账号交给 VM：两个上榜开关按账号独立，VM 需要 uid 才能读对设置。
     val selfUid = LocalAccounts.current.firstOrNull { it.isCurrent }?.gameUid
     LaunchedEffect(selfUid) { vm.bindSelfUid(selfUid) }
-
-    // 🔴 切换赛季后回到列表顶部：换榜是「看另一份榜单」，停在旧位置会让人以为数据没变。
-    // ⚠️ 2026-10-20 真机复测发现「立刻 scroll」**不生效**：切榜是先换 key、再异步拉数据，
-    //    而 LazyColumn 在 items 变化时会按 **item key 重锚定**（把原先可见的那个 key 保持在原位）
-    //    ⇒ 新榜单渲染时又把列表拽回中部。必须等这一榜的数据真正渲染出来之后再回顶。
-    LaunchedEffect(selected) {
-        // 🔴 2026-10-20 第三次修正（前两次都没生效，真机复测确认）：
-        //    判据必须是「**这一季**的数据加载完成」——不能用 rows 非空（切榜瞬间 rows 还是上一榜的），
-        //    也不能用 loading 变 false（可能压根没进入 loading）。用 VM 的 lastLoadedSeason 最稳。
-        val key = selected ?: return@LaunchedEffect
-        snapshotFlow { vm.lastLoadedSeason.value == key }.first { it }
-        listState.scrollToItem(0)
-    }
 
     // 🔴 兜底轮：滑到接近底部再补一轮昵称/头像（补首轮漏掉/超时的人）。
     //    [LadderViewModel.ensureProfiles] 自身单飞 + 幂等，这里只管「什么时候提示一下」。

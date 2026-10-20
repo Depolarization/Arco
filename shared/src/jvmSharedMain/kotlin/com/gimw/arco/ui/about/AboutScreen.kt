@@ -107,6 +107,36 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 }
             }
 
+            // ── 应用介绍补充：双版本 + 下载去处（2026-10-20 用户要求）──
+            //    🔴 指向 **release 页**而不是直链：硬编码直链会让「不能检查更新的旧版」拿不到新地址，
+            //       逐级升级链条断裂；release 页任何版本都能自己找到最新包。
+            //    🔴 只给「GitHub Releases 页面」加下划线+主色：链接只有一个，多了会和上一行「检查更新」抢注意力。
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Row {
+                    Text(
+                        text = stringResource(Res.string.about_intro_platforms_a),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(Res.string.about_intro_download_link),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable { ArcoRuntime.platform.openUrl(ArcoConstants.ARCO_RELEASES_URL) },
+                    )
+                    Text(
+                        text = stringResource(Res.string.about_intro_platforms_b),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -141,50 +171,6 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.End,
                         )
-                    }
-                }
-            }
-
-            // ── 下载新版（2026-10-20 用户要求：提到两版并附下载直链）──
-            //    应用内更新走 update.json；这里是**兜底直链**，供更新失败/打不开时手动下载。
-            //    链接按实测速度排序（gh-proxy 满速 2.35MB/s > ghfast.top > ghproxy.net；官方直链国内常不通）。
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
-            ) {
-                Text(
-                    stringResource(Res.string.about_download_title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(Res.string.about_download_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(ArcoSpacing.md))
-                listOf(
-                    Res.string.about_download_android to "android",
-                    Res.string.about_download_windows to "windows",
-                ).forEach { (labelRes, platform) ->
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = ArcoSpacing.sm),
-                    )
-                    // 🔴 可点击标识 = 下划线 + 主色（用户要求「下划线+标色文本标识可点击」）。
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-                        ArcoConstants.UPDATE_DOWNLOAD_LINKS[platform].orEmpty().forEach { (label, url) ->
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                textDecoration = TextDecoration.Underline,
-                                modifier = Modifier.clickable { ArcoRuntime.platform.openUrl(url) },
-                            )
-                        }
                     }
                 }
             }
