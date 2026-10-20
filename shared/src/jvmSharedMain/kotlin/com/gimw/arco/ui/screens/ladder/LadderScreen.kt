@@ -109,6 +109,7 @@ import com.gimw.arco.platform.ArcoRuntime
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
 import com.gimw.arco.ui.components.ArcoAvatar
+import com.gimw.arco.ui.components.ArcoEmptyState
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.RankBadge
@@ -590,26 +591,15 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean) {
 // ── 空态 / 错误态 / 加载态 ───────────────────────────────────────
 @Composable
 private fun EmptyBody() {
-    Column(
-        // 🔴 v4：LazyColumn 不再留水平 contentPadding ⇒ 空态自己补水平留白（否则文字贴屏边）。
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = LADDER_ROW_H_PADDING, vertical = ArcoSpacing.xxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
-    ) {
-        Icon(
-            Icons.Outlined.Leaderboard,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.size(48.dp),
-        )
-        Text(
-            text = stringResource(Res.string.ladder_empty),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-    }
+    // 🔴 2026-10-20 用户要求：与段位页/首页/逐局记录统一空态版式 ⇒ 走 [ArcoEmptyState]。
+    //    原先本页是「灰色 48dp 图标 + 只有标题」的私有实现，观感与其它页不一致。
+    ArcoEmptyState(
+        icon = Icons.Outlined.Leaderboard,
+        title = stringResource(Res.string.ladder_empty),
+        body = stringResource(Res.string.ladder_empty_body),
+        // LazyColumn 不留水平 contentPadding ⇒ 空态自己补水平留白（否则文字贴屏边）。
+        modifier = Modifier.padding(horizontal = LADDER_ROW_H_PADDING),
+    )
 }
 
 @Composable
