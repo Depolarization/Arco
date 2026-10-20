@@ -54,6 +54,8 @@ class PeerRepositoryTest {
 
         override suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean = false
 
+        override suspend fun fetchLadderVisibility(gameUid: String): Pair<String, Boolean>? = null
+
         override suspend fun fetchLadderRanking(
             seasonKey: String,
             limit: Int,

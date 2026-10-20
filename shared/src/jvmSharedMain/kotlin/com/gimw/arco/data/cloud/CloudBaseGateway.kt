@@ -60,6 +60,7 @@ class CloudBaseGateway(
         const val RPC_SUBMIT_LADDER_SCORE = "arco_submit_ladder_score"
         const val RPC_SET_LADDER_VISIBILITY = "arco_set_ladder_visibility"
         const val RPC_LADDER_RANKING = "arco_ladder_ranking"
+        const val RPC_GET_LADDER_VISIBILITY = "arco_get_ladder_visibility"
         const val MESSAGE_DISABLED = "cloud_disabled"
         const val MESSAGE_NOTHING_TO_UPLOAD = "nothing_to_upload"
 
@@ -205,6 +206,22 @@ class CloudBaseGateway(
             buildJsonObject { put("p_visible", visible) },
             "set ladder visibility",
         )
+
+    override suspend fun fetchLadderVisibility(gameUid: String): Pair<String, Boolean>? = try {
+        val el = call(gameUid) { token ->
+            executeRpc(RPC_GET_LADDER_VISIBILITY, JsonObject(emptyMap()), token.jwt, anonOnly = false)
+        }
+        val arr = el as? kotlinx.serialization.json.JsonArray
+        val row = arr?.firstOrNull() as? kotlinx.serialization.json.JsonObject
+        val season = (row?.get("season_key") as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val visible = (row?.get("visible") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        if (season == null || visible == null) null else season to (visible == 1)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ArcoLog.w(TAG, "fetchLadderVisibility failed", e)
+        null
+    }
 
     /**
      * 读榜：🔴 **不带用户票**，只带 anon（apikey）头——榜单是公开的（RLS `select=true`），

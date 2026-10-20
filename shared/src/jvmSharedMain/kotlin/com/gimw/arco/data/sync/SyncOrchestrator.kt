@@ -689,6 +689,31 @@ class SyncOrchestrator internal constructor(
         }
     }
 
+    /**
+     * 跨端一致性：把**云端**的当前赛季可见性回读并写回本地偏好（云端为准）。
+     *
+     * 🔴 修「永不同步」：本地开关只是缓存，A 端改完 B 端不知道、B 端还会用旧值覆盖。
+     *    进入「我的」页时先对账一次，两端最终一致。
+     * 🔴 回读成功且与本地不同 ⇒ 写本地，并同步更新 [lastPublishedLadderVisible]，
+     *    避免「刚对完账又被当成用户变更再发一次」。
+     * 🔴 失败 / 无行 ⇒ 保持本地值不动（不把用户的选择抹成默认）。
+     */
+    suspend fun reconcileLadderVisibility(gameUid: String) {
+        try {
+            val remote = cloud.fetchLadderVisibility(gameUid) ?: return
+            val local = settings.ladderVisible(gameUid).first()
+            if (local != remote.second) {
+                ArcoLog.i(TAG, "可见性对账：云端=${remote.second} 本地=$local ⇒ 以云端为准")
+                settings.setLadderVisible(gameUid, remote.second)
+                lastPublishedLadderVisible[gameUid] = remote.second
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "reconcileLadderVisibility failed", e)
+        }
+    }
+
     /** `gameUid → 最近一次**成功**发布的上榜可见性`；见 [setLadderVisibility] 的比对闸。 */
     private val lastPublishedLadderVisible =
         java.util.concurrent.ConcurrentHashMap<String, Boolean>()

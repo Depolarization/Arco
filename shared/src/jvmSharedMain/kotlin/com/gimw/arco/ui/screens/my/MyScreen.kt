@@ -300,6 +300,8 @@ private fun CloudSyncCard(currentUid: String?) {
     //    **当前活跃账号**头上（`setLadderVisibility` 内部按活跃账号取 uid）= 账号数据串味。
     //    另外把 uid 显式传给发布函数，由它再校验一次「仍是我这个账号」才写。
     LaunchedEffect(uid) {
+        // 🔴 先与云端对账（跨端一致），再开始发布；否则旧值会先被推上去覆盖另一端的选择。
+        SyncOrchestrator.get().reconcileLadderVisibility(uid)
         combine(prefs.cloudBackupEnabled(uid), prefs.ladderVisible(uid)) { backup, ladder -> backup && ladder }
             .collect { effective -> SyncOrchestrator.get().setLadderVisibility(uid, effective) }
     }

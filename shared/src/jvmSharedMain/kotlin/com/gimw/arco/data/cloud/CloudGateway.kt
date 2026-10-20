@@ -132,6 +132,17 @@ interface CloudGateway {
     suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean
 
     /**
+     * 回读**云端**的当前赛季上榜可见性（跨端一致性）。
+     *
+     * 🔴 为什么需要：本地开关是按账号分键的 DataStore 值，云端只有 `arco_ladder_scores.visible`。
+     *    没有回读路径时，A 端改了、B 端不知道，B 端下次发布还会用旧值覆盖 ⇒ **永不同步**。
+     *    这里让「云端」成为唯一事实来源，本地只做缓存。
+     *
+     * @return `(season_key, 是否上榜)`；无行 / 未登录 / 失败返回 null（调用方保持本地值不动）。
+     */
+    suspend fun fetchLadderVisibility(gameUid: String): Pair<String, Boolean>?
+
+    /**
      * 读榜（云侧 `arco_ladder_ranking`）。
      *
      * **何时调**：天梯页展示 / 刷新。🔴 读榜是**公开**的（RLS `select=true`，anon 可读）⇒
