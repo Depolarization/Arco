@@ -105,6 +105,13 @@
    镜像 `ghproxy.net` 那条也验一次。
 3. **改 `arco-update.json`**：`versionName / versionCode / force / body / links`（links 必须含 **windows** 两条）。
 4. **签名**：`java SignUpdateManifest.java arco-update.json <私钥>`；签完**必须复验**（`verify=true`）。
+   🔴 **私钥只有一把是对的**：`D:/Agent/tmp/arco-sign/arco-update-key-K1-pkcs8.pem`
+      （对应公钥 `arco-update-pub-K1.pem`，与 `ArcoConstants.UPDATE_PUBKEYS["k1"]` 逐字节相同）。
+   🔴 **绝不能用 `.agent_work/jwt_keys/es256_*`** —— 那是 Supabase 的 JWT 签名密钥，
+      与更新清单密钥**不是同一对**。2026-10-20 我用它签了清单并推送，导致**所有客户端检查更新全部失败**
+      （验签不通过 → 按设计拒绝降级到未签名路径 → `NoSource` → 关于页弹「检查更新失败，请检查网络后重试」）。
+   🔴 **复验必须用 `arco-update-pub-K1.pem`**，不是 `jwt_keys/es256_public.pem`；
+      两者都"能验过自己签的"，只有前者能代表客户端。
 5. **推清单**：GitHub Contents API，`branch=main`，只推这两个文件（**绝不推 master**）。
 5.5 **强制刷新 jsDelivr**（🔴 不可省略）：对 `arco-update.json` 与 `arco-update.json.sig` 各执行一次
    `curl -s "https://purge.jsdelivr.net/gh/Depolarization/Arco@main/<文件>"`，响应须含 `"status": "finished"`。
