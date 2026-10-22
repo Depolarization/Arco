@@ -56,11 +56,12 @@ class CloudBaseGateway(
         const val TABLE_SEASONS = "arco_seasons"
         const val TABLE_PUBLIC_GAMES = "arco_public_games"
 
-        /** 端外天梯三个 RPC（照 TABLE_* 风格集中，URL 拼装处不写字面量）。 */
+        /** 端外天梯四个 RPC（照 TABLE_* 风格集中，URL 拼装处不写字面量）。 */
         const val RPC_SUBMIT_LADDER_SCORE = "arco_submit_ladder_score"
         const val RPC_SET_LADDER_VISIBILITY = "arco_set_ladder_visibility"
         const val RPC_LADDER_RANKING = "arco_ladder_ranking"
         const val RPC_GET_LADDER_VISIBILITY = "arco_get_ladder_visibility"
+        const val RPC_LADDER_SEASON_STATUS = "arco_ladder_season_status"
         const val MESSAGE_DISABLED = "cloud_disabled"
         const val MESSAGE_NOTHING_TO_UPLOAD = "nothing_to_upload"
 
@@ -226,6 +227,9 @@ class CloudBaseGateway(
     /**
      * 读榜：🔴 **不带用户票**，只带 anon（apikey）头——榜单是公开的（RLS `select=true`），
      * 未登录也得能看。null 参数直接不出现在 body 里（PostgREST 对 RPC 缺参数按默认值填）。
+     *
+     * 🔴 T2 起失败**抛出**（不再吞成空榜）：网络/状态码 ⇒ [CloudException.Transport]，
+     *    响应体非数组（协议变了）⇒ [CloudException.ProtocolChanged]。
      */
     override suspend fun fetchLadderRanking(
         seasonKey: String,
@@ -241,21 +245,39 @@ class CloudBaseGateway(
             beforeUid?.let { put("p_before_uid", it) }
             includeUid?.let { put("p_include_uid", it) }
         }
-        return try {
-            when (val element = executeRpc(RPC_LADDER_RANKING, body, jwt = null, anonOnly = true)) {
-                is JsonArray -> element.mapNotNull { (it as? JsonObject)?.let(::mapLadderRow) }
-                // 空榜时 PostgREST 回 `[]`；回非数组 = 协议变了，宁可空榜也不给上层半个结构。
-                else -> {
-                    ArcoLog.w(TAG, "ladder ranking: unexpected rpc body, treat as empty")
-                    emptyList()
-                }
-            }
+        val element = try {
+            executeRpc(RPC_LADDER_RANKING, body, jwt = null, anonOnly = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // 🔴 T2：失败**必须抛出**——吞成空榜会让「云挂了」在 UI 上伪装成「本赛季暂无排名数据」。
+            //    上层 LadderViewModel.fetch 的 catch 分支正是按「网关会抛」设计的。
             ArcoLog.w(TAG, "ladder ranking fetch failed", e)
-            emptyList()
+            throw CloudException.Transport(null)
         }
+        return when (element) {
+            is JsonArray -> element.mapNotNull { (it as? JsonObject)?.let(::mapLadderRow) }
+            // 空榜时 PostgREST 回 `[]`；回非数组 = 协议变了，绝不能当成「没人上榜」。
+            else -> throw CloudException.ProtocolChanged("ladder_ranking")
+        }
+    }
+
+    /**
+     * 赛季上榜状态探针（云侧 `arco_ladder_season_status`，只读、anon 可调）。
+     *
+     * 🔴 失败语义与 [fetchLadderRanking] **相反**：这里是「本地无赛季时的兜底问路」，
+     *    兜底功能不许把主链路带崩 ⇒ 任何失败（网络 / 解析 / 无行）一律返回 null，调用方按 null 保守处理。
+     */
+    override suspend fun fetchLadderSeasonStatus(seasonKey: String?): LadderSeasonStatus? = try {
+        val body = buildJsonObject { seasonKey?.let { put("p_season", it) } }
+        val element = executeRpc(RPC_LADDER_SEASON_STATUS, body, jwt = null, anonOnly = true)
+        val row = (element as? JsonArray)?.firstOrNull() as? JsonObject
+        row?.let(::mapLadderSeasonStatus)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ArcoLog.w(TAG, "ladder season status failed", e)
+        null
     }
 
     /**
@@ -495,4 +517,30 @@ internal fun mapLadderRow(obj: JsonObject): LadderRow? {
         avatarType = avatarType,
         avatarThumbKey = avatarThumbKey,
     )
+}
+
+/**
+ * 赛季状态 RPC 行 → [LadderSeasonStatus]；🔴 键是**蛇形**（PostgREST 原样返回 SQL 列名）。
+ *
+ * `season_found` 缺失或不是布尔 ⇒ 整行判为不可信、返回 null（调用方按「探针失败」保守处理）。
+ * 其余字段一律容错：服务端本就允许 `season_name` / `current_season_key` 为 null。
+ */
+internal fun mapLadderSeasonStatus(obj: JsonObject): LadderSeasonStatus? {
+    val found = (obj["season_found"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: return null
+    return LadderSeasonStatus(
+        requestedKey = jsonTextOrNull(obj["requested_key"]),
+        seasonFound = found,
+        seasonName = jsonTextOrNull(obj["season_name"]),
+        seasonIsOngoing = (obj["season_is_ongoing"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
+        visiblePlayers = (obj["visible_players"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+        currentSeasonKey = jsonTextOrNull(obj["current_season_key"]),
+        currentSeasonName = jsonTextOrNull(obj["current_season_name"]),
+    )
+}
+
+/** JSON 文本列：`null` / JSON null / 空白一律收成 null；非字符串（数字）取字面量。 */
+private fun jsonTextOrNull(element: JsonElement?): String? {
+    val primitive = element as? JsonPrimitive ?: return null
+    if (!primitive.isString && primitive.content == "null") return null
+    return primitive.content.takeIf { it.isNotBlank() }
 }

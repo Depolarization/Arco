@@ -595,16 +595,146 @@ class CloudBaseGatewayTest {
         assertTrue(body, body.contains("\"p_include_uid\":\"me\""))
     }
 
+    /**
+     * 🔴 T2：不可解析的响应体（executeRpc 会归一成 `{}`，即非数组）= 协议形状不对 ⇒ 抛出，
+     * 不再伪装成「空榜」。
+     */
     @Test
-    fun ladderRanking_malformedBody_yieldsEmptyAndDoesNotThrow() = runTest {
+    fun ladderRanking_malformedBody_throwsProtocolChanged_andNeverFakeEmpty() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{not json"))
+        val thrown: Throwable? = try {
+            gateway().fetchLadderRanking("4.2")
+            null
+        } catch (t: Throwable) {
+            t
+        }
+        assertTrue("非数组体不能被当成空榜：$thrown", thrown is CloudException.ProtocolChanged)
+    }
+
+    /** 🔴 T2：状态码失败必须抛出——上层 ViewModel 的 error 态全靠它。 */
+    @Test
+    fun ladderRanking_500_throwsTransport() = runTest {
+        server.enqueue(MockResponse().setResponseCode(500))
+        val thrown: Throwable? = try {
+            gateway().fetchLadderRanking("4.2")
+            null
+        } catch (t: Throwable) {
+            t
+        }
+        assertTrue(thrown is CloudException.Transport)
+    }
+
+    /** 🔴 T2：服务端回非数组（协议变了）单独成类，与「网络挂了」区分开。 */
+    @Test
+    fun ladderRanking_nonArrayBody_throwsProtocolChanged() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":"pgrst"}"""))
+        val thrown: Throwable? = try {
+            gateway().fetchLadderRanking("4.2")
+            null
+        } catch (t: Throwable) {
+            t
+        }
+        assertTrue("非数组体不能被当成空榜：$thrown", thrown is CloudException.ProtocolChanged)
+    }
+
+    /** `[]` 仍是「真的没人上榜」：合法空榜不抛。 */
+    @Test
+    fun ladderRanking_emptyArray_isEmptyNotThrow() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
         assertTrue(gateway().fetchLadderRanking("4.2").isEmpty())
     }
 
+    // ------------------------------------------------------------------ 端外天梯 · 赛季状态探针
+
+    /** 🔴 探针与读榜同一条 anon 路：不带用户票；未传 p_season 时 body 里就该是空对象（服务端回 current_season）。 */
     @Test
-    fun ladderRanking_500_yieldsEmptyAndDoesNotThrow() = runTest {
+    fun ladderSeasonStatus_parsesSnakeCaseRow_withoutUserTicket() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(
+            """[{"requested_key":null,"season_found":false,"season_name":null,
+                "season_is_ongoing":false,"visible_players":0,
+                "current_season_key":"7.1","current_season_name":"7.1 赛季"}]""",
+        ))
+
+        val status = gateway().fetchLadderSeasonStatus(null)
+
+        assertNotNull(status)
+        assertEquals("7.1", status!!.currentSeasonKey)
+        assertEquals("7.1 赛季", status.currentSeasonName)
+        assertFalse(status.seasonFound)
+        assertNull(status.requestedKey)
+        assertEquals(0L, status.visiblePlayers)
+
+        val req = server.takeRequest()
+        assertEquals("${ArcoConstants.SUPABASE_REST_PREFIX}/rpc/arco_ladder_season_status", req.path)
+        assertNull("探针是公开的，绝不能带用户票", req.getHeader("Authorization"))
+        assertEquals("{}", req.body.readUtf8())
+    }
+
+    @Test
+    fun ladderSeasonStatus_sendsPSeason_whenKeyGiven() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(
+            """[{"requested_key":"7.2","season_found":true,"season_name":"7.2",
+                "season_is_ongoing":true,"visible_players":32,
+                "current_season_key":"7.2","current_season_name":"7.2"}]""",
+        ))
+        val status = gateway().fetchLadderSeasonStatus("7.2")
+
+        val req = server.takeRequest()
+        assertTrue(req.body.readUtf8().contains("\"p_season\":\"7.2\""))
+        assertEquals(32L, status?.visiblePlayers)
+        assertTrue(status!!.seasonFound)
+        assertTrue(status.seasonIsOngoing)
+        assertEquals("7.2", status.requestedKey)
+    }
+
+    /** 🔴 兜底探针绝不抛：失败返回 null，否则会把主链路（拉榜）一起打挂。 */
+    @Test
+    fun ladderSeasonStatus_500_returnsNull_andNeverThrows() = runTest {
         server.enqueue(MockResponse().setResponseCode(500))
-        assertTrue(gateway().fetchLadderRanking("4.2").isEmpty())
+        assertNull(gateway().fetchLadderSeasonStatus("7.1"))
+    }
+
+    @Test
+    fun ladderSeasonStatus_nonArrayOrEmptyBody_returnsNull() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        assertNull(gateway().fetchLadderSeasonStatus("7.1"))
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        assertNull(gateway().fetchLadderSeasonStatus("7.1"))
+    }
+
+    @Test
+    fun mapLadderSeasonStatus_readsBooleansNumbersAndNulls() {
+        val row = buildJsonObject {
+            put("requested_key", "7.1")
+            put("season_found", true)
+            put("season_name", "Version 7.1")
+            put("season_is_ongoing", false)
+            put("visible_players", 32)
+            put("current_season_key", "7.1")
+            put("current_season_name", "Version 7.1")
+        }
+        val status = mapLadderSeasonStatus(row)
+        assertNotNull(status)
+        assertEquals("7.1", status!!.requestedKey)
+        assertEquals("Version 7.1", status.seasonName)
+        assertFalse(status.seasonIsOngoing)
+        assertEquals(32L, status.visiblePlayers)
+
+        // JSON null 与缺失列一样收成 null；season_found 缺失 ⇒ 整行不可信
+        val withNulls = buildJsonObject {
+            put("season_found", true)
+            put("season_name", null as String?)
+            put("current_season_key", null as String?)
+        }
+        val partial = mapLadderSeasonStatus(withNulls)
+        assertNotNull(partial)
+        assertNull(partial!!.seasonName)
+        assertNull(partial.currentSeasonKey)
+        assertEquals(0L, partial.visiblePlayers)
+
+        assertNull(mapLadderSeasonStatus(buildJsonObject { put("visible_players", 3) }))
+        assertNull(mapLadderSeasonStatus(buildJsonObject { put("season_found", "not-a-bool") }))
     }
 
     @Test

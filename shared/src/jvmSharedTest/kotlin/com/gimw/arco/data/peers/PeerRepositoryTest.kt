@@ -4,6 +4,7 @@ import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.CloudSnapshot
 import com.gimw.arco.data.cloud.CloudUploadResult
 import com.gimw.arco.data.cloud.LadderRow
+import com.gimw.arco.data.cloud.LadderSeasonStatus
 import com.gimw.arco.data.cloud.PublicGameRow
 import com.gimw.arco.data.cloud.PublicGamesResult
 import com.gimw.arco.data.gateway.CreatorHomeInfo
@@ -49,7 +50,7 @@ class PeerRepositoryTest {
             return result
         }
 
-        // 端外天梯三方法：本测试只关心同玩者查询，天梯路一律给「空/失败」占位（不参与断言）。
+        // 端外天梯四方法：本测试只关心同玩者查询，天梯路一律给「空/失败」占位（不参与断言）。
         override suspend fun submitLadderScore(gameUid: String, seasonKey: String, score: Long): Boolean = false
 
         override suspend fun setLadderVisibility(gameUid: String, visible: Int): Boolean = false
@@ -63,6 +64,8 @@ class PeerRepositoryTest {
             beforeUid: String?,
             includeUid: String?,
         ): List<LadderRow> = emptyList()
+
+        override suspend fun fetchLadderSeasonStatus(seasonKey: String?): LadderSeasonStatus? = null
     }
 
     private class RecordingStore : PeerStore {

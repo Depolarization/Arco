@@ -75,6 +75,28 @@ data class LadderRow(
     val hasNickname: Boolean get() = nickname.isNotBlank()
 }
 
+/**
+ * 云端「某个赛季在天梯上的上榜状态」（只读 RPC `arco_ladder_season_status` 的一行，anon 可调）。
+ *
+ * 用途只有两个：**①** 本地没有 seasons 数据时，问服务端「当前赛季是哪个」（[currentSeasonKey]）做兜底；
+ * **②** 榜单拉到空时，区分「这个赛季服务端根本没有（未同步）」与「有赛季但确实没人上榜」。
+ * 🔴 字段名是 camelCase，但 PostgREST 返回**蛇形**（`requested_key` / `season_is_ongoing` …），
+ *    映射在 `mapLadderSeasonStatus` 里做，别在这里想当然。
+ */
+data class LadderSeasonStatus(
+    /** 本次询问的赛季键（[CloudGateway.fetchLadderSeasonStatus] 传 null 时这里也是 null）。 */
+    val requestedKey: String?,
+    /** 服务端是否存在该赛季的榜数据；false ⇒ 榜单为空是「没同步」，不是「没人上榜」。 */
+    val seasonFound: Boolean,
+    val seasonName: String?,
+    val seasonIsOngoing: Boolean,
+    /** 该赛季 visible=1 的人数（seasonFound=false 时为 0）。 */
+    val visiblePlayers: Long,
+    /** 服务端判定的当前赛季键（season_found 与否都会给出，是本地无赛季时的兜底依据）。 */
+    val currentSeasonKey: String?,
+    val currentSeasonName: String?,
+)
+
 interface CloudGateway {
     suspend fun uploadNew(
         matches: List<MatchEntity>,
@@ -153,7 +175,10 @@ interface CloudGateway {
      * [includeUid] 是「我的排名」优化：非空时若该 uid 不在本页结果里，服务端会**追加到结果尾部**
      *   （不改排序、不受 limit 约束）；已经在本页里则不重复追加。
      *
-     * **失败语义**：任何失败都返回 **emptyList**（UI 呈现空榜/失败态由上层判），不抛。
+     * 🔴 **失败语义（T2 起改）**：任何失败都**抛出**，不再返回空列表——
+     *   网络/状态码 ⇒ `CloudException.Transport`，响应体不是数组（协议变了）⇒
+     *   `CloudException.ProtocolChanged`。**空列表只可能是「真的没人上榜」**。
+     *   上层 `LadderViewModel.fetch` 的 catch 分支据此置错误态；返回空则走空态三分类（[fetchLadderSeasonStatus]）。
      */
     suspend fun fetchLadderRanking(
         seasonKey: String,
@@ -162,4 +187,16 @@ interface CloudGateway {
         beforeUid: String? = null,
         includeUid: String? = null,
     ): List<LadderRow>
+
+    /**
+     * 问服务端「这个赛季在天梯上是什么状态」（云侧 `arco_ladder_season_status`，只读、anon 可调）。
+     *
+     * **何时调**（两处，都在天梯页）：
+     *   ① 本地 `seasons` 表为空 ⇒ [seasonKey] 传 null，用返回的 `currentSeasonKey` 兜底选榜；
+     *   ② 拉榜**成功但为空** ⇒ 用 `seasonFound` 区分「未同步」与「真的没人上榜」。
+     *
+     * 🔴 **失败语义与 [fetchLadderRanking] 相反**：这是兜底探针，**任何失败返回 null、绝不抛**
+     *   （兜底功能不许把主链路带崩）。
+     */
+    suspend fun fetchLadderSeasonStatus(seasonKey: String?): LadderSeasonStatus?
 }
