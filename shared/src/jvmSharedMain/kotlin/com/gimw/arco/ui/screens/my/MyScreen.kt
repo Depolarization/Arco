@@ -44,6 +44,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
+import com.gimw.arco.data.cloud.formatFailedAgo
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,12 +111,15 @@ fun MyScreen(
         val banner = cloudFailureBanner(cloudStatus.lastUpload)
         if (!shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs)) return@LaunchedEffect
         lastAnnouncedAtMs = (banner as CloudFailureBanner.Show).atMs
-        val text = if (banner.code != null) {
+        val base = if (banner.code != null) {
             getString(Res.string.cloud_sync_failed_with_code, banner.message, banner.code)
         } else {
             getString(Res.string.cloud_sync_failed, banner.message)
         }
-        snackbarHostState.showSnackbar(text)
+        // T5-UI：带**失败发生时刻**（相对时间），历史失败不被读成当前故障。
+        // TODO(i18n) cloud_sync_failed_suffix_at = %1$s · %2$s 前缀拼接改走模板，不再手工 " · "
+        val ago = formatFailedAgo(banner.atMs)
+        snackbarHostState.showSnackbar(if (ago != null) "$base · $ago" else base)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -401,6 +405,10 @@ private fun CloudSyncCard(currentUid: String?) {
             val detail = shower?.message?.takeIf { it.isNotBlank() }
             val code = shower?.code
             val head = stringResource(Res.string.sync_failed_retry)
+            // T5-UI：云端失败时行尾追加「· <相对时间>」（= 上次同步失败时刻），
+            // 陈旧失败不被读成当前故障。纯本地 Failed（无云端记录）不带时间后缀。
+            // TODO(i18n) sync_last_failed_at = 上次同步失败 · %1$s
+            val ago = shower?.let { formatFailedAgo(it.atMs) }
             Text(
                 buildString {
                     append(head)
@@ -409,6 +417,10 @@ private fun CloudSyncCard(currentUid: String?) {
                         append(detail)
                         if (code != null) append(" #").append(code)
                         append("）")
+                    }
+                    if (ago != null) {
+                        append(" · ")
+                        append(ago)
                     }
                 },
                 style = MaterialTheme.typography.bodySmall,
