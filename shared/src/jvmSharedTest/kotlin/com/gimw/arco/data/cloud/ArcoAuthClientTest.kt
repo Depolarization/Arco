@@ -90,6 +90,8 @@ class ArcoAuthClientTest {
 
     @Test
     fun fetchJwt_401VerifyFailed_isInvalidCredentials_andMessageHasNoCredential() = runTest {
+        // 🔴 兼容闸门：老短码 `mihoyo_verify_failed`（v6 已不再发）**必须**仍是 InvalidCredentials，
+        //    不给它开任何特殊分支。
         server.enqueue(MockResponse()
             .setResponseCode(401)
             .setBody("""{"error":"mihoyo_verify_failed"}"""))
@@ -122,6 +124,49 @@ class ArcoAuthClientTest {
     fun fetchJwt_500WithoutBody_isTransport() = runTest {
         server.enqueue(MockResponse().setResponseCode(503))
         assertTrue(runCatching { client.fetchJwt(cred()) }.exceptionOrNull() is CloudException.Transport)
+    }
+
+    // -------------------------------------------------- T3-a：v6 短码分流（上游故障 ≠ 凭据失效）
+
+    @Test
+    fun fetchJwt_503UpstreamFault_isTransport_notCredentials() = runTest {
+        listOf("mihoyo_upstream_timeout", "mihoyo_upstream_unavailable", "mihoyo_upstream_bad_payload").forEach { code ->
+            server.enqueue(MockResponse()
+                .setResponseCode(503)
+                .setBody("""{"error":"$code"}"""))
+            val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+            assertTrue("$code => $thrown", thrown is CloudException.Transport)
+            assertEquals(503, (thrown as CloudException.Transport).status)
+        }
+    }
+
+    @Test
+    fun fetchJwt_4xxUpstreamFault_isTransport_neverCredentials() = runTest {
+        // 未来中间层把上游故障写成 4xx 时，仍然只报通道问题：报成凭据失效会骗用户重扫码。
+        listOf("mihoyo_upstream_timeout", "mihoyo_upstream_unavailable", "mihoyo_upstream_bad_payload").forEach { code ->
+            server.enqueue(MockResponse()
+                .setResponseCode(400)
+                .setBody("""{"error":"$code"}"""))
+            val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+            assertTrue("$code => $thrown", thrown is CloudException.Transport)
+        }
+    }
+
+    @Test
+    fun fetchJwt_401CredentialsRejected_isInvalidCredentials() = runTest {
+        server.enqueue(MockResponse()
+            .setResponseCode(401)
+            .setBody("""{"error":"mihoyo_credentials_rejected"}"""))
+        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
+        assertEquals(401L, (thrown as CloudException.InvalidCredentials).code)
+    }
+
+    @Test
+    fun fetchJwt_4xxWithoutErrorField_isInvalidCredentials() = runTest {
+        server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
+        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
     }
 
     // ------------------------------------------------------------------ 契约漂移

@@ -147,10 +147,16 @@ class ArcoAuthClient(
 
         val root = element as? JsonObject
         if (status !in 200..299) {
-            // 服务端错误码是短码（bad_request / mihoyo_verify_failed / game_uid_not_owned / server_config_missing）。
-            // 4xx ⇒ 凭据侧问题（重扫或改配置才能解），5xx / 网络 ⇒ 通道侧问题。响应原文绝不进消息。
+            // 分类以**短码为准**，状态码只兜底：v6 服务端把上游故障（超时/不可用/坏载荷）一律回 503，
+            // 但「上游没答话」本质是通道问题，将来若被中间层改写成 4xx，也绝不能报成凭据失效——
+            // 那会引导用户重扫码，而真正该做的是重试。响应原文绝不进消息。
             val errorCode = root?.stringOf("error")
-            throw if (status in 500..599 || errorCode == ERROR_CONFIG_MISSING || errorCode == ERROR_INTERNAL) {
+            throw if (
+                status in 500..599 ||
+                (errorCode != null && errorCode in UPSTREAM_FAULT_CODES) ||
+                errorCode == ERROR_CONFIG_MISSING ||
+                errorCode == ERROR_INTERNAL
+            ) {
                 CloudException.Transport(status)
             } else {
                 CloudException.InvalidCredentials(status.toLong())
@@ -185,6 +191,17 @@ class ArcoAuthClient(
         /** Edge Function 的服务端故障码：换票失败但**不是**用户凭据的问题。 */
         private const val ERROR_CONFIG_MISSING = "server_config_missing"
         private const val ERROR_INTERNAL = "internal_error"
+
+        /**
+         * v6 服务端的**上游米哈游故障**短码（线上现状一律配 503）：换票失败发生在服务端与
+         * 上游之间，用户凭据很可能仍然有效 ⇒ 归 [CloudException.Transport]，不看状态码。
+         * 🔴 老短码 `mihoyo_verify_failed` 刻意**不在**此列：它沿用「4xx ⇒ 凭据问题」的既有口径。
+         */
+        private val UPSTREAM_FAULT_CODES = setOf(
+            "mihoyo_upstream_timeout",
+            "mihoyo_upstream_unavailable",
+            "mihoyo_upstream_bad_payload",
+        )
     }
 }
 
