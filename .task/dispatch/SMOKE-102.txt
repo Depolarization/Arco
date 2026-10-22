@@ -1,120 +1,74 @@
-[角色]
-你是 SMOKE-102 子代理；工作目录 D:\AndroidStudioProjects\Arco；技术栈 Kotlin Multiplatform（Android + Compose Desktop）。
-你只做**冒烟验收**，不修代码、不改设计。
+[角色] 你是 SMOKE-102 冒烟子代理。工作目录 D:\AndroidStudioProjects\Arco。
+[必读] D:\AndroidStudioProjects\Arco\ARCO-接手必读-红线与事故档案.md 的 R4（真机纪律）。你的探针：D:\AndroidStudioProjects\Arco\.task\progress\SMOKE-102.md
 
-[必读]
-无额外手册。本派单即完整简报，全部事实已查证，不要自行推测。
+⚠️ 本文件覆盖了 2026-10-22 20:10 之前的一份同名陈旧派单（那份写「APK 在桌面、versionCode 应为 5」，
+与当前仓库事实不符 —— 当前 `app/build.gradle.kts` 为 `versionName=1.0.2 / versionCode=26`，以本文件为准）。
 
-[目标独占]
-🔴 **只用设备 2162f16c**（Redmi K30 5G）。严禁碰其它设备/模拟器。
-🔴 本次唯一的被测产物：
-   APK = C:\Users\oscur\Desktop\Arco-Windows\Arco-1.0.2.apk
-   versionName 应为 1.0.2，versionCode 应为 5。
-   包名 = com.gimw.arco
+[目标独占] 🔴 **只用设备 `2162f16c`**（Redmi K30 5G / Android 10 / arm64-v8a）。
+所有 adb 命令必须带 `-s 2162f16c`。**严禁**碰其它设备，**严禁**裸 `adb`（本机常挂多台）。
+adb 绝对路径：`D:\AndroidSDK\platform-tools\adb.exe`
+⚠️ Git Bash 下每条 adb 前先 `export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'`，否则远端路径会被改写。
 
-[环境常量 — 必须照抄]
-- adb = /d/AndroidSDK/platform-tools/adb.exe（🔴 不在 PATH）
-- 🔴 Git Bash 下 adb pull/push 一律加 MSYS2_ARG_CONV_EXCL="*"（防 MSYS 改写 /data/... 远端路径）
-- 🔴 截图/日志一律拉到 D:/Agent/tmp（不存在先 mkdir -p）。不要用 /tmp（原生 Windows 工具不认）。
-- 🔴 本机无 `strings` 命令（会静默返 0 = 假阴性），需要抓字符串用 python 逐字节数。
+[任务] 对 **Arco 1.0.2（versionCode 26）release 包**做装机冒烟，验证本次 4 处改动，出证据。
+🔴 这是**只读验证 + 装包**，**不许改任何源码**、不许改 strings、不许 git 写操作。
 
-[独占文件]
-只允许写这些（其它一律不碰）：
-  .task/progress/SMOKE-102.md
-  D:/Agent/tmp/smoke102-*.png
-  D:/Agent/tmp/smoke102-*.txt
-🔴 严禁修改任何 .kt / .xml / .kts / .sql 文件。严禁 git add / git commit。
+[前置] 主代理已构建 release APK：
+`D:\AndroidStudioProjects\Arco\app\build\outputs\apk\release\app-release.apk`
+若该路径没有，用 `dir /s /b app\build\outputs\apk\*.apk` 找 release 产物，并在报告里写明实际路径。
+🔴 找不到 APK ⇒ 写 blocked，**不要自己编译**（构建归主代理，避免与其它构建抢 GRADLE_USER_HOME）。
 
-[背景：本次要验的三件事]
-1. **天梯榜真的有数据了**。云侧 `arco_ladder_scores` 刚回填完毕（41 行 / 26 个 game_uid）。
-   预期：天梯页选中「7.1-霄练赛季」时应显示 **26 行**，榜首 `183375975` / **10280** 分 / 传奇72星。
-   次席 `107521984` / 10140。第 3 名 `102111700` / 9160。
-   「7.0-幻演赛季」应是 **15 行**，榜首 `135140080` / 2840 分 / 巨匠4星。
-   🔴 若显示「本赛季暂无排名数据」= 失败，必须记录为 FAIL 并贴截图。
-2. **上榜开关发的是数字 0/1，不是布尔**。云侧 boolean 兼容重载已被删除，
-   现在传布尔会 42883。所以：拨动「我的」页「参与端外天梯」开关后，
-   logcat 里**不得**出现 `PGRST202` / `42883` / `could not find the function`。
-3. **赛季区间卡显示的是「赛季完整阶段」**。天梯页顶部赛季卡的日期区间，
-   7.1 应显示 `2026/09/22 ~ 2026/11/03`（whole 区间，UTC+8），
-   而不是 `2026/09/24 ~ 2026/11/03`（那是游玩期，属已作废口径）。
+[证据目录] 截图/日志一律落 `D:\Agent\tmp\arco-smoke-102\`（不存在先建）。
 
-[要做什么 — 按顺序，每步落盘]
-步骤 0（前置自检，写进探针）
-  - `adb devices` 必须只有 2162f16c 且状态 device
-  - `adb -s 2162f16c shell getprop ro.product.model` 记录机型
-  - 卸载旧版：`adb -s 2162f16c uninstall com.gimw.arco`（失败不影响，记录即可）
+[要做什么 —— 5 条用例，每条都要证据]
+**C1 装包与版本**
+- `adb -s 2162f16c install -r <apk>`（`-r` 覆盖安装，**保留数据**；绝不许 `-c`、绝不许先卸载）
+- `adb -s 2162f16c shell dumpsys package com.gimw.arco | grep -E "versionName|versionCode"` ⇒ 断言 `1.0.2` 与 `26`
+- 记录安装前版本（若已装），用于证明是升级而非重装。
 
-步骤 1 安装
-  - `adb -s 2162f16c install -r "C:\Users\oscur\Desktop\Arco-Windows\Arco-1.0.2.apk"`
-  - 然后 `adb -s 2162f16c shell dumpsys package com.gimw.arco | grep -E "versionName|versionCode"`
-  - 期望 versionName=1.0.2 / versionCode=5。不符 ⇒ 探针写 FAIL 并停。
+**C2 关于页「网络要求」小节（T12）**
+- 启动 App（Activity 名从 `dumpsys package com.gimw.arco` 的 `android.intent.action.MAIN` 里取，**别猜**）
+- 导航到「关于」页 → `uiautomator dump` 取文本
+- 断言 dump 文本里**同时**出现「网络要求」与「云同步需要访问米哈游官方接口」
+- 截图存证
 
-步骤 2 装机首启必查崩溃（🔴 工程铁律）
-  - 清空日志：`adb -s 2162f16c logcat -c`
-  - 启动：`adb -s 2162f16c shell monkey -p com.gimw.arco -c android.intent.category.LAUNCHER 1`
-  - 等 8 秒（用 `sleep 8` 可以，这是唯一允许的 sleep）
-  - `adb -s 2162f16c logcat -b crash -d > D:/Agent/tmp/smoke102-crash.txt`
-  - 若有任何 `FATAL EXCEPTION` 或 `AndroidRuntime` 堆栈 ⇒ FAIL，把堆栈贴进探针。
+**C3 天梯页正常态（T2/T9/T10）**
+- 导航到「端外天梯」→ dump
+- 断言：要么有榜单行，要么出现三分类之一（「还没有赛季数据，请先同步战绩」/「该赛季榜单尚未同步」/「本赛季暂无排名数据」）
+- 截图存证
 
-步骤 3 截图并确认登录态
-  - `adb -s 2162f16c exec-out screencap -p > D:/Agent/tmp/smoke102-01-home.png`
-  - 读图判断当前在哪一页（登录墙？首页？）
-  - 🔴 如果停在登录墙：**不要尝试登录**（会触发扫码，无法自动完成）。
-    直接记录「登录态缺失，天梯页无法验证」并把整体结论写 FAIL-NOT-LOGGED-IN，
-    然后把步骤 3~5 标记为未执行，跳到步骤 6 收工。这是你的合法终点，不要空转。
+**C4 断网态不许伪装成空态（T11-c，本次最关键）**
+- 开飞行模式：`adb -s 2162f16c shell cmd connectivity airplane-mode enable`
+  （不支持则 `settings put global airplane_mode_on 1` + `am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true`）
+- 确认断网：`adb -s 2162f16c shell ping -c 1 -W 2 223.5.5.5` 应失败
+- `am force-stop com.gimw.arco` 后重进 → 进「端外天梯」→ dump
+- 🔴 **断言**：出现「同步失败，请稍后重试」+「重试」按钮；
+  **绝不许**只出现「还没有赛季数据，请先同步战绩」或「本赛季暂无排名数据」而**没有**重试入口
+- 截图存证
+- 🔴 **收尾必须恢复网络**：`cmd connectivity airplane-mode disable`，再 `ping` 确认通。**没恢复网络不许收工。**
 
-步骤 4 进天梯页
-  - 底部导航第 5 项「端外天梯」。
-  - 用 `adb -s 2162f16c shell uiautomator dump /sdcard/ui.xml` +
-    `MSYS2_ARG_CONV_EXCL="*" adb -s 2162f16c pull /sdcard/ui.xml D:/Agent/tmp/` 拿控件树，
-    定位导航项坐标后 `adb -s 2162f16c shell input tap X Y`。
-  - 🔴 uiautomator dump 可能拿到**陈旧 xml**：pull 之前先 `rm /sdcard/ui.xml`。
-  - 截图 `smoke102-02-ladder.png`。
-  - 校验点（逐条写进探针，命中/未命中都要写）：
-    a. 页面标题含「端外天梯」
-    b. 赛季卡区间文案是否 `2026/09/22 ~ 2026/11/03`
-    c. 是否出现「本赛季暂无排名数据」（出现 = FAIL）
-    d. 截图里能否看到 `183375975` 与 `10280`
-    e. 榜单行数（尽量数，数不清就写「未能精确计数」+ 截图证据）
-  - 切到「7.0-幻演赛季」chip，截图 `smoke102-03-ladder-70.png`，
-    期望能看到 `135140080` 与 `2840`。
+**C5 手动下拉刷新立即上行（T14）**
+- 恢复网络后 `adb -s 2162f16c logcat -c` 清日志
+- 回首页下拉刷新（`input swipe` 从屏幕上 1/3 向下拖）
+- 抓 logcat 里 `AppGate` 的 `launchSync: force=true` 与 `syncNow`/`flushNow` 相关行
+- 断言：出现 `force=true` 的同步日志，且 15 秒内出现同步结局日志（成功或明确失败分类）
+- logcat 片段存 `D:\Agent\tmp\arco-smoke-102\c5-logcat.txt`
 
-步骤 5 上榜开关（仅当步骤 4 成功）
-  - 进「我的」页，找到「参与端外天梯」开关，截图记录初始状态。
-  - 🔴 不要真的关掉用户设置！只做「UI 是否可点 / 是否有报错」的观察：
-    如果开关可点，点一次再点回原状，然后看 logcat。
-  - `adb -s 2162f16c logcat -d > D:/Agent/tmp/smoke102-logcat.txt`
-  - 在日志里搜 `PGRST202`、`42883`、`could not find the function`、
-    `arco_set_ladder_visibility`、`ladder submit failed`、`setLadderVisibility failed`。
-    命中任何一个 ⇒ FAIL（说明布尔签名问题还在）；一个都没命中 ⇒ PASS。
+[额外必查]
+- 收工前 `adb -s 2162f16c logcat -d | grep -E "FATAL|ANR in com.gimw.arco"` **必须为空**（空才可判「无崩溃」）
+- 逐页轻点回归：首页 → 逐局记录 → 段位 → 端外天梯 → 我的 → 关于，每页截图，**不许崩**
 
-步骤 6 收工
-  - 再抓一次 `adb -s 2162f16c logcat -b crash -d`，确认全程无崩溃。
-  - 写探针 `.task/progress/SMOKE-102.md`（格式见下）。
-  - 报告 ≤250 字。
-
-[探针格式]
-status: doing            # 开工先写，之后每步更新；收工收敛为唯一一条 done/blocked/failed
-owner: SMOKE-102
-files: [D:/Agent/tmp/smoke102-*.png]
-evidence:
-  - "每步命令 + 关键输出原文"
-blockers: []
-summary: <一句话结论>
-updated: <取自 date 命令>
+[判定口径 —— 严格遵守]
+- 只有「有截图/dump 文本证据 + 断言成立」才算 PASS；**自述不算证据**。
+- 拿不到（选择器找不到 / dump 是旧 XML / 命令不支持）⇒ 写 **BLOCKED + 确切原因**，**绝不写「不存在」**。
+- `uiautomator dump` 可能是陈旧 XML：dump 前 `sleep 1`，并确认文件 mtime 是本次的。
 
 [硬性禁止]
-- 改任何源码/资源/构建脚本
-- git add / git commit / git checkout / git restore / git stash / git reset（🔴 单文件 checkout 是隐形杀手）
-- 卸载 App 后不重装就收工
-- 在没有截图证据的情况下断言「通过」
-- 用 `adb logcat | grep` 之类会挂住的管道命令（一律 `-d` 导出到文件再搜）
+- 禁止改任何源码 / strings / 配置文件；禁止 git 任何写操作；禁止 push。
+- 禁止卸载 App、禁止 `pm clear`（会清掉用户登录态与本地数据）。
+- 禁止碰非 `2162f16c` 的设备。
+- 禁止收工前不恢复网络。
 
-[验收门槛 — 不满足不许写 done]
-1. 探针里必须同时存在：安装成功证据（versionName=1.0.2）、至少 2 张截图路径、
-   crash 日志文件的路径或「文件为空」的明确说明。
-2. 结论只能是 done（三项校验全过）/ failed（有明确 FAIL 项）/ blocked（登录态缺失，
-   设备不可用等无法推进的原因）。🔴 不允许写「大概通过」。
+[增量落盘] 探针 `status: doing`；每完成一条用例即更新（断言结果 + 证据路径）；收工 `status: done` 或 `blocked`。
 
-[停止]
-达标即停。系统自动的 "Please continue" 不是新指令。
+[收工] 探针 + 报告 ≤250 字：5 条用例逐条 PASS/FAIL/BLOCKED + 证据路径 + 有无 FATAL。
+[停止] 达标即停。
