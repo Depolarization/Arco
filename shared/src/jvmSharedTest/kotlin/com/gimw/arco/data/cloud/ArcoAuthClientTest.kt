@@ -1,5 +1,10 @@
 package com.gimw.arco.data.cloud
 
+import com.gimw.arco.data.auth.AuthManager
+import com.gimw.arco.data.auth.CredentialState
+import com.gimw.arco.data.auth.CredentialStore
+import com.gimw.arco.data.auth.DeviceIdStore
+import com.gimw.arco.data.auth.StoredCredential
 import com.gimw.arco.domain.ArcoConstants
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -236,5 +241,124 @@ class ArcoAuthClientTest {
     @Test
     fun cloudUsername_isPrefixedGameUid() {
         assertEquals("u261958214", cloudUsername("261958214"))
+    }
+
+    // -------------------------------------------------- T13：切号竞态下按目标 UID 定向取凭据
+
+    /**
+     * 全 fake 凭据盘：不碰 Keystore、**不碰网络**（记录里不放 stoken，`cookie_token` 派生会走
+     * 「缺入参 ⇒ Absent」分支，直接返回 null）。
+     * `loadedKeys` / `activeKeyReads` 是本组用例的**观察点**：证明读取是「按目标 UID 定向」，
+     * 而不是「先问谁是活跃账号」（那正是切号竞态的成因）。
+     */
+    private class FakeCredentialStore(
+        private val records: Map<String, StoredCredential>,
+        private val keys: List<String>,
+    ) : CredentialStore {
+        val loadedKeys = mutableListOf<String>()
+        var activeKeyReads = 0
+
+        override fun accountKeyFor(
+            gameUid: String?,
+            accountId: String?,
+            cookieString: String?,
+            loginToken: String?,
+        ): String = gameUid ?: "unknown"
+
+        override suspend fun activeAccountKey(): String? {
+            activeKeyReads++
+            return keys.firstOrNull()
+        }
+
+        override suspend fun setActiveAccount(accountKey: String) = Unit
+
+        override suspend fun savedAccountKeys(): List<String> = keys
+
+        override suspend fun save(credential: StoredCredential): Boolean = true
+
+        override suspend fun clearUgcToken(accountKey: String?): Boolean = false
+
+        override suspend fun load(accountKey: String?): StoredCredential? {
+            val key = accountKey ?: return null
+            loadedKeys.add(key)
+            return records[key]
+        }
+
+        override suspend fun loadState(accountKey: String?): CredentialState =
+            load(accountKey)?.let { CredentialState.Ok(it) } ?: CredentialState.Absent
+
+        override suspend fun clear(accountKey: String?) = Unit
+    }
+
+    private class FakeDeviceIdStore : DeviceIdStore {
+        override suspend fun deviceId(): String = "test-device-id"
+        override suspend fun clientType(): String = "2"
+    }
+
+    /** 记录刻意**不带 stoken / accountId** ⇒ 派生判为 Absent，绝不发出对官方主机的请求。 */
+    private fun savedRecord(key: String, uid: String) = StoredCredential(
+        accountKey = key,
+        gameUid = uid,
+        stoken = null,
+        loginToken = null,
+        ugcToken = "t-$key",
+        ugcTokenExpireAt = Long.MAX_VALUE / 2,
+        stokenExpireAt = 0L,
+        updatedAt = 0L,
+        stokenCookie = "opaque-$key",
+        region = "cn_gf01",
+    )
+
+    private fun authWith(vararg records: StoredCredential): Pair<AuthManager, FakeCredentialStore> {
+        val store = FakeCredentialStore(records.associateBy { it.accountKey }, records.map { it.accountKey })
+        return AuthManager(
+            deviceIdProvider = FakeDeviceIdStore(),
+            credentialStore = store,
+        ) to store
+    }
+
+    @Test
+    fun credentialSourceFromAuth_readsTheTargetUidAccountAndNeverTheActiveAccount() = runTest {
+        // 事故形态：本机存着 A、B 两个号，用户刚切到 B，而后台仍在给 A 换票。
+        // 🔴 旧实现读「活跃账号」（=B）的凭据去开 A 的票 ⇒ 服务端拒、用户被引导重扫码。
+        val (auth, store) = authWith(
+            savedRecord("kA", "261958214"),
+            savedRecord("kB", "277195128"),
+        )
+        val source = credentialSourceFromAuth(auth)
+
+        val result = source("261958214")
+
+        assertEquals("定向读取必须只碰命中目标 UID 的那条记录", setOf("kA"), store.loadedKeys.toSet())
+        assertEquals("全程不得问「谁是活跃账号」——这正是竞态的入口", 0, store.activeKeyReads)
+        // 本机这条记录缺 stoken ⇒ 派生不出来 ⇒ null（保持「null ⇒ Disabled」的既有语义，不抛）。
+        assertNull(result)
+    }
+
+    @Test
+    fun credentialSourceFromAuth_uidNotOnThisDevice_isNull() = runTest {
+        val (auth, store) = authWith(
+            savedRecord("kA", "261958214"),
+            savedRecord("kB", "277195128"),
+        )
+        val source = credentialSourceFromAuth(auth)
+
+        assertNull(source("999999999"))
+        assertEquals(0, store.activeKeyReads)
+    }
+
+    @Test
+    fun credentialSourceFromAuth_blankUid_touchesNoCredentialStore() = runTest {
+        val (auth, store) = authWith(savedRecord("kA", "261958214"))
+        val source = credentialSourceFromAuth(auth)
+
+        assertNull(source(""))
+        assertEquals(emptyList<String>(), store.loadedKeys)
+    }
+
+    @Test
+    fun creatorCallCredentialFor_unknownKey_returnsNullWithoutDeriving() = runTest {
+        val (auth, _) = authWith(savedRecord("kA", "261958214"))
+        assertNull(auth.creatorCallCredentialFor("no-such-key"))
     }
 }

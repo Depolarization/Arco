@@ -208,14 +208,23 @@ class ArcoAuthClient(
 /**
  * 用 App 内既有的 [AuthManager] 造凭据源（云封装层不反向掌控登录态，只接一个 lambda）。
  *
- * 🔴 只服务**当前活跃账号**：请求的 gameUid 与登录态不一致时返回 null（换库前只要能派生凭据就能给任意
- * UID 开票，换库后这条路封死——云端 RLS 本来也只放行自己的行）。
+ * T13：按**目标 gameUid 定向**取——遍历已存账号，用盘上记录的 gameUid 命中，再按同一条
+ * accountKey 派生创作者凭据（[AuthManager.creatorCallCredentialFor] 只读盘，不切活跃账号）。
+ *
+ * 🔴 不再走 [AuthManager.creatorCallCredential]（活跃账号路径）：切号竞态下活跃账号可能已经
+ * 换成 B，而这条请求是给 A 换票的 ⇒ 拿 B 的 cookie 去开 A 的票，服务端 RLS 只能拒，
+ * 用户看到的却是「云登录凭据无效 / 请重新扫码」——而两个号的登录态其实都完好。
+ *
+ * 本机没有这个号、或凭据派生不出来 ⇒ 返回 null，保持既有「null ⇒ [CloudException.Disabled]」语义。
  */
 fun credentialSourceFromAuth(auth: AuthManager): suspend (String) -> ScanCredential? = { gameUid ->
-    val credential = auth.creatorCallCredential()
-    if (credential == null || credential.gameUid != gameUid) {
+    if (gameUid.isBlank()) {
         null
     } else {
-        ScanCredential.fromCreatorCookie(credential.cookie, gameUid)
+        auth.savedAccountKeys()
+            .firstOrNull { key ->
+                auth.loadCredential(key)?.gameUid?.takeIf { it.isNotBlank() } == gameUid
+            }
+            ?.let { key -> ScanCredential.fromCreatorCookie(auth.creatorCallCredentialFor(key)?.cookie, gameUid) }
     }
 }

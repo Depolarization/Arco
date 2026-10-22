@@ -615,6 +615,26 @@ class AuthManager(
             CreatorCallCredential(cookie = cookie, gameUid = uid, region = region)
         }
 
+    /**
+     * T13：按 accountKey **定向**取创作者中心凭据；读不到就返回 null（不抛、不猜）。
+     *
+     * 与 [creatorCallCredential] 的唯一差别是「记录从哪儿来」：本方法按 key 直接读盘，
+     * **不读活跃账号、不切活跃账号、不碰 recordCache** ⇒ 切号竞态下（用户刚点切换，
+     * 而后台同步仍在为另一个 UID 换票）拿到的仍是**目标 UID 自己的**凭据。
+     * 🔴「先切活跃账号再取」是事故形态，绝不能那样做。
+     *
+     * 组装逻辑与 [creatorCallCredential] 逐字一致：`cookie_token` 由 [creatorCenterCookie]
+     * 从 record.stokenCookie 现场派生（派生缓存按 stokenCookie 作键 ⇒ 与谁是活跃账号无关，
+     * 换登录自动失效），因此按 key 定向派生是安全的。
+     */
+    suspend fun creatorCallCredentialFor(accountKey: String): CreatorCallCredential? {
+        val record = loadCredential(accountKey) ?: return null
+        val cookie = creatorCenterCookie(record).value ?: return null
+        val uid = record.gameUid?.takeIf { it.isNotBlank() } ?: return null
+        val region = record.region?.takeIf { it.isNotBlank() } ?: return null
+        return CreatorCallCredential(cookie = cookie, gameUid = uid, region = region)
+    }
+
     /** 供 GatewayClient 注入：与换取 ugc_token 必须使用同一个 device_id。 */
     val deviceId: suspend () -> String
         get() = { deviceIdProvider.deviceId() }
