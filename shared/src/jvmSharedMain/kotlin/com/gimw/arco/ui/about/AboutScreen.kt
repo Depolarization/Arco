@@ -253,6 +253,27 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 }
             }
 
+            // 网络要求（2026-10-22 用户批准 D1/D2，待办 T12）：本次客诉的唯一自助入口。
+            // 玩家实测解法 = 确认网络（必要时开代理）→ 首页下拉刷新同步一次；文案与客服口径一致。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Column {
+                    Text(
+                        stringResource(Res.string.about_cloud_note_network_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.about_cloud_note_network_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // 端外天梯披露（方案 §2.5，用户点名）：分数是客户端自算自报，已结束赛季的榜**可能回溯变动**。
             Row(
                 modifier = Modifier
