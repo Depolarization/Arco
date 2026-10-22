@@ -620,15 +620,13 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean, profilesLoad
 @Composable
 private fun EmptyBody(reason: EmptyReason) {
     val (title, body) = when (reason) {
-        // TODO(i18n) ladder_empty_no_season = 还没有赛季数据，请先同步战绩
-        // TODO(i18n) ladder_empty_no_season_body = 到「我的」页下拉刷新同步一次，再回来看榜单
         EmptyReason.NoSeasonData ->
-            stringResource(Res.string.ladder_empty) to stringResource(Res.string.ladder_empty_body)
+            stringResource(Res.string.ladder_empty_no_season) to
+                stringResource(Res.string.ladder_empty_no_season_body)
 
-        // TODO(i18n) ladder_empty_not_synced = 该赛季榜单尚未同步
-        // TODO(i18n) ladder_empty_not_synced_body = 稍后刷新再看看，或确认网络可用
         EmptyReason.SeasonNotSynced ->
-            stringResource(Res.string.ladder_empty) to stringResource(Res.string.ladder_empty_body)
+            stringResource(Res.string.ladder_empty_not_synced) to
+                stringResource(Res.string.ladder_empty_not_synced_body)
 
         EmptyReason.ReallyEmpty ->
             stringResource(Res.string.ladder_empty) to stringResource(Res.string.ladder_empty_body)

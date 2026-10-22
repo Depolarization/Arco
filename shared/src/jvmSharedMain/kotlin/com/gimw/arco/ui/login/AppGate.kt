@@ -362,8 +362,17 @@ class GateViewModel : ViewModel() {
                     refreshAccounts()
                 } else {
                     val outcome = try {
-                        orchestrator.sync(force = force) { restored, total ->
+                        // 🔴 2026-10-22 T14：**手动刷新（force=true）走 syncNow()** —— 它在 sync 之后
+                        //    立即 `UploadMerger.flushNow()`，否则上行闭包只排进 10 分钟合并窗口，
+                        //    用户「下拉刷新了但云端一直没传」，要等窗口到期才成功。
+                        //    事件驱动路径（force=false）仍走 sync()，保留 debounce 合并，避免上行风暴。
+                        val onRestore: (Int, Int) -> Unit = { restored, total ->
                             _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
+                        }
+                        if (force) {
+                            orchestrator.syncNow(onRestore)
+                        } else {
+                            orchestrator.sync(force = false, onCloudRestore = onRestore)
                         }
                     } catch (e: Exception) {
                         ArcoLog.e("AppGate", "launchSync threw（原 catch 吞异常零日志）: $e")

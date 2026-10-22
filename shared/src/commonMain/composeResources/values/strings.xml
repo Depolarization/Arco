@@ -251,6 +251,14 @@
     <string name="ladder_empty">本赛季暂无排名数据</string>
     <!-- 空态说明：与首页/逐局记录/段位同一版式（图标 + 标题 + 说明）。 -->
     <string name="ladder_empty_body">当前赛季还没有人上榜，稍后刷新再看看</string>
+    <!-- 空榜三分类（2026-10-22 T10）：三种「空」是三件事，不许再共用一句「本赛季暂无排名数据」。
+         ① 本地根本没有赛季数据（新装/同步从未成功）⇒ 指向「先同步」；
+         ② 赛季键对上了但服务端该赛季榜单为空 ⇒ 榜还没同步上来；
+         ③ 真的没人上榜 ⇒ 复用 ladder_empty / ladder_empty_body。 -->
+    <string name="ladder_empty_no_season">还没有赛季数据，请先同步战绩</string>
+    <string name="ladder_empty_no_season_body">到「我的」页下拉刷新同步一次，再回来看榜单</string>
+    <string name="ladder_empty_not_synced">该赛季榜单尚未同步</string>
+    <string name="ladder_empty_not_synced_body">稍后刷新再看看，或确认网络可用</string>
     <!-- 榜单底部「我的成绩」条（v7 官方对齐）：排名未上榜时显示 ladder_my_rank_none。 -->
     <string name="ladder_my_score">我的成绩</string>
     <string name="ladder_my_rank">排名</string>
