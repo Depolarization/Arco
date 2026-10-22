@@ -132,7 +132,20 @@ fun UpdateResultDialog(state: UpdateUiState, onClose: () -> Unit) {
         is UpdateUiState.Failed -> AlertDialog(
             onDismissRequest = onClose,
             title = { Text(stringResource(Res.string.update_result_title)) },
-            text = { Text(stringResource(Res.string.update_result_failed)) },
+            // 🔴 T3-b：三种失败原因的正文必须分开（当前先复用同一条文案，将来按下面三个键分派）。
+            //    标题沿用 update_result_title=「检查更新」，与「检查更新失败」等价口径；未授权改 strings.xml。
+            text = {
+                Text(
+                    when (state.reason) {
+                        // TODO(i18n) update_failed_network_body = 网络不可达，请检查网络后重试
+                        UpdateFailReason.Network -> stringResource(Res.string.update_result_failed)
+                        // TODO(i18n) update_failed_signature_body = 更新信息校验失败，请稍后重试或前往发布页下载
+                        UpdateFailReason.Signature -> stringResource(Res.string.update_result_failed)
+                        // TODO(i18n) update_failed_nosource_body = 暂时无法获取更新信息，请稍后重试
+                        UpdateFailReason.NoSource -> stringResource(Res.string.update_result_failed)
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = onClose) { Text(stringResource(Res.string.action_ok)) }
             },

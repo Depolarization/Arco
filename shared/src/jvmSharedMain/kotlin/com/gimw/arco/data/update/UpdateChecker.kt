@@ -1,5 +1,7 @@
 package com.gimw.arco.data.update
 
+import java.io.IOException
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -7,6 +9,20 @@ import okhttp3.OkHttpClient
 sealed interface UpdateResult {
     data class UpToDate(val versionName: String) : UpdateResult
     data class Available(val info: RemoteUpdateInfo, val source: String) : UpdateResult
+
+    /**
+     * T3-b：通道类失败（断网 / 超时 / 非 2xx / 响应体解析不出）。
+     * 与 [NoSource] 分开是为了**说真话**：这种情况该让用户去查网络，而不是含糊成「没有更新源」。
+     */
+    data class NetworkFailure(val cause: Throwable?) : UpdateResult
+
+    /**
+     * T3-b：清单**验签失败**。这是攻击信号 ⇒ 上层绝不降级，正文也必须区别于普通失败
+     * （骗用户「检查网络」会把注意力从真正的安全问题上调开）。
+     */
+    data object SignatureFailure : UpdateResult
+
+    /** 不明原因的失败（发布页是草稿 / 缺 tag / 非网络非验签的异常）。 */
     data object NoSource : UpdateResult
 }
 
@@ -23,9 +39,22 @@ class UpdateChecker(
             checkInternal()
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Throwable) {
-            UpdateResult.NoSource
+        } catch (error: Throwable) {
+            classifyFailure(error)
         }
+    }
+
+    /**
+     * 异常 → 失败原因（T3-b「说真话」的判据）。
+     *
+     * 🔴 顺序不能反：[ManifestSignatureException] 本身**就是** IOException 的子类，
+     *    先判 IO 会把验签失败误报成「网络不通」，上层据此降级就等于绕过验签。
+     *    UpdateApi 把 JSON 解析失败也包装成 IOException ⇒ 归网络类（响应本身没读对，重试是对的）。
+     */
+    private fun classifyFailure(error: Throwable): UpdateResult = when {
+        error is ManifestSignatureException -> UpdateResult.SignatureFailure
+        error is IOException || error is TimeoutException -> UpdateResult.NetworkFailure(error)
+        else -> UpdateResult.NoSource
     }
 
     private suspend fun checkInternal(): UpdateResult {
@@ -39,7 +68,7 @@ class UpdateChecker(
         //    理由是攻击面：清单验签唯一的用途就是防假清单；若「打挂四个镜像即可退回未签名路径」，
         //    那验签等于没做。反之，镜像纯网络故障（非验签类）仍允许回落，避免更新提示长期不可用。
         if (mirrorResult.exceptionOrNull() is ManifestSignatureException) {
-            return UpdateResult.NoSource
+            return UpdateResult.SignatureFailure
         }
 
         return try {
@@ -47,8 +76,8 @@ class UpdateChecker(
             evaluateReleaseResult(release)
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Throwable) {
-            UpdateResult.NoSource
+        } catch (error: Throwable) {
+            classifyFailure(error)
         }
     }
 

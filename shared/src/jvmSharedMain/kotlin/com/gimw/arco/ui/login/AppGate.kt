@@ -464,8 +464,17 @@ class GateViewModel : ViewModel() {
                     force = result.info.force,
                 )
             }
-            // 自动检查保持静默；手动检查失败必须给用户回执（网络/源/解析异常在 UpdateChecker 统一收敛成 NoSource）。
-            UpdateResult.NoSource -> _updateState.value = if (manual) UpdateUiState.Failed else UpdateUiState.Idle
+            // T3-b：UpdateChecker 已把失败分成「网络 / 验签 / 说不清」三态，这里如实映射，
+            //    不再统一塌成一句「无法获取更新信息」（自动检查保持静默，手动检查必须给回执）。
+            // 🔴 UpdateFailReason 写全限定名：本文件的 import 区不在本轮授权范围内。
+            is UpdateResult.NetworkFailure, UpdateResult.SignatureFailure, UpdateResult.NoSource -> {
+                val reason = when (result) {
+                    is UpdateResult.NetworkFailure -> com.gimw.arco.ui.update.UpdateFailReason.Network
+                    UpdateResult.SignatureFailure -> com.gimw.arco.ui.update.UpdateFailReason.Signature
+                    else -> com.gimw.arco.ui.update.UpdateFailReason.NoSource
+                }
+                _updateState.value = if (manual) UpdateUiState.Failed(reason) else UpdateUiState.Idle
+            }
         }
     }
 

@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,8 +56,9 @@ class UpdateCheckerTest {
 
     @Test
     fun `unsigned mirror manifest must NOT fall back to the unverified api`() = runTest {
-        // 🔴 安全口径（2026-10-19）：清单在、签名缺失/不对 ⇒ 强攻击信号 ⇒ 直接 NoSource。
+        // 🔴 安全口径（2026-10-19）：清单在、签名缺失/不对 ⇒ 强攻击信号 ⇒ 直接 SignatureFailure。
         //    否则「把四个镜像的 .sig 删掉」就能把客户端推到未签名的 GitHub Releases 路径，验签形同虚设。
+        //    T3-b：这一态从此不再与「网络不通」共用 NoSource——上层据此换文案，降级逻辑不变。
         val server = MockWebServer()
         server.dispatcher = dispatcherWithoutSignature(
             """{"tag_name":"2.0.0","name":"2.0.0","body":"note","html_url":"https://github.com/x/y/releases/tag/2.0.0"}""",
@@ -66,7 +68,7 @@ class UpdateCheckerTest {
         val checker = UpdateChecker(clientFor(server), json, "1.0.0", 10)
         val result = checker.check()
 
-        assertTrue("验签失败必须 NoSource，实测=$result", result is UpdateResult.NoSource)
+        assertTrue("验签失败必须 SignatureFailure，实测=$result", result is UpdateResult.SignatureFailure)
         server.shutdown()
     }
 
@@ -97,7 +99,9 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun `all mirrors 404 and api 404 gives NoSource`() = runTest {
+    fun `all mirrors 404 and api 404 gives NetworkFailure`() = runTest {
+        // T3-b：镜像与发布页 API **都**因 IO 类异常失败（404 被 UpdateApi 抛成 IOException）
+        // ⇒ 如实报「网络类失败」，而不是含糊成「没有更新源」。
         val server = MockWebServer()
         for (i in 0 until 5) {
             server.enqueue(MockResponse().setResponseCode(404))
@@ -107,7 +111,31 @@ class UpdateCheckerTest {
         val checker = UpdateChecker(clientFor(server), json, "1.0.0", 10)
         val result = checker.check()
 
-        assertTrue(result is UpdateResult.NoSource)
+        assertTrue("实测=$result", result is UpdateResult.NetworkFailure)
+        assertNotNull((result as UpdateResult.NetworkFailure).cause)
+        server.shutdown()
+    }
+
+    @Test
+    fun `latest release is a draft gives NoSource, not NetworkFailure`() = runTest {
+        // 请求本身成功（200）、只是没有可用条目（草稿）⇒ 这是「没有可用源」，不是「网络不通」。
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("releases/latest") -> MockResponse().setResponseCode(200)
+                        .setBody("""{"tag_name":"2.0.0","draft":true}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+
+        val checker = UpdateChecker(clientFor(server), json, "1.0.0", 10)
+        val result = checker.check()
+
+        assertTrue("草稿发布应 NoSource，实测=$result", result is UpdateResult.NoSource)
         server.shutdown()
     }
 }

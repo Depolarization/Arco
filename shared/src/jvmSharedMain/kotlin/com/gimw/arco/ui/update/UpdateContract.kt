@@ -3,10 +3,16 @@ package com.gimw.arco.ui.update
 import androidx.compose.runtime.compositionLocalOf
 import com.gimw.arco.data.update.UpdateLink
 
+/**
+ * 检查更新失败的原因（T3-b）：三态对应 [com.gimw.arco.data.update.UpdateResult] 的三个失败分支，
+ * 呈现层据此给不同正文 —— 把网络故障说成「没有更新源」是假话，反之也一样。
+ */
+enum class UpdateFailReason { Network, Signature, NoSource }
+
 sealed interface UpdateUiState {
     data object Idle : UpdateUiState
     data object Checking : UpdateUiState
-    data object Failed : UpdateUiState
+    data class Failed(val reason: UpdateFailReason) : UpdateUiState
     data class UpToDate(val versionName: String) : UpdateUiState
     data class Available(
         val versionName: String,
