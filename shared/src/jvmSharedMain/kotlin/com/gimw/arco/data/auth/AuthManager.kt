@@ -630,6 +630,14 @@ class AuthManager(
     suspend fun loadCredential(accountKey: String): StoredCredential? =
         credentialStore.load(accountKey)
 
+    /**
+     * T1：账号列表用的**三态**读取（语义见 [CredentialStore.loadState]）。
+     * 与 [loadCredential] 的区别不是「多返回一个字段」，而是**事实不同**：
+     * `null` 分不清「没登录」与「有密文但这次读不出来」，后者被当成前者就会催生删密文 / 丢账号。
+     */
+    suspend fun loadCredentialState(accountKey: String): CredentialState =
+        credentialStore.loadState(accountKey)
+
     /** 已保存的账号键列表（派生哈希），供多账号切换。 */
     suspend fun savedAccountKeys(): List<String> = credentialStore.savedAccountKeys()
 

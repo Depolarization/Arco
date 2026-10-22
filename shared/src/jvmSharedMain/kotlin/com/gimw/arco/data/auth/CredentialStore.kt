@@ -1,6 +1,31 @@
 package com.gimw.arco.data.auth
 
 /**
+ * 读取凭据的**三态**结论（T1）：把「没有凭据」与「有凭据但这次读不出来」分开。
+ *
+ * 🔴 存在的理由：旧 [CredentialStore.load] 只有一个 `null`，于是「Keystore 密钥暂时丢失」
+ * 这种**可恢复**的故障也只能塌成「未登录」，而上层唯一的补救就是把密文删掉 —— 用户被永久
+ * 赶去重新扫码（事故 T1）。三态让调用方能够「保留密文 + 标记账号需重新登录」。
+ */
+sealed interface CredentialState {
+
+    /** 读到并解密成功。 */
+    data class Ok(val credential: StoredCredential) : CredentialState
+
+    /**
+     * 盘上有密文但**这次**读不出来：密文必须原样保留，不得清理。
+     *
+     * @param gameUid 明文索引里的角色 UID；索引缺失（老数据）时为 null，调用方按旧行为降级。
+     * @param reason 机器可读的失败类别（如 `keystore_key_lost` / `payload_corrupt` / `decrypt_failed`），
+     *        **只含类别，不含任何凭据内容**，可安全进日志。
+     */
+    data class Unreadable(val gameUid: String?, val reason: String) : CredentialState
+
+    /** 盘上确实没有该账户的密文（真未登录）。 */
+    data object Absent : CredentialState
+}
+
+/**
  * 凭据加密存储契约（W3b 平台边界）。
  *
  * 🔴 具体实现（Android Keystore AES-256-GCM + SharedPreferences / 桌面端 DPAPI）留在各平台源集：
@@ -38,6 +63,13 @@ interface CredentialStore {
 
     /** 解密读取；[accountKey] 为空时读活跃账户；任何异常降级为 null（未登录）。 */
     suspend fun load(accountKey: String? = null): StoredCredential?
+
+    /**
+     * T1：与 [load] 读同一份盘，但把「读不出来」如实分成 [CredentialState] 三态返回，
+     * 🔴 且**任何** Unreadable 分支都**不得清理密文**（可恢复故障留给下一次重试）。
+     * [load] 必须由本方法实现（内部塌成 `Ok → cred / 其余 → null`），避免两套逻辑分叉。
+     */
+    suspend fun loadState(accountKey: String? = null): CredentialState
 
     /** 清除指定账户（默认活跃账户）的密文与密钥；若为活跃账户一并清活跃键。 */
     suspend fun clear(accountKey: String? = null)

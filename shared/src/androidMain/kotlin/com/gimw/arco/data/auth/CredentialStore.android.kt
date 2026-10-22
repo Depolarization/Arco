@@ -29,9 +29,12 @@ private const val TAG = "ArcoCredential"
  *   AndroidKeyStore 对称密钥本身不可导出，代码从不读取其 encoded 形式。
  * - 按账户隔离：每个 accountKey 一把独立密钥、一条独立密文。accountKey 是 UID/stoken 的
  *   SHA-256 派生值，所以别名和文件名都不含明文身份信息。
- * - 读取失败一律安全降级为「未登录」（不崩溃、不返回明文）。🔴 2026-10-19 起**只有真正不可恢复**的
- *   两种情况才清理条目（Keystore 里这把密钥已不存在 / 明文负载解析不出）；解密异常与写盘失败
- *   **保留密文**，让下一次（密钥就绪 / 磁盘恢复后）仍有机会恢复登录态。
+ * - 读取失败一律安全降级为「未登录」（不崩溃、不返回明文）。🔴 2026-10-19 起解密异常与写盘失败
+ *   **保留密文**；🔴 T1（2026-10-22）起**读取路径不再做任何清理** —— 密钥丢失 / 负载解析不出都只
+ *   上抛 [CredentialState.Unreadable]，唯一的删除入口是 [clear]（用户主动登出 / 移除账号），
+ *   让下一次（密钥就绪 / 磁盘恢复后）仍有机会恢复登录态。
+ * - 🔴 T1 明文索引（`uid_<accountKey> -> gameUid`）：UID 不是机密，但它**只**用于密文读不出来时
+ *   让账号列表仍能显示「是哪个号」；任何 token / cookie / stoken / accountId 一律不落明文 prefs。
  * - 全类不写任何日志，异常只保留控制流，避免凭据明文进 logcat。
  *
  * 🔴 W3b：本类是 [CredentialStore] 契约的 Android actual，逻辑与迁移前逐字一致；仅改类名并实现接口。
@@ -48,6 +51,14 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
         private const val KEY_ACTIVE_ACCOUNT = "active_account"
         private const val PREF_IV_PREFIX = "iv_"
         private const val PREF_CT_PREFIX = "ct_"
+        /**
+         * 🔴 T1 明文索引：`accountKey -> gameUid`（**只**存 UID）。
+         *
+         * 存在的理由：accountKey 是 UID 的单向哈希、不可逆 ⇒ 密文读不出来时**无法**反推 UID，
+         * 列表里那条账号就会连「是哪个号」都显示不出（T1 的丢账号现象）。UID 不是机密
+         * （UI 本来就要显示、也进日志掩码），所以直接明文存；密文 / 密钥 / 索引三者的键集合一致。
+         */
+        private const val PREF_UID_PREFIX = "uid_"
         private const val GCM_TAG_BITS = 128
         private const val ACCOUNT_KEY_HEX_LEN = 64
     }
@@ -108,9 +119,8 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
      * 下次冷启动 [load] 读到 null，用户静默变未登录且 stoken 已丢。`commit()` 的返回值让
      * 「落盘失败」可知，返回 false 时调用方不会把假登录态呈现给用户。
      *
-     * 语义保留：登录 / 续期写的是**整条新凭据**，落盘失败即清理该账户残留（[deleteEntries]），
-     * 避免「密文存在但不可用」。这与 [clearUgcToken] 的**非破坏性**落盘刻意不同 —— 后者绝不能因
-     * 一次写盘失败就删掉仍完好的登录凭据。
+     * 🔴 T1 后的口径：落盘失败**不清理任何东西**（见 [saveLocked]），与 [clearUgcToken] 的
+     * 非破坏性落盘同向 —— 一次写盘抖动不该毁掉仍完好的登录凭据。
      */
     override suspend fun save(credential: StoredCredential): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock { saveLocked(credential) }
@@ -120,7 +130,7 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
      * 🔴 **只清 `ugc_token`** 的原子操作（R12A10 / M5）。
      *
      * 与「读整条 → 改 → 整条写回」的旧作废路径的区别，正是本方法存在的理由：
-     * - **读盘上最新记录**（[loadLocked]，不经任何内存缓存）⇒ 不会基于陈旧副本
+     * - **读盘上最新记录**（[loadStateLocked]，不经任何内存缓存）⇒ 不会基于陈旧副本
      *   把另一实例刚写入的 `stoken` / `region` / `updatedAt` 回退（跨实例读-改-写缺陷的根因）。
      * - **只把** [StoredCredential.ugcToken] 与其 [StoredCredential.ugcTokenExpireAt] 置空，
      *   `stoken` / `stokenCookie` / `cookieString` / `accountKey` / `gameUid` / `region` / `updatedAt`
@@ -132,7 +142,8 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
      */
     override suspend fun clearUgcToken(accountKey: String?): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val record = loadLocked(accountKey) ?: return@withLock false
+            val record = (loadStateLocked(accountKey) as? CredentialState.Ok)?.credential
+                ?: return@withLock false
             if (record.ugcToken.isNullOrEmpty() && record.ugcTokenExpireAt <= 0L) return@withLock false
             val cleared = record.copy(ugcToken = null, ugcTokenExpireAt = 0L)
             persistLocked(cleared)
@@ -141,10 +152,14 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
 
     /**
      * 解密读取。[accountKey] 为空时读活跃账户。
-     * 任何解密 / 解析异常都清理该账户条目并返回 null（= 未登录）。
+     * 🔴 T1：任何「读不出来」（密钥丢失 / 负载非法 / 解密异常）都**只降级为 null、保留密文**，
+     *    失败类别由 [loadState] 如实上抛给调用方。
      */
-    override suspend fun load(accountKey: String?): StoredCredential? = withContext(Dispatchers.IO) {
-        mutex.withLock { loadLocked(accountKey) }
+    override suspend fun load(accountKey: String?): StoredCredential? =
+        (loadState(accountKey) as? CredentialState.Ok)?.credential
+
+    override suspend fun loadState(accountKey: String?): CredentialState = withContext(Dispatchers.IO) {
+        mutex.withLock { loadStateLocked(accountKey) }
     }
 
     // ---- 持锁内部实现（save/load/clearUgcToken 已在 mutex 临界区内，调用它们不得再加锁）----
@@ -157,8 +172,9 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
      *    返回 false 意味着盘上的 iv/ct 这对键**没被改动** ⇒ 仍是写失败前那条**完整有效**的凭据。
      *    在这种情况下删掉它，等于「一次写盘抖动 = 永久登出」，用户在扫码墙上再也回不来。
      *    Keystore 临时不可用同理：密文还在，下次拿到密钥仍能解。
-     * ⇒ 失败只如实返回 false，让上层按「这次没存上」处理；真正的不可恢复（密钥已不存在 /
-     *   负载解析不出）仍由 [loadLocked] 清理。
+     * ⇒ 失败只如实返回 false，让上层按「这次没存上」处理；🔴 T1 起读取路径也**不再清理**
+     *   （[loadStateLocked] 把「密钥丢失 / 负载非法」升格成 Unreadable 上抛），
+     *   全类唯一的删除入口是 [clear]（= 用户主动登出 / 移除账号）。
      */
     private fun saveLocked(credential: StoredCredential): Boolean = try {
         writeCipherLocked(credential)
@@ -192,46 +208,60 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val plaintext = encodePayload(credential).toByteArray(Charsets.UTF_8)
         val ciphertext = cipher.doFinal(plaintext)
-        return prefs.edit()
+        val editor = prefs.edit()
             .putString(PREF_IV_PREFIX + credential.accountKey, cipher.iv.toHex())
             .putString(PREF_CT_PREFIX + credential.accountKey, ciphertext.toHex())
-            .commit()
+        // T1 明文索引：与密文**同一条 Editor** ⇒ 同一次 commit 原子落盘，不会出现
+        // 「有密文无索引」或反过来的半写状态。🔴 只写 UID，任何 token / cookie / stoken 都不许进来。
+        credential.gameUid?.takeIf { it.isNotBlank() }?.let {
+            editor.putString(PREF_UID_PREFIX + credential.accountKey, it)
+        }
+        return editor.commit()
     }
 
-    /** 解密读取（持锁版）。行为与原 [load] 内联体一致：解密失败降级为未登录并清理该账户。 */
-    private fun loadLocked(accountKey: String?): StoredCredential? {
-        val key = accountKey ?: prefs.getString(KEY_ACTIVE_ACCOUNT, null) ?: return null
+    /**
+     * 三态读取（持锁版，T1）。🔴 与旧 [load] 的区别：读不出来一律**保留密文**，把事实如实分档，
+     * 由调用方决定「记账号需重新登录」还是「当没登录」，绝不在读取路径上删数据。
+     */
+    private fun loadStateLocked(accountKey: String?): CredentialState {
+        val key = accountKey ?: prefs.getString(KEY_ACTIVE_ACCOUNT, null) ?: return CredentialState.Absent
         val ctHex = prefs.getString(PREF_CT_PREFIX + key, null)
         val ivHex = prefs.getString(PREF_IV_PREFIX + key, null)
         if (ctHex.isNullOrBlank() || ivHex.isNullOrBlank()) {
-            return null
+            return CredentialState.Absent
         }
+        val uid = prefs.getString(PREF_UID_PREFIX + key, null)?.takeIf { it.isNotBlank() }
         val secretKey = existingKey(key)
         if (secretKey == null) {
-            // 密钥已不存在（锁屏凭据重置 / 应用重装 / Keystore 被清空）：密文不可恢复。
-            deleteEntries(key)
-            return null
+            // 🔴 T1：原先这里 deleteEntries(key) —— 密钥丢失可能是**瞬时**的（开机早期 Keystore 未就绪），
+            //    删了就把「下次密钥回来还能解」的机会永久毁掉。改为保留密文 + 上抛 keystore_key_lost。
+            return CredentialState.Unreadable(uid, "keystore_key_lost")
         }
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, ivHex.hexToBytes()))
             val plaintext = cipher.doFinal(ctHex.hexToBytes())
             val cred = decodePayload(String(plaintext, Charsets.UTF_8), key)
-            if (cred == null) deleteEntries(key)
-            cred
+            if (cred != null) {
+                CredentialState.Ok(cred)
+            } else {
+                // 🔴 T1：payload 解析不出（含「全空壳」记录）同样**不再删密文**；
+                //    清理是用户主动登出（[clear]）的权利，不是读取失败的副作用。
+                CredentialState.Unreadable(uid, "payload_corrupt")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // 🔴 2026-10-19 改：**解密失败不再删密文**。
-            //    AEADTagMismatch / Keystore 临时不可用都会落到这里；前者若真是损坏，下次照样失败（无害），
-            //    后者是瞬时的（例如刚开机 Keystore 尚未就绪）⇒ 删了就永久丢掉登录态，代价远大于留一份坏数据。
-            //    真正的不可恢复（密钥已不存在）在上面的 `existingKey == null` 分支处理，那里删是对的。
+            // 🔴 2026-10-19 改：**解密失败不删密文**（本分支保持不动），T1 只是把它升格成可见的第三态。
             ArcoLog.w(TAG, "凭据解密失败（保留密文，下次重试）：${e.javaClass.simpleName}")
-            null
+            CredentialState.Unreadable(uid, "decrypt_failed")
         }
     }
 
-    /** 清除指定账户（默认活跃账户）的密文与 Keystore 密钥。 */
+    /**
+     * 清除指定账户（默认活跃账户）的密文、Keystore 密钥与明文索引。
+     * 🔴 本方法是**唯一**的删除入口（用户主动登出 / 移除账号语义）。
+     */
     override suspend fun clear(accountKey: String?) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val active = prefs.getString(KEY_ACTIVE_ACCOUNT, null)
@@ -280,6 +310,7 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
         prefs.edit()
             .remove(PREF_IV_PREFIX + accountKey)
             .remove(PREF_CT_PREFIX + accountKey)
+            .remove(PREF_UID_PREFIX + accountKey)
             .apply()
     }
 

@@ -97,11 +97,41 @@ class DesktopCredentialStore(private val file: File) : CredentialStore {
         }
     }
 
+    /**
+     * T1：读同一份容器但把「读不出来」如实分成三态，🔴 任何分支都**不删文件**
+     * （桌面端没有「读一次就清掉别人凭据」的通路，删除只属于 [clear]）。
+     *
+     * 与 [load] 的分工：本方法**不抛**（UI 账号列表要用它把「需重新登录」的账号留在列表里），
+     * [load] 保留 W7a 的 DPAPI fail-fast 红线（跨用户 / 篡改绝不塌成「未登录」假象）。
+     */
+    override suspend fun loadState(accountKey: String?): CredentialState = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            when (val state = readState()) {
+                is ContainerRead.Err -> CredentialState.Unreadable(null, state.reason)
+                is ContainerRead.Missing -> CredentialState.Absent
+                is ContainerRead.Ok -> {
+                    val key = accountKey ?: state.container.active?.takeIf { it != NO_ACTIVE }
+                        ?: return@withLock CredentialState.Absent
+                    state.container.records[key]?.let { CredentialState.Ok(it) } ?: CredentialState.Absent
+                }
+            }
+        }
+    }
+
+    /**
+     * 读取凭据：三态里只有 [CredentialState.Ok] 产出值；🔴 [CredentialState.Unreadable] 一律**抛出**
+     * （W7a 红线：桌面 DPAPI 整份解密失败 = 跨用户 / 篡改 / 损坏，绝不静默降级为「未登录」）。
+     * 「文件不存在 / 该账户无记录」= [CredentialState.Absent] → null。
+     */
     override suspend fun load(accountKey: String?): StoredCredential? = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val c = readContainer() ?: return@withLock null
-            val key = accountKey ?: c.active?.takeIf { it != NO_ACTIVE } ?: return@withLock null
-            c.records[key]
+            val state = readState()
+            if (state is ContainerRead.Err) {
+                throw IllegalStateException("凭据容器不可读：${state.reason}")
+            }
+            val container = (state as? ContainerRead.Ok)?.container ?: return@withLock null
+            val key = accountKey ?: container.active?.takeIf { it != NO_ACTIVE } ?: return@withLock null
+            container.records[key]
         }
     }
 
@@ -123,22 +153,44 @@ class DesktopCredentialStore(private val file: File) : CredentialStore {
 
     // ------------------------------------------------------------------ DPAPI 容器读写
 
+    /** 容器读取的三种事实：可读 / 真的没有 / 存在但读不出来（带机器可读类别）。 */
+    private sealed interface ContainerRead {
+        data class Ok(val container: Container) : ContainerRead
+        data object Missing : ContainerRead
+        data class Err(val reason: String) : ContainerRead
+    }
+
+    /**
+     * 解出容器但不做「无记录 vs 解不开」的分档以外的任何策略：
+     * 文件不存在 → [ContainerRead.Missing]；存在但 DPAPI 解密/解析失败 → [ContainerRead.Err]（**不抛**，
+     * 由调用方决定是抛出（[load] 的 fail-fast）还是降级成 [CredentialState.Unreadable]（[loadState]））。
+     */
+    private fun readState(): ContainerRead {
+        if (!file.exists()) return ContainerRead.Missing
+        return try {
+            val cipher = file.readBytes()
+            if (cipher.isEmpty()) return ContainerRead.Missing
+            val plain = Crypt32Util.cryptUnprotectData(cipher, UI_FORBIDDEN)
+            val text = String(plain, Charsets.UTF_8)
+            parseContainer(text)?.let { ContainerRead.Ok(it) }
+                ?: ContainerRead.Err("container_format_invalid")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            ContainerRead.Err("dpapi_decrypt_failed")
+        }
+    }
+
     /**
      * 解密并解析整份容器；文件不存在 → null（真未登录）。
      * 🔴 存在但 DPAPI 解密/解析失败 → 抛 [IllegalStateException]（跨用户 / 篡改 / 损坏），绝不静默降级。
      */
     private fun readContainer(): Container? {
-        if (!file.exists()) return null
-        val cipher = file.readBytes()
-        if (cipher.isEmpty()) return null
-        val plain = try {
-            Crypt32Util.cryptUnprotectData(cipher, UI_FORBIDDEN)
-        } catch (e: Throwable) {
-            throw IllegalStateException("DPAPI 解密失败：凭据文件可能被其它 Windows 用户持有或已损坏", e)
+        return when (val state = readState()) {
+            is ContainerRead.Missing -> null
+            is ContainerRead.Err -> throw IllegalStateException("DPAPI 凭据容器不可读：${state.reason}")
+            is ContainerRead.Ok -> state.container
         }
-        val text = String(plain, Charsets.UTF_8)
-        return parseContainer(text)
-            ?: throw IllegalStateException("DPAPI 容器格式非法：credential.bin 已损坏")
     }
 
     /** 明文容器 → DPAPI 加密 → 临时文件 + 原子替换落盘。 */

@@ -90,6 +90,31 @@ class DesktopCredentialStoreTest {
     }
 
     @Test
+    fun loadState_absentThenOk_andNeverDeletes() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "arco-t1-loadstate-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val file = File(dir, "credential.bin")
+        try {
+            val store = DesktopCredentialStore(file)
+            val key = "d".repeat(64)
+            // 无文件 = 真的没有凭据 ⇒ Absent（不是「读不出来」）。
+            assertTrue(runBlocking { store.loadState(key) } is CredentialState.Absent)
+
+            runBlocking { store.save(sample(key)) }
+            val state = runBlocking { store.loadState(key) }
+            assertTrue("save 后应读到 Ok，实际=$state", state is CredentialState.Ok)
+            assertEquals(sample(key), (state as CredentialState.Ok).credential)
+            // 无活跃账户时 loadState(null) 也按 Absent（不误报 Unreadable）。
+            assertTrue(runBlocking { store.loadState(null) } is CredentialState.Absent)
+            // 🔴 T1：读一次绝不能删文件（删除只属于 clear）。
+            assertTrue(file.exists())
+            assertTrue(runBlocking { store.loadState(key) } is CredentialState.Ok)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun corruptCiphertextFailsFastNotSilent() {
         val dir = File(System.getProperty("java.io.tmpdir"), "arco-w7a-cred3-${System.nanoTime()}")
         assertTrue(dir.mkdirs())
