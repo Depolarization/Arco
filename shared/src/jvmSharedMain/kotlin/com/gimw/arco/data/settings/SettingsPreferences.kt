@@ -2,6 +2,7 @@
 // 🔴 只存「用户选了什么」，派生计算一律交给上游纯函数；本文件不碰 Room / 时间口径。
 package com.gimw.arco.data.settings
 
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -71,7 +72,7 @@ class SettingsPreferences internal constructor() {
      */
     fun cloudBackupEnabled(gameUid: String): Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.cloudBackupEnabled(gameUid)]
-            ?: prefs[Keys.CLOUD_BACKUP_ENABLED]
+            ?: legacyGlobalOrNull(prefs, Keys.CLOUD_BACKUP_ENABLED)
             ?: backupEnabledFromLegacyInterval(prefs[Keys.CLOUD_SYNC_INTERVAL_DAYS])
     }.onEach { backupCache[gameUid] = it }
 
@@ -84,7 +85,11 @@ class SettingsPreferences internal constructor() {
     fun cachedCloudBackupEnabled(gameUid: String): Boolean? = backupCache[gameUid]
 
     suspend fun setCloudBackupEnabled(gameUid: String, value: Boolean) {
-        store.edit { prefs -> prefs[Keys.cloudBackupEnabled(gameUid)] = value }
+        store.edit { prefs ->
+            prefs[Keys.cloudBackupEnabled(gameUid)] = value
+            // 🔴 2026-10-22（湖北 IP 事件残留 1）：从此刻起旧全局键不再兜底。
+            prefs[Keys.LEGACY_GLOBAL_CONSUMED] = true
+        }
     }
 
     /**
@@ -128,7 +133,7 @@ class SettingsPreferences internal constructor() {
      */
     fun ladderVisible(gameUid: String): Flow<Boolean> = store.data.map { prefs ->
         prefs[Keys.ladderVisible(gameUid)]
-            ?: prefs[Keys.LADDER_VISIBLE]
+            ?: legacyGlobalOrNull(prefs, Keys.LADDER_VISIBLE)
             ?: DEFAULT_LADDER_VISIBLE
     }.onEach { ladderCache[gameUid] = it }
 
@@ -136,8 +141,56 @@ class SettingsPreferences internal constructor() {
     fun cachedLadderVisible(gameUid: String): Boolean? = ladderCache[gameUid]
 
     suspend fun setLadderVisible(gameUid: String, value: Boolean) {
-        store.edit { prefs -> prefs[Keys.ladderVisible(gameUid)] = value }
+        store.edit { prefs ->
+            prefs[Keys.ladderVisible(gameUid)] = value
+            // 🔴 2026-10-22（湖北 IP 事件残留 1）：从此刻起旧全局键不再兜底。
+            prefs[Keys.LEGACY_GLOBAL_CONSUMED] = true
+        }
     }
+
+    /**
+     * 把旧**全局**键的值一次性落到**每个** [gameUids] 自己的键上（升级迁移），此后全球键永久失效。
+     *
+     * 🔴 2026-10-22（湖北 IP 事件残留 1）：此前 `cloudBackupEnabled` / `ladderVisible` 对
+     *    「per-uid 键缺失」是**永久**回退到旧全局键的 ⇒ 从旧版本升级后**新加**的账号
+     *    会继承旧账号那两个开关的值（跨账号残留，与 T6 同族）。
+     *    修法：全球键只允许被消费一次 —— 由 AppGate 启动时对**全部已保存账号**调本方法，
+     *    把值搬进各自自己的键并置位 [Keys.LEGACY_GLOBAL_CONSUMED]；之后任何账号都不再兜底。
+     * 🔴 **必须覆盖全部账号，不能只搬活跃账号**：非活跃账号同样可能只有全局键没有自己的键，
+     *    只搬活跃账号会把它们的设置从「继承全局值」打落成「默认值」= 引入新回归。
+     * 🔴 不清除旧全局键本身（回滚老版本仍要能读出用户原档位），只用消费标记让它失效。
+     * 🔴 只搬「全局布尔键」，**不搬** `CLOUD_SYNC_INTERVAL_DAYS` 派生值（那条本就是废弃档位迁移）。
+     */
+    suspend fun claimLegacyGlobalForAll(gameUids: List<String>) {
+        if (gameUids.isEmpty()) return
+        store.edit { prefs ->
+            if (prefs[Keys.LEGACY_GLOBAL_CONSUMED] == true) return@edit
+            val legacyLadder = prefs[Keys.LADDER_VISIBLE]
+            val legacyBackup = prefs[Keys.CLOUD_BACKUP_ENABLED]
+            for (uid in gameUids) {
+                if (legacyLadder != null && prefs[Keys.ladderVisible(uid)] == null) {
+                    prefs[Keys.ladderVisible(uid)] = legacyLadder
+                }
+                if (legacyBackup != null && prefs[Keys.cloudBackupEnabled(uid)] == null) {
+                    prefs[Keys.cloudBackupEnabled(uid)] = legacyBackup
+                }
+            }
+            prefs[Keys.LEGACY_GLOBAL_CONSUMED] = true
+        }
+    }
+}
+
+/**
+ * 旧**全局**键的一次性兜底读取（2026-10-22，湖北 IP 事件残留 1）。
+ *
+ * 🔴 语义：全局键只能被消费**一次**。已置位 [Keys.LEGACY_GLOBAL_CONSUMED]（某账号拨过开关，
+ *    或 AppGate 启动时已为活跃账号做完迁移）⇒ 恒返回 null，此后新账号一律走默认值，
+ *    **不再继承旧账号的设置**。
+ * 🔴 为什么不直接删全局键：回滚老版本仍要能读出用户原档位，故只让它失效、不清除。
+ */
+private fun legacyGlobalOrNull(prefs: Preferences, key: Preferences.Key<Boolean>): Boolean? {
+    if (prefs[Keys.LEGACY_GLOBAL_CONSUMED] == true) return null
+    return prefs[key]
 }
 
 private object Keys {
@@ -154,6 +207,13 @@ private object Keys {
 
     /** 🔴 旧**全局**键，只作新账号键缺失时的只读兜底（见 [ladderVisible]）。 */
     val LADDER_VISIBLE = booleanPreferencesKey("ladder_visible")
+
+    /**
+     * 旧全局键的**一次性**消费标记（2026-10-22，湖北 IP 事件残留 1）。
+     * 置位后 [legacyGlobalOrNull] 恒返回 null ⇒ 全球键永久退出兜底，
+     * 但从不清除全局键本身（回滚老版本仍要能读出用户原档位）。
+     */
+    val LEGACY_GLOBAL_CONSUMED = booleanPreferencesKey("legacy_global_consumed")
 
     /** 动态键：每个 gameUid 一份「云端备份」总闸。 */
     fun cloudBackupEnabled(gameUid: String) = booleanPreferencesKey("cloud_backup_enabled_$gameUid")

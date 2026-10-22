@@ -126,6 +126,18 @@ class GateViewModel : ViewModel() {
             versionRepository.recordCurrent(ArcoRuntime.platform.versionName, ArcoRuntime.platform.versionCode)
             runUpdateCheck(manual = false)
         }
+        // 🔴 2026-10-22（湖北 IP 事件残留 1）：旧**全局**设置键的一次性迁移。
+        //    此前 per-uid 键缺失时**永久**回退全局键 ⇒ 升级后新加的账号会继承旧账号的
+        //    「云端备份 / 参与端外天梯」两个开关值（跨账号残留，与 T6 同族）。
+        //    这里对**全部已保存账号**搬一次值并置位消费标记，之后任何账号都不再兜底。
+        //    🔴 必须覆盖全部账号：非活跃账号同样可能只有全局键，只搬活跃账号会把它们的
+        //    设置从「继承全局值」打落成「默认值」= 引入新回归（实测踩到过）。
+        viewModelScope.launch {
+            val uids = authManager.savedAccountKeys().mapNotNull { key ->
+                authManager.loadCredential(key)?.gameUid
+            }
+            SettingsPreferences().claimLegacyGlobalForAll(uids)
+        }
         viewModelScope.launch {
             autostartPref.enabled.collect { _autostart.value = it }
         }

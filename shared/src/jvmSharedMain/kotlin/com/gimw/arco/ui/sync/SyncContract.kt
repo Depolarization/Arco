@@ -78,8 +78,20 @@ fun cloudFailureBanner(lastUpload: CloudLastUpload?): CloudFailureBanner {
  *    语义只有两条：
  *    • 同样的 atMs ⇒ **同一次**失败，已提示过 ⇒ 不再刷屏（持久记录的失败会跨会话重放，必须挡住）；
  *    • atMs 不同 ⇒ 新的失败（或换了账号）⇒ 照常提示。
+ * 🔴 2026-10-22（湖北 IP 事件残留 2）：新增 [sessionStartedAtMs] 闸 ——
+ *    **只提示「本进程内新发生的失败」**。历史失败（尤其是切号切到的那个账号的旧失败）
+ *    交给卡片内常驻状态行承载，不再弹 Snackbar：否则切号瞬间会闪一条
+ *    「云端同步失败 · 50 分钟前」，用户观感就是「切号就报错」——正是原始客诉的形状。
  */
-fun shouldAnnounceCloudFailure(banner: CloudFailureBanner, lastAnnouncedAtMs: Long?): Boolean {
+fun shouldAnnounceCloudFailure(
+    banner: CloudFailureBanner,
+    lastAnnouncedAtMs: Long?,
+    sessionStartedAtMs: Long,
+): Boolean {
     if (banner !is CloudFailureBanner.Show) return false
+    if (banner.atMs < sessionStartedAtMs) return false
     return banner.atMs != lastAnnouncedAtMs
 }
+
+/** 本进程启动时刻：只有晚于它的失败才算「本次运行新发生的」。 */
+val CLOUD_SESSION_STARTED_AT_MS: Long = System.currentTimeMillis()

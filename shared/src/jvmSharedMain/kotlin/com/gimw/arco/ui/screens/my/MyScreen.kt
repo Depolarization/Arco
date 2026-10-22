@@ -56,6 +56,7 @@ import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccountActions
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.sync.CLOUD_SESSION_STARTED_AT_MS
 import com.gimw.arco.ui.sync.CloudFailureBanner
 import com.gimw.arco.ui.sync.LocalCloudStatus
 import com.gimw.arco.ui.sync.cloudFailureBanner
@@ -109,7 +110,9 @@ fun MyScreen(
     var lastAnnouncedAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(cloudStatus.lastUpload?.atMs) {
         val banner = cloudFailureBanner(cloudStatus.lastUpload)
-        if (!shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs)) return@LaunchedEffect
+        if (!shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs, CLOUD_SESSION_STARTED_AT_MS)) {
+            return@LaunchedEffect
+        }
         lastAnnouncedAtMs = (banner as CloudFailureBanner.Show).atMs
         val base = if (banner.code != null) {
             getString(Res.string.cloud_sync_failed_with_code, banner.message, banner.code)

@@ -51,25 +51,50 @@ class CloudFailureAnnounceTest {
         assertEquals(500L, banner.code)
     }
 
+    /** 本「进程」启动时刻：晚于它的失败才算本次运行新发生的。 */
+    private val session = 1_700_000_100_000L
+
     @Test
     fun d_sameAtMsIsNotANewFailure() {
         val banner = cloudFailureBanner(up(atMs = 1_700_000_123_456L))
         // 首次：lastAnnouncedAtMs 为 null ⇒ 新失败，必须提示
-        assertTrue(shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs = null))
+        assertTrue(shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs = null, sessionStartedAtMs = session))
         // 提示过后记住 atMs ⇒ 同一条失败再进页面不再提示（跨会话重放被挡住）
-        assertFalse(shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs = 1_700_000_123_456L))
+        assertFalse(
+            shouldAnnounceCloudFailure(banner, lastAnnouncedAtMs = 1_700_000_123_456L, sessionStartedAtMs = session),
+        )
     }
 
     @Test
     fun newAtMsIsAlwaysANewFailure() {
         val old = cloudFailureBanner(up(atMs = 1_700_000_000_000L))
         val fresh = cloudFailureBanner(up(atMs = 1_700_000_999_999L))
-        assertTrue(shouldAnnounceCloudFailure(fresh, lastAnnouncedAtMs = old.atMs()))
+        assertTrue(
+            shouldAnnounceCloudFailure(fresh, lastAnnouncedAtMs = old.atMs(), sessionStartedAtMs = session),
+        )
+    }
+
+    /**
+     * 🔴 2026-10-22（湖北 IP 事件残留 2）：**早于本进程启动的失败一律不弹**。
+     *     切号切到的那个账号的旧失败由卡片内常驻状态行承载，不再闪 Snackbar。
+     */
+    @Test
+    fun historicalFailureIsNeverAnnounced() {
+        val historical = cloudFailureBanner(up(atMs = 1_700_000_000_000L))
+        assertFalse(
+            shouldAnnounceCloudFailure(historical, lastAnnouncedAtMs = null, sessionStartedAtMs = session),
+        )
+        // 与 lastAnnouncedAtMs 无关：历史失败哪怕从没提示过也不弹
+        assertFalse(
+            shouldAnnounceCloudFailure(historical, lastAnnouncedAtMs = 1L, sessionStartedAtMs = session),
+        )
     }
 
     @Test
     fun noneBannerIsNeverAnnounced() {
-        assertFalse(shouldAnnounceCloudFailure(CloudFailureBanner.None, lastAnnouncedAtMs = null))
+        assertFalse(
+            shouldAnnounceCloudFailure(CloudFailureBanner.None, lastAnnouncedAtMs = null, sessionStartedAtMs = session),
+        )
     }
 
     private fun CloudFailureBanner.atMs(): Long = (this as CloudFailureBanner.Show).atMs
