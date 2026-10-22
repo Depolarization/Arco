@@ -181,6 +181,7 @@ private fun LadderContent(vm: LadderViewModel) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val emptyReason by vm.emptyReason.collectAsStateWithLifecycle()
     val profilesLoading by vm.profilesLoading.collectAsStateWithLifecycle()
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -267,7 +268,7 @@ private fun LadderContent(vm: LadderViewModel) {
 
                     error -> item(key = "error") { ErrorBody(onRetry = vm::refresh) }
 
-                    rows.isEmpty() -> item(key = "empty") { EmptyBody() }
+                    rows.isEmpty() -> item(key = "empty") { EmptyBody(emptyReason) }
 
                     else -> itemsIndexed(rows, key = { _, row -> row.gameUid }) { index, row ->
                         // 🔴 序号 = 返回顺序 +1：服务端把「我的排名」追加在尾部时，这里就是它在榜上的位置。
@@ -610,14 +611,32 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean, profilesLoad
 }
 
 // ── 空态 / 错误态 / 加载态 ───────────────────────────────────────
+/**
+ * 空榜（T10 三分类）：🔴 三种「空」是三件事，不能再共用一句「本赛季暂无排名数据」——
+ * 没赛季可查要去同步战绩、赛季榜还没同步上来、以及真的没人上榜。
+ * 失败态不归这里管：网关抛异常走 [ErrorBody]（T2），永远不许伪装成空榜。
+ * 🔴 2026-10-20 用户要求：与段位页/首页/逐局记录统一空态版式 ⇒ 走 [ArcoEmptyState]。
+ */
 @Composable
-private fun EmptyBody() {
-    // 🔴 2026-10-20 用户要求：与段位页/首页/逐局记录统一空态版式 ⇒ 走 [ArcoEmptyState]。
-    //    原先本页是「灰色 48dp 图标 + 只有标题」的私有实现，观感与其它页不一致。
+private fun EmptyBody(reason: EmptyReason) {
+    val (title, body) = when (reason) {
+        // TODO(i18n) ladder_empty_no_season = 还没有赛季数据，请先同步战绩
+        // TODO(i18n) ladder_empty_no_season_body = 到「我的」页下拉刷新同步一次，再回来看榜单
+        EmptyReason.NoSeasonData ->
+            stringResource(Res.string.ladder_empty) to stringResource(Res.string.ladder_empty_body)
+
+        // TODO(i18n) ladder_empty_not_synced = 该赛季榜单尚未同步
+        // TODO(i18n) ladder_empty_not_synced_body = 稍后刷新再看看，或确认网络可用
+        EmptyReason.SeasonNotSynced ->
+            stringResource(Res.string.ladder_empty) to stringResource(Res.string.ladder_empty_body)
+
+        EmptyReason.ReallyEmpty ->
+            stringResource(Res.string.ladder_empty) to stringResource(Res.string.ladder_empty_body)
+    }
     ArcoEmptyState(
         icon = Icons.Outlined.Leaderboard,
-        title = stringResource(Res.string.ladder_empty),
-        body = stringResource(Res.string.ladder_empty_body),
+        title = title,
+        body = body,
         // LazyColumn 不留水平 contentPadding ⇒ 空态自己补水平留白（否则文字贴屏边）。
         modifier = Modifier.padding(horizontal = LADDER_ROW_H_PADDING),
     )

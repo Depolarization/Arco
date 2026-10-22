@@ -89,6 +89,24 @@ data class SeasonRow(
     val wholeEndSec: Long?,
 )
 
+/**
+ * 「榜是空的」的三种原因（T10）。
+ *
+ * 🔴 存在的意义：T2 之前网关把失败吞成空榜，于是「云挂了 / 赛季没同步 / 真的没人上榜」
+ *    在页面上是同一句话（「本赛季暂无排名数据」）——用户被误导。失败现在走错误态，
+ *    这里只分类**拉取成功但为空**和**根本没赛季可查**两种情况。
+ */
+enum class EmptyReason {
+    /** 本地没有 seasons，且服务端兜底也问不到当前赛季 ⇒ 先去同步战绩，不是网络问题。 */
+    NoSeasonData,
+
+    /** 查的这个赛季在服务端不存在（`season_found=false`）⇒ 榜单尚未同步上来。 */
+    SeasonNotSynced,
+
+    /** 赛季存在但确实没人上榜；**以及**「探针也失败」时的保守取值。 */
+    ReallyEmpty,
+}
+
 class LadderViewModel(
     private val gameUid: String,
     private val cloud: CloudGateway = CloudBaseGateway(CloudBaseHttpImpl()),
@@ -141,11 +159,16 @@ class LadderViewModel(
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
     /**
-     * 拉榜抛异常才为 true。🔴 常态失败（网络/协议/未启用）由 [CloudGateway.fetchLadderRanking]
-     * 吞成**空榜**返回（上游已定稿的失败语义），那种情况呈现空态而非错误态——本页不重复造一个判据。
+     * 拉榜失败才为 true。🔴 T2 起 [CloudGateway.fetchLadderRanking] **任何失败都抛**（网络/状态码/协议变了），
+     * 不再吞成空榜 ⇒ 「云请求失败」显示为错误态，**绝不伪装成「本赛季暂无排名数据」**。
+     * 空榜只在「拉取成功但确实为空」时出现，由 [emptyReason] 三分类。
      */
     private val _error = MutableStateFlow(false)
     val error: StateFlow<Boolean> = _error.asStateFlow()
+
+    /** 空榜分类（仅当 `_rows` 为空时才有展示意义）。默认 [EmptyReason.ReallyEmpty] = 沿用旧文案。 */
+    private val _emptyReason = MutableStateFlow(EmptyReason.ReallyEmpty)
+    val emptyReason: StateFlow<EmptyReason> = _emptyReason.asStateFlow()
 
     /** 高亮判据 = 当前账号 gameUid。 */
     val myUid: String? = gameUid
@@ -204,7 +227,19 @@ class LadderViewModel(
                 _seasons.value = entities.toSeasonRows()
                 val current = _selectedSeason.value
                 if (current == null || _seasons.value.none { it.key == current }) {
-                    _selectedSeason.value = currentSeasonOf(entities, nowSec())?.seasonKey
+                    val local = currentSeasonOf(entities, nowSec())?.seasonKey
+                    // 🔴 T9：本地一条赛季都没有 ⇒ 问服务端「当前赛季是哪个」兜底。
+                    //    ⚠️ 只在 local == null 时才发这一枪：本地已有赛季 ⇒ 一个额外请求都不发，
+                    //    不许把兜底做成阻塞首屏的第二次往返。
+                    _selectedSeason.value = local ?: cloud.fetchLadderSeasonStatus(null)?.currentSeasonKey
+                    if (_selectedSeason.value == null) {
+                        // 兜底也问不到 = 没赛季可查，**不是网络错误**：撤 loading/error，否则
+                        // 拉取路径（只认非空 key）永不进，页面会卡在 loading / 显示无意义的「重试」。
+                        _rows.value = emptyList()
+                        _loading.value = false
+                        _error.value = false
+                        _emptyReason.value = EmptyReason.NoSeasonData
+                    }
                 }
             }
         }
@@ -267,6 +302,8 @@ class LadderViewModel(
     private suspend fun fetch(seasonKey: String) {
         _loading.value = true
         _error.value = false
+        // 每次拉取先回到「保守文案」，成功且为空时再按服务端证据分类。
+        _emptyReason.value = EmptyReason.ReallyEmpty
         try {
             val fetched = cloud.fetchLadderRanking(
                 seasonKey = seasonKey,
@@ -282,7 +319,11 @@ class LadderViewModel(
             // 🔴 2026-10-19：闸门从「有缺昵称的」放宽为「**有行**」——本轮多了 stale-while-revalidate，
             //    「有昵称但已过 TTL」的人也要重问 home_info，光看 hasNickname 会漏掉整类。
             //    放宽**不增加网关流量**：真正没活干时 [resolveMissingProfiles] 会算完目标集合直接返回。
-            if (seeded.isNotEmpty()) {
+            if (seeded.isEmpty()) {
+                // 🔴 T10：拉取成功却是空榜 ⇒ 问一次服务端「这个赛季到底有没有」，
+                //    区分「榜单未同步」与「真的没人上榜」，不再一律说「本赛季暂无排名数据」。
+                _emptyReason.value = classifyEmptyRanking(seasonKey)
+            } else {
                 ensureProfiles()
             }
         } catch (e: CancellationException) {
@@ -297,6 +338,18 @@ class LadderViewModel(
             _lastLoadedSeason.value = seasonKey
             _loading.value = false
         }
+    }
+
+    /**
+     * 「拉榜成功但榜为空」的分类（T10）：问一次服务端赛季状态。
+     *
+     * 🔴 探针失败（返回 null）时**保守**取 [EmptyReason.ReallyEmpty]——没证据就不宣称「未同步」，
+     *    维持原文案。`season_found=false` ⇒ 这个赛季在服务端根本没有榜数据 = [EmptyReason.SeasonNotSynced]。
+     */
+    private suspend fun classifyEmptyRanking(seasonKey: String): EmptyReason {
+        val status = cloud.fetchLadderSeasonStatus(seasonKey) ?: return EmptyReason.ReallyEmpty
+        ArcoLog.i(TAG, "ladder empty: season=$seasonKey found=${status.seasonFound} visible=${status.visiblePlayers}")
+        return if (status.seasonFound) EmptyReason.ReallyEmpty else EmptyReason.SeasonNotSynced
     }
 
     /** 用本地 profiles 缓存填昵称/头像（同玩者、本人）。纯映射，不写盘。 */
