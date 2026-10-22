@@ -231,14 +231,37 @@ class LadderViewModel(
                     // 🔴 T9：本地一条赛季都没有 ⇒ 问服务端「当前赛季是哪个」兜底。
                     //    ⚠️ 只在 local == null 时才发这一枪：本地已有赛季 ⇒ 一个额外请求都不发，
                     //    不许把兜底做成阻塞首屏的第二次往返。
-                    _selectedSeason.value = local ?: cloud.fetchLadderSeasonStatus(null)?.currentSeasonKey
+                    // 🔴 T11-c：兜底探针失败（云服务连不上）必须落到「失败 + 重试」，
+                    //    不能再与「服务端没有这个赛季」一起退化成 NoSeasonData ——
+                    //    那正是把故障伪装成没数据（本次客诉的原始症状）。
+                    var fallbackFailed = false
+                    val fallbackKey = if (local != null) {
+                        local
+                    } else {
+                        try {
+                            cloud.fetchLadderSeasonStatus(null)?.currentSeasonKey
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            ArcoLog.w(TAG, "ladder season fallback failed", e)
+                            fallbackFailed = true
+                            null
+                        }
+                    }
+                    _selectedSeason.value = fallbackKey
                     if (_selectedSeason.value == null) {
-                        // 兜底也问不到 = 没赛季可查，**不是网络错误**：撤 loading/error，否则
-                        // 拉取路径（只认非空 key）永不进，页面会卡在 loading / 显示无意义的「重试」。
+                        // 撤 loading：拉取路径（只认非空 key）永不进，否则页面会卡在菊花。
                         _rows.value = emptyList()
                         _loading.value = false
-                        _error.value = false
-                        _emptyReason.value = EmptyReason.NoSeasonData
+                        if (fallbackFailed) {
+                            // 云服务不可达 ⇒ 走既有 ErrorBody（「同步失败，请稍后重试」+ [重试]），
+                            // 复用已批准文案，不新增用户可见文案。
+                            _error.value = true
+                        } else {
+                            // 兜底问到了但确实没有赛季 = 还没同步过，不是网络错误。
+                            _error.value = false
+                            _emptyReason.value = EmptyReason.NoSeasonData
+                        }
                     }
                 }
             }
@@ -343,11 +366,21 @@ class LadderViewModel(
     /**
      * 「拉榜成功但榜为空」的分类（T10）：问一次服务端赛季状态。
      *
-     * 🔴 探针失败（返回 null）时**保守**取 [EmptyReason.ReallyEmpty]——没证据就不宣称「未同步」，
-     *    维持原文案。`season_found=false` ⇒ 这个赛季在服务端根本没有榜数据 = [EmptyReason.SeasonNotSynced]。
+     * 🔴 探针失败时**保守**取 [EmptyReason.ReallyEmpty]——没证据就不宣称「未同步」，维持原文案。
+     *    （2026-10-22 T11-c 起探针会抛 [com.gimw.arco.data.cloud.CloudException]，
+     *     这里必须自己兜住：能走到本函数说明拉榜本身已成功，探针再失败只是少一条证据，
+     *     不该因此把已经拉到的空榜改判成「失败」。）
+     *    `season_found=false` ⇒ 这个赛季在服务端根本没有榜数据 = [EmptyReason.SeasonNotSynced]。
      */
     private suspend fun classifyEmptyRanking(seasonKey: String): EmptyReason {
-        val status = cloud.fetchLadderSeasonStatus(seasonKey) ?: return EmptyReason.ReallyEmpty
+        val status = try {
+            cloud.fetchLadderSeasonStatus(seasonKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "ladder empty: season status probe failed, keep ReallyEmpty", e)
+            null
+        } ?: return EmptyReason.ReallyEmpty
         ArcoLog.i(TAG, "ladder empty: season=$seasonKey found=${status.seasonFound} visible=${status.visiblePlayers}")
         return if (status.seasonFound) EmptyReason.ReallyEmpty else EmptyReason.SeasonNotSynced
     }

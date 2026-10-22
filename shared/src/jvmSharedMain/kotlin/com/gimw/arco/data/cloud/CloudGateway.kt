@@ -195,8 +195,11 @@ interface CloudGateway {
      *   ① 本地 `seasons` 表为空 ⇒ [seasonKey] 传 null，用返回的 `currentSeasonKey` 兜底选榜；
      *   ② 拉榜**成功但为空** ⇒ 用 `seasonFound` 区分「未同步」与「真的没人上榜」。
      *
-     * 🔴 **失败语义与 [fetchLadderRanking] 相反**：这是兜底探针，**任何失败返回 null、绝不抛**
-     *   （兜底功能不许把主链路带崩）。
+     * 🔴 **失败语义（2026-10-22 修订，T11-c）**：返回 `null` 只表示「RPC 成功但没有行」；
+     *   **网络/HTTP/协议失败一律抛 [CloudException]**，与 [fetchLadderRanking] 一致。
+     *   理由：原设计「任何失败返回 null、绝不抛」会让「云服务连不上」与「服务端没有这个赛季」
+     *   完全不可区分 ⇒ 故障再次伪装成空态（T2 的老毛病）。
+     *   ⚠️ 调用方**必须**各自 try/catch：兜底路径失败要落到「失败 + 重试」，不许再退化成空态。
      */
     suspend fun fetchLadderSeasonStatus(seasonKey: String?): LadderSeasonStatus?
 }

@@ -687,17 +687,34 @@ class CloudBaseGatewayTest {
         assertEquals("7.2", status.requestedKey)
     }
 
-    /** 🔴 兜底探针绝不抛：失败返回 null，否则会把主链路（拉榜）一起打挂。 */
+    /**
+     * 🔴 2026-10-22（T11-c）语义修订：探针失败必须**抛**。
+     * 原设计「任何失败返回 null、绝不抛」会让「云服务连不上」与「服务端没有这个赛季」
+     * 完全不可区分 ⇒ 故障再次伪装成空态（本次客诉的原始症状）。
+     */
     @Test
-    fun ladderSeasonStatus_500_returnsNull_andNeverThrows() = runTest {
+    fun ladderSeasonStatus_500_throwsTransport() = runTest {
         server.enqueue(MockResponse().setResponseCode(500))
-        assertNull(gateway().fetchLadderSeasonStatus("7.1"))
+        val thrown = try {
+            gateway().fetchLadderSeasonStatus("7.1")
+            null
+        } catch (e: CloudException.Transport) {
+            e
+        }
+        assertNotNull("500 必须抛 Transport，不许吞成 null", thrown)
     }
 
+    /** `[]` = RPC 成功但没有行 ⇒ null（这是「没有」而不是「失败」）；非数组 = 协议变了 ⇒ 抛。 */
     @Test
-    fun ladderSeasonStatus_nonArrayOrEmptyBody_returnsNull() = runTest {
+    fun ladderSeasonStatus_nonArrayThrowsProtocolChanged_emptyArrayReturnsNull() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
-        assertNull(gateway().fetchLadderSeasonStatus("7.1"))
+        val thrown = try {
+            gateway().fetchLadderSeasonStatus("7.1")
+            null
+        } catch (e: CloudException.ProtocolChanged) {
+            e
+        }
+        assertNotNull("非数组响应必须抛 ProtocolChanged", thrown)
 
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
         assertNull(gateway().fetchLadderSeasonStatus("7.1"))

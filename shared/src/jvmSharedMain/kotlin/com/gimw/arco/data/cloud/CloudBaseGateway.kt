@@ -271,13 +271,18 @@ class CloudBaseGateway(
     override suspend fun fetchLadderSeasonStatus(seasonKey: String?): LadderSeasonStatus? = try {
         val body = buildJsonObject { seasonKey?.let { put("p_season", it) } }
         val element = executeRpc(RPC_LADDER_SEASON_STATUS, body, jwt = null, anonOnly = true)
-        val row = (element as? JsonArray)?.firstOrNull() as? JsonObject
-        row?.let(::mapLadderSeasonStatus)
+        // 🔴 2026-10-22（T11-c）：返回 null 的含义收窄为「RPC 成功但没有行」。
+        //    网络/HTTP/协议失败一律**抛出**，让调用方能区分「云服务连不上」与「服务端没有这个赛季」——
+        //    否则两种情况都退化成空态，又变成「故障伪装成没数据」（T2 的老毛病）。
+        val array = element as? JsonArray ?: throw CloudException.ProtocolChanged("ladder_season_status")
+        (array.firstOrNull() as? JsonObject)?.let(::mapLadderSeasonStatus)
     } catch (e: CancellationException) {
+        throw e
+    } catch (e: CloudException) {
         throw e
     } catch (e: Exception) {
         ArcoLog.w(TAG, "ladder season status failed", e)
-        null
+        throw CloudException.Transport(null)
     }
 
     /**
