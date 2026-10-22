@@ -123,6 +123,25 @@ class SyncOrchestrator internal constructor(
         }
     }
 
+    /**
+     * 手动刷新入口（T14）：强制全量本地同步 + **立即冲刷**刚排进 10min 合并窗口的云端上行。
+     *
+     * 🔴 背景（实测静默事故）：[UploadMerger.schedule] 是 debounce——每次 schedule 都重新计时，
+     *    持续刷新 ⇒ 窗口永不关闸 ⇒ 「下拉刷新了但云端一直没传」；且 [UploadMerger.flushNow]
+     *    此前在生产代码零调用方。本方法把「用户显式动作」与「事件驱动」分流：
+     *    事件驱动路径**保留** debounce 合并不变（防请求风暴），只有手动路径走这里立即上行。
+     * 🔴 接线位置在 AppGate（不归本改动）：主代理把 `launchSync(force = true)` 的手动路径换成调本方法。
+     */
+    suspend fun syncNow(
+        onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
+    ): SyncOutcome {
+        val outcome = sync(force = true, onCloudRestore)
+        // 本轮 runOnce 若开了备份，上行闭包刚被排进窗口 ⇒ 立即执行（无 pending 则空操作）。
+        // 放在 sync 返回之后 ⇒ 失败回执（CloudResultStore）在本方法返回前就已落盘，UI 刷新即可见。
+        UploadMerger.flushNow()
+        return outcome
+    }
+
     private suspend fun syncInternal(
         force: Boolean,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
@@ -531,7 +550,8 @@ class SyncOrchestrator internal constructor(
         // ── 端外天梯上报（方案 §2.2，2026-10-18 改挂点）──
         // 🔴 **必须留在同步主链路、不得再放回 UploadMerger 闭包内**。原因（实测事故）：
         //    UploadMerger 是 **debounce 不是 throttle**——每次 schedule 都 cancel 重启 delay，
-        //    窗口内进程一死（用户切走/杀后台）即静默丢弃，且生产代码里 flushNow 零调用方、无重试。
+        //    窗口内进程一死（用户切走/杀后台）即静默丢弃，且（当时）生产代码里 flushNow 零调用方、无重试。
+        //    （2026-10-22 T14 后手动路径已由 [syncNow] 接上 flushNow 立即冲刷；事件驱动仍走窗口。）
         //    结果「天梯分永远上不去」：代码上线当天线上 arco_ladder_scores 恒为 0 行。
         // 🔴 **不再以「合并上行成功」为前提**（原注释纪律①「备份失败就不上榜」**已作废**）：
         //    分数是**本地 matches 的确定性派生值**，与「战绩是否已推到云」是两件独立的事；
@@ -591,9 +611,17 @@ class SyncOrchestrator internal constructor(
                     // 🔴 天梯上报**已上移到本闭包之外**（见上方 recomputeRanks 之后），此处不再调用。
                 } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
                     // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
-                    ArcoLog.w(TAG, "Cloud upload failed: ${cloudResult.message}")
+                    // T11-a：回执照旧落 CloudResultStore；原因分类不另存字段——message 即固定文案，
+                    // 读取侧用 CloudResultStore.classifyFailure 反推（单一事实源，见 LastUpload.failReason）。
+                    ArcoLog.w(
+                        TAG,
+                        "Cloud upload failed: reason=" +
+                            CloudResultStore.classifyFailure(cloudResult.message) +
+                            " msg=${cloudResult.message}",
+                    )
                     cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message, code = cloudResult.code)
                 } else {
+                    // 🔴 Disabled（未登录/未启用）**不算失败**：不写回执、不分类，维持原样。
                     ArcoLog.w(TAG, "Cloud upload disabled")
                 }
             }
