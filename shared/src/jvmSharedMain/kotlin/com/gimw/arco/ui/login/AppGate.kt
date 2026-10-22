@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.data.auth.AuthHttp
 import com.gimw.arco.data.auth.AuthManager
+import com.gimw.arco.data.auth.CredentialState
 import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.auth.DeviceIdProvider
 import com.gimw.arco.data.keepalive.AutostartPreference
@@ -133,28 +134,43 @@ class GateViewModel : ViewModel() {
     private suspend fun refreshAccounts() {
         val keys = authManager.savedAccountKeys()
         val activeKey = authManager.activeAccountKey()
-        val creds = keys.mapNotNull { k ->
-            authManager.loadCredential(k)?.let { k to it }
+        // 🔴 T1-b：账号列表 = savedAccountKeys() **全集**，而不是「这次能解密的那部分」。
+        //    旧写法 keys.mapNotNull { loadCredential(k)?... } 会把「Keystore 暂时读不出来」的账号
+        //    整个从列表消失 —— 用户看到的不是「需要重新登录」，而是账号凭空少了一个。
+        val entries = keys.mapNotNull { k ->
+            when (val state = authManager.loadCredentialState(k)) {
+                is CredentialState.Ok -> AccountEntry(k, state.credential.gameUid, loggedIn = true)
+                is CredentialState.Unreadable ->
+                    // 索引里没有 UID ⇒ 老数据，无法显示「是哪个号」，按旧行为安全降级跳过。
+                    state.gameUid?.takeIf { it.isNotBlank() }
+                        ?.let { AccountEntry(k, it, loggedIn = false) }
+                CredentialState.Absent -> null
+            }
         }
         val profiles = local.listProfiles().associateBy { it.gameUid }
-        // 🔴 账号列表 = 仅「持有凭据」的账号（用户裁决 2026-10-13）：登出后该账号**立即从列表移除**；
+        // 🔴 账号列表 = 仅「本机存着凭据」的账号（用户裁决 2026-10-13）：主动登出后该账号**立即从列表移除**；
         //    其本地数据（matches / level_stats / profiles 均按 gameUid 索引）原样保留 ⇒ 重新登录同一
         //    gameUid 后自动套用，无需迁移。
         //    🔴 不再并入 profiles.keys —— 那会把已登出账号、乃至同玩者（peer）的资料也当成「账号」列出。
-        _accounts.value = creds.mapNotNull { (key, cred) ->
-            val uid = cred.gameUid ?: return@mapNotNull null
+        //    🔴 T1-b 补一条边界：**解密失败**不属于「主动登出」，密文还在盘上 ⇒ 账号留在列表，
+        //    用 ArcoAccount.loggedIn=false 表达「需重新登录」（本轮不新增字段）。
+        _accounts.value = entries.mapNotNull { entry ->
+            val uid = entry.gameUid ?: return@mapNotNull null
             val profile = profiles[uid]
             ArcoAccount(
                 gameUid = uid,
                 nickname = profile?.nickname,
                 avatarType = profile?.avatarType,
                 avatarThumbKey = profile?.avatarThumbKey,
-                loggedIn = true,
-                isCurrent = key == activeKey,
+                loggedIn = entry.loggedIn,
+                isCurrent = entry.key == activeKey,
                 lastSyncedAt = local.getSyncState(uid)?.lastSuccessAt,
             )
         }
     }
+
+    /** 列表刷新的中间事实：accountKey + 可读出的 UID + 凭据当前是否可用（T1-b）。 */
+    private data class AccountEntry(val key: String, val gameUid: String?, val loggedIn: Boolean)
 
     fun consumeOverlayKey(): String =
         reactivateUid?.let { "overlay_reactivate_$it" } ?: "overlay_add"
@@ -175,6 +191,9 @@ class GateViewModel : ViewModel() {
                 // 活跃账户已切换，探测缓存按 gameUid 独立，必跑该账号的探测；不做 token 预热。
                 launchSync(force = false)
             } else {
+                // 🔴 T1-b：走到这里可能是「真没这条凭据」，也可能是「密文在盘上但这次解不开」
+                //    （列表里它就是 loggedIn=false）。两种都走「引导重新扫码」，
+                //    🚫 绝不删密文、绝不把账号从列表抹掉 —— 重新登录只是覆盖同一条 accountKey。
                 reactivateUid = gameUid
                 _gateState.value = GateState.Main(true)
             }
@@ -288,76 +307,117 @@ class GateViewModel : ViewModel() {
      */
     fun syncNow() = launchSync(force = true)
 
-    private fun launchSync(force: Boolean) {
-        if (_syncState.value is SyncUiState.Running) return
+    /**
+     * 🔴 T15：同步进行中收到的刷新请求**不得静默丢弃**。
+     *
+     * 旧写法是「读到 Running 就直接 return」，让用户的「下拉刷新 / 立即同步 / 云端恢复」在上一轮
+     * 没跑完时凭空失效（点了没反应、也没有任何提示），体感就是「刷新坏了」。现在把请求并成挂起标志，
+     * 当前轮收尾时**最多补跑一次**并清标志 ⇒ 既不丢请求，也不会形成自激循环。
+     *
+     * 🔴 判据与置位都放在协程体内（紧跟 `Running()` 之前）：原代码的闸在 `launch` **之前**，
+     * 同一帧里连点两次都读到「非 Running」⇒ 各起一轮真同步。移进协程后，同一调度器上
+     * 「判 Running → 置 Running」是原子的，连点会被正确合并成一次挂起请求。
+     * 多次同类请求合并成 1 次；`force` 取并集（强刷语义不能被普通刷稀释）。
+     * 只在 viewModelScope（主调度器）里读写，无需额外同步。
+     */
+    private var pendingSyncRequested = false
+    private var pendingSyncForce = false
+    private var pendingRestoreRequested = false
+
+    private fun launchSync(force: Boolean, restore: Boolean = false) {
         viewModelScope.launch {
+            if (_syncState.value is SyncUiState.Running) {
+                pendingSyncRequested = true
+                pendingSyncForce = pendingSyncForce || force
+                if (restore) pendingRestoreRequested = true
+                return@launch
+            }
             // 🔴 2026-10-17 诊断埋点（用户报「立即同步出加载但无同步无报错」）：catch 原来吞异常零日志、
             // Failed 态在云端卡也无任何呈现 ⇒ 故障完全静默。先把入口/异常/结局三处都落到 stdout。
-            ArcoLog.i("AppGate", "launchSync: force=$force")
+            ArcoLog.i("AppGate", "launchSync: force=$force restore=$restore")
             val prevLastMs = when (val s = _syncState.value) {
                 is SyncUiState.Idle -> s.lastSuccessAtMs
                 is SyncUiState.Failed -> s.lastSuccessAtMs
                 else -> null
             }
             _syncState.value = SyncUiState.Running()
-            val outcome = try {
-                orchestrator.sync(force = force) { restored, total ->
-                    _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
+            try {
+                if (restore) {
+                    val outcome = try {
+                        orchestrator.restoreFromCloudManually { restored, total ->
+                            _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
+                        }
+                    } catch (e: Exception) {
+                        ArcoLog.e("AppGate", "restoreFromCloud threw: $e")
+                        CloudRestoreOutcome.Failed("unknown")
+                    }
+                    ArcoLog.i("AppGate", "restoreFromCloud outcome=${outcome.javaClass.simpleName}")
+                    when (outcome) {
+                        is CloudRestoreOutcome.Skipped -> reloadSyncIdle()
+                        is CloudRestoreOutcome.Merged -> reloadSyncIdle()
+                        is CloudRestoreOutcome.Failed -> {
+                            _syncState.value = SyncUiState.Failed(FailureKind.Retryable, prevLastMs)
+                        }
+                    }
+                    refreshAccounts()
+                } else {
+                    val outcome = try {
+                        orchestrator.sync(force = force) { restored, total ->
+                            _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
+                        }
+                    } catch (e: Exception) {
+                        ArcoLog.e("AppGate", "launchSync threw（原 catch 吞异常零日志）: $e")
+                        SyncOutcome.RetryableFailure("unknown", null)
+                    }
+                    ArcoLog.i("AppGate", "launchSync outcome=${outcome.javaClass.simpleName}")
+                    when (outcome) {
+                        is SyncOutcome.Throttled -> reloadSyncIdle()
+                        // 探测判「已是最新」：正常空闲，不报错、不踢登录（数据文档 §10.2）。
+                        is SyncOutcome.UpToDate -> reloadSyncIdle()
+                        is SyncOutcome.Success -> {
+                            _syncState.value = SyncUiState.Success(
+                                finishedAtMs = outcome.finishedAtMs,
+                                rowsInserted = outcome.rowsInserted,
+                                rowsFetched = outcome.rowsFetched,
+                            )
+                        }
+                        is SyncOutcome.RetryableFailure -> {
+                            _syncState.value = SyncUiState.Failed(FailureKind.Retryable, prevLastMs)
+                        }
+                        is SyncOutcome.DataFormatFailure -> {
+                            _syncState.value = SyncUiState.Failed(FailureKind.Format, prevLastMs)
+                        }
+                        is SyncOutcome.ReloginRequired -> {
+                            _gateState.value = GateState.Login
+                        }
+                    }
+                    if (outcome !is SyncOutcome.ReloginRequired) {
+                        refreshAccounts()
+                    }
                 }
-            } catch (e: Exception) {
-                ArcoLog.e("AppGate", "launchSync threw（原 catch 吞异常零日志）: $e")
-                SyncOutcome.RetryableFailure("unknown", null)
-            }
-            ArcoLog.i("AppGate", "launchSync outcome=${outcome.javaClass.simpleName}")
-            when (outcome) {
-                is SyncOutcome.Throttled -> reloadSyncIdle()
-                // 探测判「已是最新」：正常空闲，不报错、不踢登录（数据文档 §10.2）。
-                is SyncOutcome.UpToDate -> reloadSyncIdle()
-                is SyncOutcome.Success -> {
-                    _syncState.value = SyncUiState.Success(
-                        finishedAtMs = outcome.finishedAtMs,
-                        rowsInserted = outcome.rowsInserted,
-                        rowsFetched = outcome.rowsFetched,
-                    )
-                }
-                is SyncOutcome.RetryableFailure -> {
-                    _syncState.value = SyncUiState.Failed(FailureKind.Retryable, prevLastMs)
-                }
-                is SyncOutcome.DataFormatFailure -> {
-                    _syncState.value = SyncUiState.Failed(FailureKind.Format, prevLastMs)
-                }
-                is SyncOutcome.ReloginRequired -> {
-                    _gateState.value = GateState.Login
-                }
-            }
-            if (outcome !is SyncOutcome.ReloginRequired) {
-                refreshAccounts()
+            } finally {
+                drainPendingSync()
             }
         }
     }
 
-    fun restoreFromCloud() {
-        if (_syncState.value is SyncUiState.Running) return
-        viewModelScope.launch {
-            _syncState.value = SyncUiState.Running()
-            val outcome = orchestrator.restoreFromCloudManually { restored, total ->
-                _syncState.value = SyncUiState.Running(CloudRestore(restored, total))
-            }
-            when (outcome) {
-                is CloudRestoreOutcome.Skipped -> reloadSyncIdle()
-                is CloudRestoreOutcome.Merged -> reloadSyncIdle()
-                is CloudRestoreOutcome.Failed -> {
-                    val prevLastMs = when (val s = _syncState.value) {
-                        is SyncUiState.Idle -> s.lastSuccessAtMs
-                        is SyncUiState.Failed -> s.lastSuccessAtMs
-                        else -> null
-                    }
-                    _syncState.value = SyncUiState.Failed(FailureKind.Retryable, prevLastMs)
-                }
-            }
-            refreshAccounts()
-        }
+    /**
+     * 当前轮收尾时排空挂起请求（**最多补跑一次**：先清标志再起新一轮，故不可能自激循环）。
+     * 🔴 云端恢复优先：它是用户的显式动作，普通刷新可被顺带覆盖（force 合并），反向则等于丢请求。
+     */
+    private fun drainPendingSync() {
+        val restore = pendingRestoreRequested
+        val sync = pendingSyncRequested
+        if (!restore && !sync) return
+        pendingRestoreRequested = false
+        pendingSyncRequested = false
+        val force = pendingSyncForce
+        pendingSyncForce = false
+        launchSync(force = force || restore, restore = restore)
     }
+
+    /** 「从云端恢复」= 同一把闸、同一条队列（T15：进行中再点不丢，收尾补跑一次）。 */
+    fun restoreFromCloud() = launchSync(force = true, restore = true)
 
     fun toggleAutostart() {
         val target = !_autostart.value
