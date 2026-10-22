@@ -323,6 +323,37 @@
     `UpdateUiState.Failed(reason: UpdateFailReason)`，对话框按原因给不同正文。
     ⚠️ 三条正文文案**仍是占位**，已写 `TODO(i18n)` 注释待统一落 `strings.xml`。
 
+### T22 · 一次瞬时上行失败被永久钉在 UI 上：`UpToDate` 提前返回跳过了清失败代码（🔴 新增 · 2026-10-22 用户实测）
+- **现象（用户原话）**：「切账号这行字就会出现」（My 页「参与端外天梯」下方显示
+  「同步失败，请稍后重试（云请求失败）· N 分钟前」），且**不会自己消失**。
+- **根因（已在真机 `2162f16c` 复现并定位到代码）**：
+  1. `SyncOrchestrator.syncInternal` 的「无变化 ⇒ `return SyncOutcome.UpToDate`」**提前返回**，
+     永远到不了 `runOnce`；
+  2. 而「清陈旧失败」的代码（`cloudResult.message != MESSAGE_NOTHING_TO_UPLOAD || staleFailure`
+     ⇒ `record(ok=true)`）在 `runOnce` 里，且还在 `UploadMerger` 的 **10 分钟合并窗口闭包内**；
+  3. ⇒ 切号走 `launchSync(force=false)` ⇒ 探测无变化 ⇒ `UpToDate` ⇒ **清失败代码一次都没跑**；
+  4. ⇒ 手动下拉刷新走 `syncNow()`（`force=true`）⇒ 绕过探测进 `runOnce` ⇒ `flushNow()` 立即跑闭包 ⇒ 才清掉。
+     **这就是用户说的「刷新后才会正常」的机械解释。**
+- **实测证据（2026-10-22 21:21，设备 2162f16c）**：
+  `arco_cloud_result.xml` 里 `277195128#ok=false msg=云请求失败 at=20:55:00`，
+  而切到该账号的同步日志只有 `launchSync → token 失效自愈 → 换票成功 → outcome=G`（1.57s），
+  **没有任何 upload / restore 日志**，失败记录 `at` 时间戳始终不变 ⇒ 清失败代码从未执行。
+- **要做什么**：在 `UpToDate` 提前返回**之前**也清一次陈旧失败，
+  但**必须先证明云通道是通的**（复用切号时那次 `CloudAccess.probe`，JWT 命中缓存时零请求）；
+  证不明就不清，**绝不把真故障抹成正常**。
+- **状态**：✅ **已修复并在真机验证通过（2026-10-22 21:45，设备 `2162f16c`）**
+  改法：`SyncOrchestrator` 新增 `clearStaleCloudFailureIfChannelOk(gameUid)`，
+  在 `syncInternal` 的 `UpToDate` 提前返回**之前**调用。
+  门控链：`cloudBackupEnabled` ⇒ 记录确实是失败（排除 `skipped_never`/`skipped_not_due`）
+  ⇒ **`cloudChannelAvailable()` 探测通过**才 `record(ok=true)`；探测不过 ⇒ 保留，绝不抹真故障。
+  **真机证据**：
+  · 修复前 `arco_cloud_result.xml`：`277195128#ok=false msg=云请求失败 at=20:55:00`（钉了 50 分钟）；
+  · 修复后（同账号、重启 App）：`277195128#ok=true`，`at` 更新为 21:45，`#msg` 条目消失；
+  · logcat：`launchSync: force=false` →（无 upload/restore/probe-full 日志，确证走 UpToDate 分支）
+    → `ArcoSync: 陈旧云失败已清除：通道可用` → `outcome`，**全程 3.8 秒**；
+  · 截图：游玩页该账号数据完整展示，无错误态。
+  验证：双端编译 EXIT=0；`desktopTest` 461 项 0 失败。
+
 ---
 
 ## 🟢 可选

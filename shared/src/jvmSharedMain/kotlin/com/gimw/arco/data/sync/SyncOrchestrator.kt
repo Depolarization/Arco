@@ -142,6 +142,32 @@ class SyncOrchestrator internal constructor(
         return outcome
     }
 
+    /**
+     * 清掉「上一次上行失败」的留痕 —— 前提是**云通道此刻确实是通的**。
+     *
+     * 🔴 2026-10-22（T22）新增调用点：[syncInternal] 的 `UpToDate` 提前返回分支。
+     *    原实现只在 [runOnce] 的上行闭包里清，而那条路径要被 `force=true` 才走得到；
+     *    切号（`force=false` + 探测判无变化 ⇒ `UpToDate`）**永远走不到**，
+     *    于是失败记录钉死在 UI 上，用户看到的就是「切账号这行字就会出现」。
+     * 🔴 **必须先证明通道可用**：[cloudChannelAvailable] 复用切号时那次探测，
+     *    JWT 命中缓存时零请求；探测不过 ⇒ 直接保留（真故障不许被抹成正常）。
+     * 🔴 `skipped_never` / `skipped_not_due` 是「按设置没走云端」，不是失败，保持原样。
+     */
+    private suspend fun clearStaleCloudFailureIfChannelOk(gameUid: String) {
+        if (!settings.cloudBackupEnabled(gameUid).first()) return
+        val snapshot = cloudResults.snapshot(gameUid) ?: return
+        val isStaleFailure = !snapshot.ok &&
+            snapshot.message != CloudResultStore.MSG_SKIPPED_NEVER &&
+            snapshot.message != CloudResultStore.MSG_SKIPPED_NOT_DUE
+        if (!isStaleFailure) return
+        if (!cloudChannelAvailable()) {
+            ArcoLog.i(TAG, "陈旧云失败保留：通道探测未通过")
+            return
+        }
+        cloudResults.record(gameUid, ok = true, snapshot.uploadedMatches, message = null)
+        ArcoLog.i(TAG, "陈旧云失败已清除：通道可用")
+    }
+
     private suspend fun syncInternal(
         force: Boolean,
         onCloudRestore: ((restored: Int, total: Int) -> Unit)? = null,
@@ -225,7 +251,17 @@ class SyncOrchestrator internal constructor(
                 covered,
                 ArcoConstants.SYNC_MIN_INTERVAL_MS,
             )
-            if (!decision.runFull) return SyncOutcome.UpToDate
+            if (!decision.runFull) {
+                // 🔴 2026-10-22（T22，用户实测「切账号这行字就会出现」）：本路径**提前 return**，
+                //    到不了 [runOnce] 里「清陈旧失败」的那段代码 —— 于是一次瞬时上行失败会被
+                //    **永久**钉在 UI 上：切号只负责 reveal 它，手动强制刷新（force=true 才会进
+                //    runOnce + flushNow）才清得掉。这正是用户说的「刷新后才会正常」的机械解释。
+                //    修法：无变化也照样清，但**先证明云通道是通的**再清 —— [cloudChannelAvailable]
+                //    复用切号时那次探测（JWT 命中缓存时零请求）；证不明就不清，
+                //    绝不把真故障抹成正常。
+                clearStaleCloudFailureIfChannelOk(gameUid)
+                return SyncOutcome.UpToDate
+            }
             ArcoLog.i(TAG, "probe requests full sync: ${decision.reason}")
         }
 
