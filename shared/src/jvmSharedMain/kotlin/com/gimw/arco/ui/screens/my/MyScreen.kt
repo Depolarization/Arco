@@ -608,10 +608,15 @@ private fun AccountRow(
     isCurrent: Boolean,
     onSwitch: () -> Unit,
 ) {
+    // 🔴 T1-c（2026-10-22）：`loggedIn=false` = 密文在盘上但这次读不出来（Keystore 密钥丢失/损坏）。
+    //    这类账号**必须留在列表里**（数据层已保证），并且要一眼看出来是「要重登」而不是正常账号。
+    //    点击照旧走 switchAccount ⇒ AppGate 会置 reactivateUid 引导重新扫码，**绝不删密文**。
+    //    文案复用既有 login_expired_notice（「登录已失效，请重新扫码」），不新增用户可见文案。
+    val needsRelogin = !account.loggedIn
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !isCurrent, onClick = onSwitch)
+            .clickable(enabled = !isCurrent || needsRelogin, onClick = onSwitch)
             // 2026-10-17 实测反馈「加了上次同步后略显拥挤」⇒ 行内上下留白 10 → 12dp
             .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -628,6 +633,9 @@ private fun AccountRow(
                 Text(
                     it,
                     style = MaterialTheme.typography.titleMedium,
+                    // 需重登的账号昵称降级为次要色，与正常账号拉开差别
+                    color = if (needsRelogin) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -637,8 +645,15 @@ private fun AccountRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (needsRelogin) {
+                Text(
+                    stringResource(Res.string.login_expired_notice),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
-        if (isCurrent) {
+        if (isCurrent && !needsRelogin) {
             Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = stringResource(Res.string.account_current),
