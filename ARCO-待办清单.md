@@ -24,7 +24,7 @@
   2. 账号列表区分三态：正常 / 需重新登录 / 已登出；
   3. 切号失败时给出**具体原因**（凭据缺失 / 云端 401 / 网络），不要统一成「登录失效」。
 - **验证**：造一个 Keystore 密钥缺失的账号 → 列表仍显示该账号（灰色）→ 点击提示重新扫码，而不是消失。
-- **状态**：🟡 **数据层已完成（2026-10-22，commit 6b55aee / db50b78）**：
+- **状态**：✅ **已完成（2026-10-22，数据层 commit 6b55aee / db50b78，UI 见下方「UI 半边」）**：
   `CredentialState` 三态（Ok / Unreadable / Absent）；密钥缺失、payload 损坏、解密异常**一律不再删密文**；
   新增明文索引 `accountKey -> gameUid`（**只存 gameUid，绝不存 token**），使凭据不可读时仍能列出账号；
   `refreshAccounts` 改为遍历 `savedAccountKeys()` 全集，读不出的账号保留在列表、`loggedIn=false`。
@@ -111,7 +111,7 @@
   `has_function_privilege` 复测通过）。匿名实测：`7.1`→found=true/28 人；`7.2`→found=false/0 人；`null`→found=false
   且仍给出 `current_season_key=7.1`。
   🔴 **老的 `arco_ladder_ranking` 一字未改**（改返回列要 DROP+CREATE，会丢权限并留窗口期，收益不抵风险）。
-- **待做（客户端，解冻后）**：榜单为空时调一次 status → `season_found=false` 显示「该赛季榜单尚未同步」，
+- ~~**待做（客户端，解冻后）**~~（**已于 2026-10-22 完成，见下方状态**）：榜单为空时调一次 status → `season_found=false` 显示「该赛季榜单尚未同步」，
   `season_found=true` 才显示「本赛季暂无排名数据」；`current_season_key` 兼作 T9 的兜底赛季。
 - **状态**：✅ **服务端 + 客户端均已完成**（客户端 2026-10-22，commit cb5621c + ceb789e）：
   空榜按 `EmptyReason` 三分类 —— `NoSeasonData` / `SeasonNotSynced` / `ReallyEmpty`；
