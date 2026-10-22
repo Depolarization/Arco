@@ -104,4 +104,23 @@ class UploadMergerTest {
     fun `6 default window is the spec constant`() {
         assertEquals(10 * 60 * 1000L, com.gimw.arco.domain.sync.MERGE_UPLOAD_WINDOW_MS)
     }
+
+    @Test
+    fun `7 flushNow no-arg - runs the pending window work immediately and cancels the timer`() = runBlocking {
+        val runs = AtomicInteger()
+        UploadMerger.schedule(windowMs = 30_000L) { runs.incrementAndGet() }
+        assertTrue(UploadMerger.hasPending())
+        UploadMerger.flushNow()
+        assertEquals(1, runs.get())
+        assertFalse(UploadMerger.hasPending())
+        // 窗口已取消：30 秒后不会二次执行。
+        delay(400)
+        assertEquals(1, runs.get())
+    }
+
+    @Test
+    fun `8 flushNow no-arg - no pending is a no-op`() = runBlocking {
+        UploadMerger.flushNow()
+        assertFalse(UploadMerger.hasPending())
+    }
 }

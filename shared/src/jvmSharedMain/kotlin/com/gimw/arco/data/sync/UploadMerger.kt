@@ -70,6 +70,23 @@ object UploadMerger {
         runLock.withLock { work() }
     }
 
+    /**
+     * 手动冲刷（T14）：取消待执行的合并窗口，**立即执行当前 pending work**；无 pending ⇒ 空操作。
+     *
+     * 与 [flushNow] 带 work 的重载不同：本重载不注入新 work，只提前引爆**已排进窗口**的那一次
+     * （即 [com.gimw.arco.data.sync.SyncOrchestrator.syncNow] 里刚由 [schedule] 排入的上行闭包），
+     * 语义 = 「用户显式要求 ⇒ 不等 10 分钟，现在传」。
+     * 🔴 事件驱动路径（[schedule]）的 debounce 合并语义不变，不许改成每次立即上行。
+     */
+    suspend fun flushNow() {
+        val work = synchronized(stateLock) {
+            pendingJob?.cancel()
+            pendingJob = null
+            pendingWork.also { pendingWork = null }
+        } ?: return
+        runLock.withLock { work() }
+    }
+
     /** 仅供测试/诊断：当前是否还有未执行的窗口。 */
     fun hasPending(): Boolean = synchronized(stateLock) { pendingWork != null }
 
