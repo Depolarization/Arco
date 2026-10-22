@@ -354,11 +354,27 @@
   · 截图：游玩页该账号数据完整展示，无错误态。
   验证：双端编译 EXIT=0；`desktopTest` 461 项 0 失败。
 
+### T23 · 湖北 IP 事件（T5+T6）的两处同族残留修复（🔴 新增 · 2026-10-22 审计发现）
+- **背景**：T22 修完后，用户要求核对「湖北 IP 报告的问题是否完整修复」。审计发现两条根因
+  （T6 全局失败冷却串号 / T5 失败留痕永久钉住）**都已修好**，但各留一处同族残留：
+- **残留 1（已修）**：`SettingsPreferences` 的 `cloudBackupEnabled` / `ladderVisible` 对
+  「per-uid 键缺失」是**永久**回退到旧全局键 ⇒ 从旧版本升级后**新加**的账号会继承旧账号那两个开关的值。
+  **修法**：新增一次性消费标记 `legacy_global_consumed`；`AppGate` 启动时对**全部已保存账号**调
+  `claimLegacyGlobalForAll(uids)` 把值搬进各自自己的键并置位；两个 setter 也置位。
+  置位后全球键永久退出兜底，但**不清除全局键本身**（回滚老版本仍要能读出用户原档位）。
+  🔴 **必须覆盖全部账号**：第一版只搬活跃账号，真机 `strings` 发现非活跃账号（Oscuro）没有自己的
+  `cloud_backup_enabled_<uid>` 键，标记一置位它的设置就从「继承全局值」掉到「默认值」= 新回归。
+  已改为全账号迁移。判读：`backupEnabledFromLegacyInterval(null)` = true，与全局值一致 ⇒ 本机无可见变化。
+- **残留 2（已修）**：`shouldAnnounceCloudFailure` 的语义是「atMs 不同就提示」，注释明写
+  「换账号仍照常提示」⇒ 切号瞬间会闪一条「云端同步失败 · N 分钟前」（T22 之后记录 ~4s 被清，
+  但 Snackbar 已经弹了）。**修法**：新增 `sessionStartedAtMs` 闸，**只提示本进程内新发生的失败**；
+  历史失败交给卡片内常驻状态行承载。`CLOUD_SESSION_STARTED_AT_MS` 为进程级常量。
+- **状态**：✅ **代码已完成**；双端编译 + 单测见提交记录。
+  ⏳ 真机复验待做（连切 4 个号，确认既无状态行残留、也无 Snackbar 一闪）。
+
 ---
 
 ## 🟢 可选
-
-### T8 · 【已作废】周报 B1 兜底：`creator/home_info` 现拉 + 另存 stoken
 - **结论作废（2026-10-20 22:45）**：原计划让周报侧自己持有一份 stoken、复刻 `genAuthKey → ugc_token → home_info`
   链路来补昵称缺口。**用户否决**，理由充分：① 多一份登录凭据，安全面变大；② stoken 会过期，可用性差；
   ③ 桌面版登录态由 `AuthManager.ensureFreshToken` 自动续签、始终 usable，本来就能自己补。
