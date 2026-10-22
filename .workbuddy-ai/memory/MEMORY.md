@@ -52,7 +52,10 @@
   解冻后**恢复**：改客户端 `.kt`、编译、跑单测、本地 `git add`/`commit`、动真机（需点名设备）。
   🔴 **仍然绝对禁止**：`git push` / 建 tag 到 GitHub / 任何把源码送公网的路径（闭源红线，与冻结期无关）。
   冻结期状态机：进入=用户说「进入冻结期」；解除=用户说「解冻 / 开始下个版本」；**没写解冻就按冻结处理**。
-- 版本：**1.0.1 / versionCode 19 已正式发布**（Release `v1.0.1`，apk + windows zip；tag 指向运维线 `21fa834`，源码未泄露）。
+- 版本：**1.0.1 / versionCode 19 是在架正式版**（Release `v1.0.1`，apk + windows zip；tag 指向运维线 `21fa834`，源码未泄露）。
+  🟡 **1.0.2 / versionCode 26 已构建 + 真机冒烟通过，尚未发布**（`app-release.apk` 4,615,090，SHA-256 `7199adeb17228ab9`；
+  设备 `2162f16c`，C1–C5 全 PASS，FATAL/ANR 空）。发布前需补 Windows 绿色包 + `arco-update.json` + 打 tag，
+  全部要用户确认版本号后才做。🔴 `versionCode` 不要按 versionName 推算：1.0.1=24，内测递增到 25，1.0.2 取 26。
   1.0.0 / code 3 是上一正式版。版本登记与 changelog 见 `ARCO-版本与发布.md`。
 - 云侧：天梯分「可达上下界钳位」已上线 · 赛季表守卫已上线 · `arco_admin_upsert_season` 已上线（仅 service_role）· 更新清单 ECDSA 验签已上线且 `.sig` 已发布 · **天梯赛季状态接口 `arco_ladder_season_status` 已上线**（只读、anon 可调，区分「赛季未知」与「真空榜」，兼作客户端兜底赛季来源）· ✅ **`arco-auth` v6 已上线（线上 version 8）**：上游预算 22s→13s（＜客户端 readTimeout 20s，503 终于送得到客户端）· 错误码按「谁能修」分层（上游故障→503，不再误报「凭据失效」）· 失败不缓存 · auth_fail 带 uid_hash。**部署一律用 Supabase CLI**（MCP 工具的 files 数组参数不稳）；🟢 **PAT 已在 Windows 用户级环境变量 `SUPABASE_ACCESS_TOKEN`**（注册表 `HKCU\Environment`，非明文文件），新进程自动继承。详见 `ARCO-部署说明-arco-auth-v6.md`
 - 运维：`arco-season-sync` 已上线（run 48232937 success），与客户端上报双兜底

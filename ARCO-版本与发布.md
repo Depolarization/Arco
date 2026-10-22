@@ -36,10 +36,16 @@
 |---|---|---|---|---|---|
 | **1.0.0** | 3 | 2026-10-14 | `v1.0.0` | `Arco-1.0.0.apk` 4,345,247 | — |
 | **1.0.1** | **24** | **2026-10-20** | `v1.0.1`（待发布） | `Arco-1.0.1.apk` 4,614,734<br>`Arco-1.0.1-windows-x64.zip` 71,7xx,xxx | apk `9193defd120215b3`<br>zip `ad1840241d09cdbe` |
+| **1.0.2** | **26** | **2026-10-22（待发布）** | — | `app-release.apk` 4,615,090 | apk `7199adeb17228ab9` |
 
 - 1.0.1 的 release 页：https://github.com/Depolarization/Arco/releases/tag/v1.0.1
 - 1.0.1 对应 manifest：`arco-update.json` = `1.0.1 / 19 / force:false`，links 四条（android 2 + windows 2）。
 - **1.0.1 是当前唯一在架正式版**；1.0.0 仍可下载（tag 与资产都在）。
+- 🔴 **1.0.2 尚未发布**（2026-10-22 20:15 构建 + 真机冒烟通过，见 §冒烟记录）。
+  `versionCode` 取 **26** 而非 20/25：`app/build.gradle.kts` 在 1.0.1 发布后已递增到 25（内测包），
+  按「每次构建递增、永不回退」⇒ 26。**不要**按 versionName 的小数位推算 versionCode。
+  冒烟：设备 `2162f16c`（Redmi K30 5G / Android 10），C1–C5 全 PASS，FATAL/ANR 为空，证据在
+  `D:\Agent\tmp\arco-smoke-102\`。⚠️ Windows 包**尚未构建**，发布前需补 `packageGreenZip`。
 
 ### 各发布版本的主要内容（用户问到时直接答，不要猜）
 
