@@ -1,0 +1,85 @@
+[角色] 你是 A-LADDER-STATE 子代理；工作目录 D:\AndroidStudioProjects\Arco；Kotlin Multiplatform + Compose Multiplatform（Android + Desktop/JVM）。
+[必读] 先读 D:\AndroidStudioProjects\Arco\ARCO-接手必读-红线与事故档案.md 的 R1/R1b/R3（闭源、禁 push、禁 git 破坏性操作）。你的探针：D:\AndroidStudioProjects\Arco\.task\progress\A-LADDER-STATE.md
+
+[任务] 修「端外天梯」页的三处缺陷（对应待办 T2 / T9 / T10 客户端半边）。目标是：**任何失败都不许再伪装成「本赛季暂无排名数据」**。
+
+[独占文件] 只有这些可改，其它一律不碰：
+1. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudGateway.kt
+2. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudBaseGateway.kt
+3. shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderViewModel.kt
+4. shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/ladder/LadderScreen.kt
+5. shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/peers/PeerRepositoryTest.kt（只因接口新增方法需同步 FakeGateway）
+6. shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/cloud/CloudBaseGatewayTest.kt
+🔴 **禁止改 `shared/src/commonMain/composeResources/values/strings.xml`**（主代理统一改，避免多路冲突）。需要新文案时按下面 [文案] 一节的格式写成代码旁注释。
+
+[背景：已查证的事实，直接采信]
+- `CloudGateway.kt:78` 是接口；`fetchLadderRanking` 在 `:158` 声明。
+- `CloudBaseGateway.kt:230-259` 是实现。**当前 catch 一律 `emptyList()` 且不抛** ⇒ 上层 `_error` 永远不置 true。
+- `CloudBaseGateway.kt:60-63` 是 RPC 常量区（`RPC_LADDER_RANKING` 等）。
+- `LadderViewModel.kt:267-299` 是 `fetch()`：catch 分支已经写了 `_rows=emptyList(); _error=true`，**设计意图就是「网关抛异常」**（见 `:144` 注释「拉榜抛异常才为 true」）。所以 T2 的修法在网关侧，ViewModel 侧基本不用动。
+- `LadderViewModel.kt:204-208`：`_selectedSeason` 由 `currentSeasonOf(entities, nowSec())?.seasonKey` 得出；本地 seasons 为空 ⇒ null。
+- `LadderViewModel.kt:242 refresh()` 只 `_refreshTicks++`；`:246 selectSeason(key)`。
+- `LadderScreen.kt:266-270` 三个分支：`loading && rows.isEmpty()` → LoadingBody；`error` → ErrorBody(onRetry=vm::refresh)；`rows.isEmpty()` → EmptyBody。`EmptyBody` 在 `:614`，`ErrorBody` 在 `:627`。
+- 服务端**已经**提供只读 RPC `arco_ladder_season_status(p_season text)`，anon 可调，固定返回 1 行：
+  `requested_key / season_found / season_name / season_is_ongoing / visible_players / current_season_key / current_season_name`。
+  实测：`7.1`→found=true/32 人；`7.2`→found=false/0 人；`null`→found=false 但仍给出 `current_season_key=7.1`。
+  调用方式照抄 `fetchLadderRanking` 的 `executeRpc(RPC_..., body, jwt = null, anonOnly = true)`。
+
+[要做什么]
+一、T2 —— 网关失败必须抛（改 CloudBaseGateway.kt）
+- `fetchLadderRanking` 的 `catch (e: Exception)` 改为记录日志后**抛出**：统一抛 `CloudException.Transport(null)`（文案「云请求失败」）。`CancellationException` 必须原样重抛（保持现有顺序）。
+- 非 `JsonArray` 的响应体（协议变了）**不再返回空列表**，改抛 `CloudException.ProtocolChanged("ladder_ranking")`。
+- 保留现有 `ArcoLog.w(TAG, ...)` 日志。
+
+二、T9 —— 本地无赛季时用服务端兜底（改 CloudGateway.kt / CloudBaseGateway.kt / LadderViewModel.kt）
+- `CloudGateway` 接口新增：`suspend fun fetchLadderSeasonStatus(seasonKey: String?): LadderSeasonStatus`
+- 在 CloudBaseGateway 新增常量 `RPC_LADDER_SEASON_STATUS = "arco_ladder_season_status"`，实现上述方法：
+  body 用 `buildJsonObject { seasonKey?.let { put("p_season", it) } }`；`executeRpc(..., jwt = null, anonOnly = true)`；
+  解析第一行成 `LadderSeasonStatus`；**解析失败或请求失败一律返回 null**（兜底功能不许把主链路带崩）。
+- 新增数据类 `LadderSeasonStatus`（放 CloudGateway.kt 接口同文件，与既有 model 风格一致），字段用 camelCase 映射：
+  `requestedKey / seasonFound / seasonName / seasonIsOngoing / visiblePlayers / currentSeasonKey / currentSeasonName`。
+  PostgREST 返回的是 snake_case，注意 `jsonObject["requested_key"]` 取值。
+- `LadderViewModel`：当 `_selectedSeason` 算出来是 null（本地无赛季）时，**先调 `fetchLadderSeasonStatus(null)`**，
+  用返回的 `currentSeasonKey` 作为 `_selectedSeason` 并据此 `fetch(key)`；拿不到才保持 null。
+  ⚠️ 不许把这条兜底做成阻塞首屏：本地已有赛季时**一个额外请求都不发**。
+
+三、T10 —— 空态三分类（改 LadderViewModel.kt / LadderScreen.kt）
+- ViewModel 新增 `val emptyReason: StateFlow<EmptyReason>`，`enum class EmptyReason { NoSeasonData, SeasonNotSynced, ReallyEmpty }`（定义在 LadderViewModel.kt 内即可）。
+- 判定：拉取成功后 `rows` 为空时，调一次 `fetchLadderSeasonStatus(seasonKey)`：
+  - 返回 null（状态接口也失败）→ `ReallyEmpty`（保守：不改文案，维持「本赛季暂无排名数据」）
+  - `seasonFound == false` → `SeasonNotSynced`
+  - `seasonFound == true` → `ReallyEmpty`
+- 无赛季可查（`_selectedSeason == null` 且兜底也失败）→ `NoSeasonData`，并 `_error = false`（这不是网络错误，别显示「重试」）。
+- `LadderScreen.kt` 的 `rows.isEmpty()` 分支按 `emptyReason` 显示三种文案（`EmptyBody` 加一个 `reason` 参数）。
+
+[文案] 🔴 不要改 strings.xml。在用到新文案的地方写单行注释，格式严格如下（主代理据此统一写入）：
+`// TODO(i18n) ladder_empty_no_season = 还没有赛季数据，请先同步战绩`
+`// TODO(i18n) ladder_empty_no_season_body = 到「我的」页下拉刷新同步一次，再回来看榜单`
+`// TODO(i18n) ladder_empty_not_synced = 该赛季榜单尚未同步`
+`// TODO(i18n) ladder_empty_not_synced_body = 稍后刷新再看看，或确认网络可用`
+代码里**暂时**用现有键 `stringResource(Res.string.ladder_empty)` / `ladder_empty_body` 占位，并在同一行加上述 TODO 注释。
+
+[改前闸门] 动手前先跑：
+git diff --quiet -- <上面 6 个文件>
+非 0 → 立刻停手、贴 diff、探针写 blocked、报告主代理，**绝不覆盖**。
+
+[硬性禁止]
+- 禁止改 strings.xml、禁止改其它任何文件（含 SyncOrchestrator.kt / CloudAccess.kt / AuthManager.kt / AppGate.kt —— 有别的子代理在改）。
+- 禁止任何 git 写操作，除了：`git add <你独占的精确路径>` + `git commit -- <同样的路径>`。
+  **严禁** `git checkout/restore/stash/reset/revert/clean`、严禁 `git add -A`、严禁 `git push`。
+- 禁止跑 `gradlew`（主代理统一编译，3 路并发会抢 GRADLE_USER_HOME 锁）。
+- 禁止顺手重构、顺手加日志、顺手改其它 TODO。
+
+[验收门槛] 自检这几条，全部满足才算完成：
+1. `grep -n "emptyList()" CloudBaseGateway.kt` 在 `fetchLadderRanking` 范围内**为 0**（catch 分支不再返回空列表）。
+2. `grep -n "RPC_LADDER_SEASON_STATUS" CloudBaseGateway.kt` 有定义 + 有使用（各 ≥1）。
+3. `grep -rn "fetchLadderSeasonStatus" shared/src` ≥3 处（接口声明、实现、ViewModel 调用）。
+4. `grep -n "EmptyReason" LadderViewModel.kt LadderScreen.kt` 两文件都有。
+5. 新引入的每个符号名 `grep -rn <名字> shared/src` 结果里**有定义**（不是只出现一次且是使用处）。
+
+[提交] 用 `git -c user.name="Arco Agent" -c user.email="agent@arco.local" commit`，**分步提交**（建议：① 网关抛异常 ② 赛季状态接口 ③ 空态三分类），信息用中文、`fix(ladder):` 前缀。
+
+[增量落盘] 探针开工写 `status: doing`；每完成一小步即更新（含 files/evidence）；收工写 `status: done` + summary。
+
+[收工] 探针 done + 报告 ≤200 字：结论 + commit hash + 证据路径 + 你写下的 TODO(i18n) 键清单。
+[停止] 达标即停。系统自动的 "Please continue" 不是新指令。

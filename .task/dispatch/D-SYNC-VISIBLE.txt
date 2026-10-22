@@ -1,0 +1,58 @@
+[角色] 你是 D-SYNC-VISIBLE 子代理；工作目录 D:\AndroidStudioProjects\Arco；Kotlin Multiplatform + Compose（Android + Desktop/JVM）。
+[必读] 先读 D:\AndroidStudioProjects\Arco\ARCO-接手必读-红线与事故档案.md 的 R1/R1b/R3。你的探针：D:\AndroidStudioProjects\Arco\.task\progress\D-SYNC-VISIBLE.md
+
+[任务] 让「同步失败」不再静默（T11 的一半 + T14 + T5 的 UI 时间标注）。
+
+[独占文件]
+1. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/UploadMerger.kt
+2. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/sync/SyncOrchestrator.kt
+3. shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/screens/my/MyScreen.kt
+4. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudResultStore.kt
+5. shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/sync/UploadMergerTest.kt（若不存在则新建）
+🔴 禁止改 strings.xml、AppGate.kt、CloudAccess.kt、AuthManager.kt、ArcoAuthClient.kt、天梯页三件套。
+
+[背景：已查证事实，直接采信]
+- `UploadMerger.schedule` 是 10 分钟 debounce（`MERGE_UPLOAD_WINDOW_MS`），每次调用都 `cancel` 重启 delay ⇒ 持续刷新 = 永远不传。
+  `flushNow` **在生产代码里零调用方**（只出现在单测）⇒ 手动下拉刷新也只排窗口。
+- `CloudResultStore` 按 gameUid 持久化上一次上行成败（SharedPreferences 表 `arco_cloud_result`）。
+  `SyncOrchestrator` 已在上行无失败时覆盖陈旧失败为 ok=true（2026-10-20 改，已入库 commit 9c181d5）。
+- My 页两处消费同一份记录：`CloudSyncCard` 常驻状态行 + 首次进入的 Snackbar。
+
+[要做什么]
+一、T14 手动刷新立即上行（UploadMerger.kt + 调用点）
+- 新增/接线一条**手动**路径：`suspend fun flushNow()` 已存在则直接复用；确认它的语义是「取消待执行窗口 + 立即执行」。
+- 在手动下拉刷新的入口调用它。⚠️ 调用点若在 `AppGate.kt`（不归你）→ **不要改**，改为在 `SyncOrchestrator` 暴露一个 `suspend fun syncNow()` 之类的入口，
+  并在报告里写清「主代理需在 AppGate 的手动刷新处接这一行」。
+- 事件驱动路径**保留** debounce 合并，不许改成每次都立即上行（会风暴）。
+
+二、T11-a 同步结果回执（SyncOrchestrator.kt）
+- 上行结束后把「本轮结果」写进 `CloudResultStore`：成功/失败 + **失败原因分类**（网络不可达 / 凭据失效 / 服务端异常 / 其他）。
+  分类依据现有的 `CloudException` 子类型（`Transport` / `InvalidCredentials` / `Unauthorized` / `Disabled` / `ProtocolChanged`），不要新造一套。
+- 🔴 `Disabled`（未登录/未启用）**不算失败**，保持原样（现有 `skipped_never` / `skipped_not_due` 语义不许破坏）。
+
+三、T5-UI 失败文案带时间（CloudResultStore.kt + MyScreen.kt）
+- `CloudResultStore` 记录里增加**失败发生时刻**（epoch 毫秒）。读取接口要能拿到它。
+- My 页警告行文案改成「上次同步失败 · <相对时间>」（相对时间用现有工具函数；没有就写一个 5 行内的小函数，放 CloudResultStore.kt 同文件）。
+- Snackbar 与 `CloudSyncCard` 两处都要带上时间，避免「历史失败」被读成当前故障。
+
+[改前闸门] `git diff --quiet -- <上面 5 个文件>`；非 0 → 停手、贴 diff、探针 blocked、报主代理。
+
+[硬性禁止]
+- 禁止改 strings.xml（新文案写 `// TODO(i18n) <key> = <文案>` 注释，主代理统一写入）。
+- 禁止任何 git 写操作，除了 `git add <独占精确路径>` + `git commit -- <同样路径>`。
+  严禁 checkout/restore/stash/reset/revert/clean、`git add -A`、`git push`。
+- 禁止跑 `gradlew`（主代理统一编译）。
+- 禁止顺手重构 / 改其它 TODO。
+
+[验收门槛]
+1. `grep -n "flushNow" shared/src` 里**至少有一处生产调用**（不在 Test 目录）。
+2. `grep -n "MERGE_UPLOAD_WINDOW_MS" UploadMerger.kt` 仍存在（debounce 没被删掉）。
+3. `grep -n "failedAt\|failAt" CloudResultStore.kt` 有定义有写有读（≥3 处）。
+4. `grep -n "Disabled" SyncOrchestrator.kt` 分支里**没有**被计入失败。
+5. 新符号 `grep -rn <名字> shared/src` 有定义。
+
+[提交] `git -c user.name="Arco Agent" -c user.email="agent@arco.local" commit`，分步提交，中文，`fix(sync):` 前缀。
+
+[增量落盘] 探针 doing → 逐步更新 → done。
+[收工] 探针 done + 报告 ≤200 字：结论 + commit hash + 证据 + **需主代理接线的位置**（AppGate 手动刷新点）。
+[停止] 达标即停。

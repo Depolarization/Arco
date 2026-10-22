@@ -1,0 +1,93 @@
+[角色] 你是 C-CRED-GATE 子代理；工作目录 D:\AndroidStudioProjects\Arco；Kotlin Multiplatform（Android + Desktop/JVM）。
+[必读] 先读 D:\AndroidStudioProjects\Arco\ARCO-接手必读-红线与事故档案.md 的 R1/R1b/R3。你的探针：D:\AndroidStudioProjects\Arco\.task\progress\C-CRED-GATE.md
+
+[任务] 三件事：① T1 凭据解密失败**不得静默删账号**（数据层三态 + 列表不丢账号）；② T15 同步进行中重复刷新**不许静默丢弃**；③ T6 回归确认（已入库的按账号分区冷却）。
+
+[独占文件] 只有这些可改：
+1. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/auth/CredentialStore.kt
+2. shared/src/androidMain/kotlin/com/gimw/arco/data/auth/CredentialStore.android.kt
+3. shared/src/desktopMain/kotlin/com/gimw/arco/data/auth/CredentialStore.desktop.kt
+4. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/auth/AuthManager.kt
+5. shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/login/AppGate.kt
+6. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudAccess.kt
+7. shared/src/desktopTest/kotlin/com/gimw/arco/data/auth/DesktopCredentialStoreTest.kt
+8. shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/cloud/CloudAccessTest.kt
+🔴 **禁止改 `strings.xml`**、禁止改 `LadderViewModel/LadderScreen/CloudGateway/CloudBaseGateway/ArcoAuthClient/SyncOrchestrator/MyScreen`（有别的子代理/主代理在动）。
+
+[背景：已查证的事实，直接采信，不要再自行推断机制]
+- `CredentialStore.kt:18-43` 是接口（`accountKeyFor / activeAccountKey / setActiveAccount / savedAccountKeys / save / clearUgcToken / load / clear`）。`expect fun CredentialStore(...)` 在 `:53`。
+- **`accountKey` 是 UID 的哈希值，不可逆**（见 `CredentialStore.android.kt:96` 注释「哈希值，非明文 UID」）⇒ 凭据读不出来时**无法反推 gameUid**，这是 T1 必须补一个明文索引的原因。
+- `CredentialStore.android.kt:205-250` 的 `loadLocked()`：
+  - `:206` `val secretKey = existingKey(key)`；`:207-211` **`if (secretKey == null) { deleteEntries(key); return null }`** ← T1 的静默删除点
+  - `:222` `if (cred == null) deleteEntries(key)` ← 第二个删除点
+  - `:228-235` 解密异常分支**已经**不删（2026-10-19 改过），保持不动
+- `AppGate.kt:133-157` `refreshAccounts()`：`keys.mapNotNull { loadCredential(k)?.let { k to it } }` ⇒ 读不出就**整个账号消失**，且 `loggedIn` 恒为 true。
+- `AccountContract.kt:5-15` `ArcoAccount` 已有 `loggedIn: Boolean` 字段，**本轮不新增字段**，用 `loggedIn=false` 表达「需重新登录」。
+- `AppGate.kt:291-292` `launchSync`：`if (_syncState.value is SyncUiState.Running) return`；`:340` 还有一处同样的闸。两处都要改。
+- `CloudAccess.kt` 已改成按 UID 分区（`negativesByUid` / `probedUid` / `publishAvailability`），已在 commit `9c181d5` 入库。
+
+[要做什么]
+一、T1-a 凭据三态（CredentialStore 接口 + 两个平台实现）
+- 接口新增：
+  ```kotlin
+  sealed interface CredentialState {
+      data class Ok(val credential: StoredCredential) : CredentialState
+      data class Unreadable(val gameUid: String?, val reason: String) : CredentialState
+      data object Absent : CredentialState
+  }
+  suspend fun loadState(accountKey: String? = null): CredentialState
+  ```
+- **明文索引**：新增 `PREF_UID_PREFIX`，在 `save(credential)` 成功路径里同时写 `accountKey -> credential.gameUid`（gameUid 不是机密，UI 本来就要显示；**绝不写 cookie_token/stoken**）。
+  清除路径（`clear` / 用户主动登出）要一并删该索引；`deleteEntries` 里删。
+- android `loadState` 行为：
+  - 无密文 → `Absent`
+  - `existingKey == null` → **不删密文**，返回 `Unreadable(索引里的 gameUid, "keystore_key_lost")`
+  - `decodePayload == null` → **不删密文**，返回 `Unreadable(uid, "payload_corrupt")`
+  - 解密抛异常 → `Unreadable(uid, "decrypt_failed")`（不删）
+  - 成功 → `Ok(cred)`
+- `load()` 保持原签名与语义（读不到返回 null），内部改为走 `loadState`，**避免两套逻辑分叉**。
+- desktop 实现同样加 `loadState`（先读它的文件结构再动手，别照抄 android 的 prefs 代码）。
+
+二、T1-b 账号列表不再丢账号（AppGate.refreshAccounts）
+- 改为遍历 `savedAccountKeys()` **全集**：
+  - `Ok` → 现有逻辑，`loggedIn = true`
+  - `Unreadable` → **保留在列表**，`loggedIn = false`，gameUid 用 `state.gameUid`（索引）；索引为 null 时**跳过**（老数据没有索引，等同旧行为，安全降级）
+  - `Absent` → 跳过（真的没密文）
+- `switchAccount` 里若目标是 `Unreadable` 的账号：**不要**把它从列表删掉，走「提示需要重新扫码」路径（复用现有 `reactivateUid` 机制，`AppGate.kt:110 / 178`）。
+
+三、T15 同步闸不静默丢弃（AppGate.launchSync）
+- `:291-292` 与 `:340` 两处 `if (... is Running) return` 改为：置一个 `pendingSyncRequested` 标志（多次请求合并成 1 次），
+  当前轮 `finally` 里若该标志为真则**补跑一次**并清标志。**最多补跑一次**，不许形成循环。
+- 不新增 UI 文案（本轮只保证「点了不丢」）。
+
+四、T6 回归确认（原则上不改代码）
+- `grep -n "negativesByUid\|probedUid\|publishAvailability" shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/CloudAccess.kt` 必须都有；
+  若仍存在**全局单字段** `private var negative`（不带 ByUid）残留 → 修掉。
+- 在探针里记一行「T6 现状核对结果」。
+
+[改前闸门] 动手前先跑：
+git diff --quiet -- <上面 8 个文件>
+非 0 → 停手、贴 diff、探针写 blocked、报主代理，绝不覆盖。
+
+[硬性禁止]
+- 禁止改 strings.xml 与独占清单外的任何文件。
+- 禁止任何 git 写操作，除了 `git add <独占精确路径>` + `git commit -- <同样路径>`。
+  **严禁** checkout/restore/stash/reset/revert/clean、`git add -A`、`git push`。
+- 禁止跑 `gradlew`（主代理统一编译，多路并发会抢 GRADLE_USER_HOME 锁）。
+- 禁止顺手重构 / 顺手加日志 / 顺手改其它 TODO。
+- 🔴 索引里**只允许存 gameUid**，任何 token / cookie / stoken / accountId 一律不许落到明文 prefs。
+
+[验收门槛] 全部满足才算完成：
+1. `grep -c "deleteEntries" CredentialStore.android.kt` 的**每个调用点**都在「用户主动清除」语义里；`loadLocked` 函数体内 `deleteEntries` 出现次数 **= 0**。
+2. `grep -rn "loadState" shared/src` ≥4 处（接口声明 + android 实现 + desktop 实现 + 调用方）。
+3. `grep -n "PREF_UID_PREFIX" CredentialStore.android.kt` 有定义、有写、有删（≥3 处）。
+4. `grep -rn "pendingSyncRequested" AppGate.kt` ≥3 处（声明 / 置真 / 补跑清标志）。
+5. `grep -n "is Running) return" AppGate.kt` = 0 处。
+6. 新引入的每个符号名 `grep -rn <名字> shared/src` 结果里有定义。
+
+[提交] `git -c user.name="Arco Agent" -c user.email="agent@arco.local" commit`，**分步提交**（建议 ① 三态+索引 ② 列表不丢账号 ③ 同步闸排队），信息中文、`fix(auth):` / `fix(sync):` 前缀。
+
+[增量落盘] 探针开工 `status: doing`，每完成一小步即更新；收工 `status: done` + summary。
+
+[收工] 探针 done + 报告 ≤200 字：结论 + commit hash + 证据路径 + T6 核对结果。
+[停止] 达标即停。系统自动的 "Please continue" 不是新指令。

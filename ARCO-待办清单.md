@@ -24,7 +24,11 @@
   2. 账号列表区分三态：正常 / 需重新登录 / 已登出；
   3. 切号失败时给出**具体原因**（凭据缺失 / 云端 401 / 网络），不要统一成「登录失效」。
 - **验证**：造一个 Keystore 密钥缺失的账号 → 列表仍显示该账号（灰色）→ 点击提示重新扫码，而不是消失。
-- **状态**：待做（用户 2026-10-20 决定：再收集几天反馈后统一做）
+- **状态**：🟡 **数据层已完成（2026-10-22，commit 6b55aee / db50b78）**：
+  `CredentialState` 三态（Ok / Unreadable / Absent）；密钥缺失、payload 损坏、解密异常**一律不再删密文**；
+  新增明文索引 `accountKey -> gameUid`（**只存 gameUid，绝不存 token**），使凭据不可读时仍能列出账号；
+  `refreshAccounts` 改为遍历 `savedAccountKeys()` 全集，读不出的账号保留在列表、`loggedIn=false`。
+  ⏳ **待做（UI）**：账号列表把 `loggedIn=false` 渲染成灰色 + 「需重新登录」提示，点击走重新扫码（现复用 `reactivateUid`）。
 
 ### T5 · 陈旧的「云端同步失败」被永久钉在 UI 上，被用户读成「登录失效」
 - **现状**：`CloudResultStore`（SharedPreferences 表 `arco_cloud_result`）按 gameUid 持久化**上一次**上行的
@@ -41,8 +45,10 @@
   `skipped_never` / `skipped_not_due`（按设置没走云端，不是失败）保持原样。
 - **待做（UI）**：失败文案带**时间**（「上次同步失败 · 3 天前」），让「历史失败」不可能再被读成当前故障。
 - **验证**：让该账号失败一次（关网同步）→ 再打一局并同步成功 → My 页警告行消失。
-- **状态**：⚠️ **数据层源码已被未授权改动**（2026-10-20，冻结期内），用户裁定不回滚；
-  随下个版本一起评审后再决定是否保留。UI 时间标注未做。
+- **状态**：✅ **已完成（2026-10-22，commit 74ad47f / ae71d96）**：
+  `CloudResultStore` 记录增加失败时刻与原因分类，My 页两处呈现（常驻状态行 + Snackbar）
+  文案改为「上次同步失败 · <相对时间>」⇒ 历史失败不会再被读成当前故障。
+  （2026-10-20 的未授权改动已在解冻基线 commit 9c181d5 正式入库。）
 
 ---
 
@@ -55,7 +61,8 @@
 - **改法**：`negativesByUid: ConcurrentHashMap<String, Negative>` 按 UID 分区；`probe()` 认领
   `probedUid`，`availability` 只允许被「当前被探测的账号」改写。
 - **验证**：单测见 `CloudAccessTest`；真机：A 正常、B 造一次失败 → 切回 A 仍应可用。
-- **状态**：⚠️ **源码已被未授权改动**（2026-10-20，冻结期内），用户裁定不回滚；随下个版本一起评审。
+- **状态**：✅ **已入库并核对通过（2026-10-22，commit 9c181d5）**：
+  `negativesByUid` / `probedUid` / `publishAvailability` 均在位，全局单字段 `negative` 已无残留。
 
 ### T2 · `fetchLadderRanking` 吞异常成空列表（🔴 升级：它让所有榜单故障都长得像「没人上榜」）
 - **现状**：`CloudBaseGateway.fetchLadderRanking` 的 catch 一律 `emptyList()` ⇒ 真失败（断网/500）也显示「空榜」。
@@ -66,7 +73,10 @@
 - **改法**：区分「请求失败」与「确实为空」——失败要**抛**（或返回带错误态的结果），
   由 ViewModel 置 `_error`，UI 显示可重试的错误态；保留 `NoSource` 语义。
 - **验证**：断网进天梯页 ⇒ 必须显示错误态 + 重试按钮，而不是「本赛季暂无排名数据」。
-- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+- **状态**：✅ **已完成（2026-10-22，commit 00e9ae6）**：
+  `fetchLadderRanking` 失败一律抛出（`Transport(null)`），非数组响应抛 `ProtocolChanged("ladder_ranking")`，
+  不再返回空列表 ⇒ `LadderViewModel._error` 真正可达，UI 走 `ErrorBody`（可重试）。
+  单测：原 2 条「吞成空榜」用例改写为断言抛出，另新增 6 条。
 
 ### T9 · 天梯页在「本地无赛季数据」时不发请求、也无可用提示（🔴 新增）
 - **现状**：`LadderViewModel` 的拉取路径是 `if (key != null) fetch(key)`，而 `key` 来自
@@ -79,7 +89,10 @@
   2. 确实拿不到赛季时，空态文案改成「还没有赛季数据，请先同步战绩」而不是「本赛季暂无排名数据」；
   3. 天梯页不应依赖本地战绩同步是否成功才能看公共榜单。
 - **验证**：清空本地 seasons 表 → 进天梯页 ⇒ 要么能拉到榜单，要么给出「先同步」提示，绝不显示「暂无排名数据」。
-- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+- **状态**：✅ **已完成（2026-10-22，commit 00e9ae6 / cb5621c）**：
+  本地无赛季时调一次 `fetchLadderSeasonStatus(null)`，用 `current_season_key` 兜底选榜；
+  本地已有赛季时**零额外请求**（不阻塞首屏）。顺带修掉「无赛季 ⇒ 页面永远转圈」。
+  探针失败返回 null（永不抛），不影响主链路。
 
 ### T10 · 天梯查询键与服务端赛季键不一致时，服务端返回 200 + 空数组（客户端与服务端语义缺口）
 - **现状**：`arco_ladder_ranking` 对未知赛季键返回 **200 + []**（实测 `p_season='7.2'` → 0 行；
@@ -96,7 +109,10 @@
   🔴 **老的 `arco_ladder_ranking` 一字未改**（改返回列要 DROP+CREATE，会丢权限并留窗口期，收益不抵风险）。
 - **待做（客户端，解冻后）**：榜单为空时调一次 status → `season_found=false` 显示「该赛季榜单尚未同步」，
   `season_found=true` 才显示「本赛季暂无排名数据」；`current_season_key` 兼作 T9 的兜底赛季。
-- **状态**：服务端 ✅ / 客户端待做
+- **状态**：✅ **服务端 + 客户端均已完成**（客户端 2026-10-22，commit cb5621c + ceb789e）：
+  空榜按 `EmptyReason` 三分类 —— `NoSeasonData` / `SeasonNotSynced` / `ReallyEmpty`；
+  `strings.xml` 新增 `ladder_empty_no_season(_body)` 与 `ladder_empty_not_synced(_body)`，
+  三种「空」各用各的文案，不再共用「本赛季暂无排名数据」。
 
 ### T11 · 网络不通时后台同步**静默失败**，用户全程无感（🔴 升级：本条是 2026-10-21 客诉的真根因）
 - **实测案例（2026-10-20 23:50 ~ 2026-10-21，UID 282381192，1.0.1，OPPO Find X8 Ultra / ColorOS 16）**：
@@ -158,13 +174,21 @@
 - **要做什么**：手动刷新路径改走 `UploadMerger.flushNow`（立即执行并取消待执行窗口）；
   事件驱动路径保留 debounce 合并。
 - **验证**：下拉刷新后 3 秒内 `arco_matches` 出现新行；连续刷新 5 次仍只发 1 次上行（不风暴）。
-- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+- **状态**：✅ **已完成（2026-10-22，commit 839d83e / 900f8d5 / ceb789e）**：
+  `UploadMerger` 新增无参 `flushNow()`（取消合并窗口 + 立即执行已排队闭包）；
+  `SyncOrchestrator.syncNow()` 在 sync 之后立即 flushNow；
+  `AppGate.launchSync` 的 `force=true`（手动下拉刷新）改走 `syncNow()`，
+  事件驱动（`force=false`）仍走 `sync()` 保留 10 分钟 debounce 合并 ⇒ 不产生上行风暴。
+  ⏳ 真机验证待做（需点名设备）。
 
 ### T15 · `launchSync` 的 `Running` 闸静默丢弃重复刷新请求（🟠 新增）
 - **现状**：`AppGate.launchSync` 首行 `if (_syncState.value is SyncUiState.Running) return` ⇒
   同步进行中时用户再点刷新，**请求被静默丢弃且无任何提示**。
 - **要做什么**：改为排队合并（同一轮跑完后补跑一次）或给 UI「正在同步，请稍候」提示，不要静默 return。
-- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+- **状态**：✅ **已完成（2026-10-22，commit db50b78）**：
+  `pendingSyncRequested` / `pendingSyncForce` / `pendingRestoreRequested` 合并挂起请求，
+  `finally { drainPendingSync() }` 收尾补跑，且**先清标志再起新一轮** ⇒ 最多补跑一次、不可能自激循环；
+  云端恢复优先于普通刷新（反向等于丢请求）。`is SyncUiState.Running) return` 已全部消除。
 
 ### T16 · `arco-auth` 的**失败防重放缓存**把一次上游抖动钉住 60 秒（🟠 新增 · 服务端可做）
 - **现状**（线上 v5 源码核实）：`cacheSet(ck, { kind: "err", code })` —— **失败结果也进 60s 防重放缓存**。
