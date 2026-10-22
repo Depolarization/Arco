@@ -1,0 +1,84 @@
+[角色] 你是 B2-ERRCLASS 子代理（B-ERRCLASS 的第二棒，接手它的未完成部分）。工作目录 D:\AndroidStudioProjects\Arco。
+[必读] D:\AndroidStudioProjects\Arco\ARCO-接手必读-红线与事故档案.md 的 R1/R1b/R3。你的探针：D:\AndroidStudioProjects\Arco\.task\progress\B2-ERRCLASS.md
+[前任现状] B-ERRCLASS 已完成 **T3-a 并提交 commit `7b854ab`**（换票失败按 v6 短码分流，含 5 个新用例）。
+🔴 **严禁重做 T3-a**、严禁改它的分类逻辑，只在它之上补 T3-b 与 T13。
+
+[任务] 只做两件（前任已定位到确切缺口，本轮已授权所需文件）：
+① T3-b 检查更新失败要说真话；② T13 切号竞态下按目标 uid 定向取凭据。
+
+[独占文件]（比第一棒新增 3 个授权）
+1. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/update/UpdateChecker.kt ← **新增授权**
+2. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/auth/AuthManager.kt ← **新增授权（只许新增方法，不改既有方法体）**
+3. shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/update/UpdateContract.kt
+4. shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/update/UpdateDialogs.kt
+5. shared/src/jvmSharedMain/kotlin/com/gimw/arco/ui/login/AppGate.kt ← **只许改 447-470 的更新检查段**
+6. shared/src/jvmSharedMain/kotlin/com/gimw/arco/data/cloud/ArcoAuthClient.kt ← **只许改 `credentialSourceFromAuth`（约 :197 起）**
+7. shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/update/UpdateCheckerTest.kt
+8. shared/src/jvmSharedTest/kotlin/com/gimw/arco/data/cloud/ArcoAuthClientTest.kt
+🔴 禁止改 strings.xml、天梯页三件套、CredentialStore*、CloudAccess、SyncOrchestrator、UploadMerger、MyScreen、AboutScreen。
+
+[背景：本轮已由主代理亲自核实的事实，直接采信]
+- `UpdateResult` 定义在 **`data/update/UpdateChecker.kt:7`**（不是 UpdateApi.kt）。异常→`NoSource` 的收敛在 `UpdateChecker.kt:26-27 / 41-43 / 51`。
+  它能区分：`mirrorResult.exceptionOrNull() is ManifestSignatureException` vs `IOException`。
+- AppGate 的更新检查段真实位置：`requestUpdateCheck` :447、`runUpdateCheck` :451、`NoSource` 映射 :468。
+  **允许改动区间 = 447-470**，`launchSync` / `refreshAccounts` / `switchAccount` 一行都不许碰（第一波刚改过它们）。
+- `StoredCredential`（`AuthModels.kt:186-241`）**没有 cookieToken 字段**，只有 `stoken / stokenCookie / cookieString / accountId / gameUid`。
+- `cookie_token` 是 **现场从 stoken 派生** 的：`AuthManager.creatorCenterCookie(record: StoredCredential)`（`:897`，**private**）。
+  🔴 主代理已核实它**自包含**：入参就是 record，派生缓存按 `record.stokenCookie` 作键（换登录自动失效），
+  **不依赖活跃账号、不读 recordCache** ⇒ 按 key 定向派生是安全的。
+- `credentialSourceFromAuth(auth)`（`ArcoAuthClient.kt:197`）签名是 `suspend (String) -> ScanCredential?`，入参只有 gameUid、拿不到 accountKey。
+
+[要做什么]
+一、T3-b 检查更新失败说真话
+1. `UpdateChecker.kt`：把 `UpdateResult.NoSource` 拆成能区分原因的三态，例如
+   `data class NetworkFailure(val cause: Throwable?)` / `data object SignatureFailure` / `data object NoSource`。
+   判定依据用现有可得的异常类型（`ManifestSignatureException` → SignatureFailure；`IOException`/超时 → NetworkFailure；其余 → NoSource）。
+   ⚠️ 保留 `NoSource` 这个名字，避免其它调用点大改；新增的两个是**新分支**。
+2. `UpdateContract.kt`：`UpdateUiState.Failed` 改为 `data class Failed(val reason: UpdateFailReason) : UpdateUiState`，
+   新增 `enum class UpdateFailReason { Network, Signature, NoSource }`。
+3. `UpdateDialogs.kt`：`Failed` 分支按 reason 给不同正文（标题统一「检查更新失败」）。
+4. `AppGate.kt:447-470`：把三种 `UpdateResult` 映射成 `Failed(reason)`。
+   ⚠️ `AboutScreen.kt:74` 用 `is UpdateUiState.Failed` 消费，改成 data class 后仍编译通过，**不要去改它**。
+
+二、T13 定向取凭据
+1. `AuthManager.kt` **只新增**一个公开方法（不改任何既有方法体、不动 recordCache、不切活跃账号）：
+   ```kotlin
+   /** 按 accountKey 定向取「创作者中心」调用凭据；读不到凭据返回 null（不抛）。 */
+   suspend fun creatorCallCredentialFor(accountKey: String): CreatorCallCredential?
+   ```
+   实现：`loadCredential(accountKey)` 拿到 record → 复用现有 private `creatorCenterCookie(record)` 派生 →
+   按现有 `creatorCallCredential()` 的同一套字段组装 `CreatorCallCredential`（**照抄它的组装逻辑，不要自创**）。
+   🔴 若 `creatorCallCredential()` 的组装逻辑较长，优先把组装部分抽成一个 private 小函数供两者共用；
+   **但 `creatorCallCredential()` 的对外行为必须逐字不变**（它是活跃账号路径，动它风险最大）。
+2. `ArcoAuthClient.kt` 的 `credentialSourceFromAuth`：改为**按目标 gameUid 定向取**——
+   遍历 `auth.savedAccountKeys()`，对每个 key 调 `auth.loadCredential(k)`，命中 `cred.gameUid == gameUid` 时
+   用 `auth.creatorCallCredentialFor(k)` 取凭据返回；遍历完没有则返回 null（保持 null ⇒ `Disabled` 的既有语义）。
+   🔴 不许「先切活跃账号再取」——那正是要修的竞态。
+
+[文案] 禁止改 strings.xml。写注释：
+`// TODO(i18n) update_failed_network_body = 网络不可达，请检查网络后重试`
+`// TODO(i18n) update_failed_signature_body = 更新信息校验失败，请稍后重试或前往发布页下载`
+`// TODO(i18n) update_failed_nosource_body = 暂时无法获取更新信息，请稍后重试`
+代码里暂时复用现有 Failed 文案 + 同行 TODO。
+
+[改前闸门] `git diff --quiet -- <上面 8 个文件>`；非 0 → 停手、贴 diff、探针 blocked、报主代理。
+
+[硬性禁止]
+- 禁止重做 T3-a（`7b854ab` 已入库）；禁止改 `AboutScreen.kt`；禁止改 strings.xml 与清单外文件。
+- **AppGate 只许 447-470；ArcoAuthClient 只许 `credentialSourceFromAuth`；AuthManager 只许新增方法。**
+- 禁止 git 写操作（除 `git add <独占路径>` + `git commit -- <同样路径>`）；严禁 checkout/restore/stash/reset/revert/clean、`git add -A`、`git push`。
+- 禁止跑 `gradlew`（主代理统一编译）。
+
+[验收门槛]
+1. `grep -rn "UpdateFailReason" shared/src` ≥3 处（enum + Failed 参数 + Dialogs 分支）。
+2. `grep -c "UpdateResult.NoSource\|NetworkFailure\|SignatureFailure" UpdateChecker.kt` ≥3。
+3. `grep -n "creatorCallCredentialFor" shared/src --include=*.kt -r` ≥2（AuthManager 定义 + ArcoAuthClient 调用）。
+4. `grep -n "creatorCallCredential()" ArcoAuthClient.kt` **= 0**（不再依赖活跃账号）。
+5. `git diff AppGate.kt` 的 hunk **全部落在 447-470**；`git diff AuthManager.kt` **只有新增行**（无删除/修改行）。
+6. 新符号 `grep -rn <名字> shared/src` 有定义。
+
+[提交] `git -c user.name="Arco Agent" -c user.email="agent@arco.local" commit`，分步（① T3-b 三态 ② T13 定向取凭据），中文，`fix(cloud):` / `fix(update):` 前缀。
+
+[增量落盘] 探针 doing → 逐步 → done；若再遇阻塞，写 blocked + 确切缺口（像前任那样）。
+[收工] 探针 done + 报告 ≤200 字：结论 + commit hash + 证据 + TODO(i18n) 键清单。
+[停止] 达标即停。

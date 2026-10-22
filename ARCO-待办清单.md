@@ -164,7 +164,13 @@
   2. 或给 `reportLadderScores` 补上与 `setLadderVisibility` 同款的「串味闸」；
   3. `Disabled` 与「凭据无效」在 UI 上分开（现在 `Disabled` 也可能被读成「登录坏了」）。
 - **验证**：切号瞬间连点天梯/刷新；断言报分用的凭据属于目标账号；A 切 B 后 A 的失败不落到 B 头上。
-- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+- **状态**：✅ **已完成（2026-10-22，commit `b8f662b`）**
+  `AuthManager` 新增 `creatorCallCredentialFor(accountKey)`（**只新增 20 行、零删除**，不改既有方法体、
+  不动 recordCache、不切活跃账号）；`credentialSourceFromAuth` 改为遍历 `savedAccountKeys()` 按目标
+  gameUid 定向取凭据 ⇒ 切号竞态不再串号。
+  🔴 关键前提（已核实）：`creatorCenterCookie(record)` **自包含** —— 入参即 record，派生缓存按
+  `record.stokenCookie` 作键（换登录自动失效），不依赖活跃账号、不读 recordCache。
+  ⏳ 真机验证待做（需点名设备）。
 
 ### T14 · 手动下拉刷新不立即上行：`UploadMerger.flushNow` 生产零调用（🔴 新增）
 - **现状**：`UploadMerger.schedule` 是 **10 分钟 debounce**（`MERGE_UPLOAD_WINDOW_MS`），
@@ -284,7 +290,13 @@
 - **补充（2026-10-21 第二轮）**：实测发现**上游超时的请求根本没有进入 `function_edge_logs`**（全库零 503）
   ⇒ 客户端实际拿到的是**连接被重置 / 读取超时**，不是 HTTP 503 ⇒ 走 `Transport(null)`（文案「云请求失败」无 HTTP 码）。
   ⇒ 两条路径（503 vs 连接中断）文案不一致，客户端需统一为「上游暂时不可用，请稍后重试」。
-- **状态**：待做
+- **状态**：✅ **已完成（2026-10-22，commit `7b854ab` + `e2ea9ba`）**
+  · 云侧换票（`ArcoAuthClient`）：短码优先 —— `mihoyo_upstream_timeout` / `_unavailable` / `_bad_payload`
+    即便状态码是 4xx 也判 `Transport`；`game_uid_not_owned` 与其余 4xx（含 `mihoyo_credentials_rejected`）
+    仍判 `InvalidCredentials`；老短码 `mihoyo_verify_failed` 无新分支（兼容行为不变）。新增 5 个用例。
+  · 检查更新：`UpdateResult` 拆出 `NetworkFailure` / `SignatureFailure` / `NoSource`，
+    `UpdateUiState.Failed(reason: UpdateFailReason)`，对话框按原因给不同正文。
+    ⚠️ 三条正文文案**仍是占位**，已写 `TODO(i18n)` 注释待统一落 `strings.xml`。
 
 ---
 
