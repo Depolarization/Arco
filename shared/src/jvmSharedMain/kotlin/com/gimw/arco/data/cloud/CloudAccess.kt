@@ -19,6 +19,8 @@ import java.util.concurrent.ConcurrentHashMap
  * 3. **不重试风暴**：单飞 mutex + 失败冷却 [FAILURE_COOLDOWN_MS]；冷却期内复用上次真实失败，
  *    不再打 Edge Function。🔴 冷却必须在**拿到锁之后**复查：排队中的调用方早就通过了锁外那道判断，
  *    只查一次等于每个排队者各发一次请求。
+ *    🔴 冷却**按 gameUid 分区**（[negativesByUid]）：多账号下 A 的失败绝不能回放给 B，
+ *    否则会出现「服务端全 200、客户端却报登录失效」的幽灵故障。
  *    「未登录 / 凭据不可得」= [CloudException.Disabled] **不进冷却**
  *    （它一个请求都没发，登录完必须立刻恢复）。
  *
@@ -54,11 +56,24 @@ class CloudAccess(
     private val tokensByUid = ConcurrentHashMap<String, CloudToken>()
 
     /**
-     * 负缓存：异常 + 冷却截止时刻合成一个不可变对，整体加 `@Volatile` 换入换出。
-     * 拆成两个裸字段会出「读到新时刻配旧异常」，且锁外快路径根本看不见别的线程刚写的失败。
+     * 负缓存：**按 gameUid 分区**（异常 + 冷却截止时刻合成一个不可变对）。
+     *
+     * 🔴 2026-10-20 多账号事故：此前是**单个全局字段**，于是「B 账号换票失败」的冷却会原样回放给
+     * A 账号 —— A 一张请求都没发、服务端日志里全是 200，UI 却显示 B 那条「云登录凭据无效」/
+     * 「云请求失败」。实测证据：21:32（13:32 UTC）湖北 IP 连换 4 个账号，`arco-auth` 4 次全 200，
+     * 客户端仍报错 ⇒ 失败是**从别人那儿抄来的**。用 ConcurrentHashMap 让每个 UID 只看得见自己的失败。
+     *
+     * 值整体不可变（`Negative` 是 data class）⇒ 锁外快路径读到的一定是「完整的一对」，不会出现
+     * 「读到新时刻配旧异常」。键数量受账号数约束，不会无界增长。
+     */
+    private val negativesByUid = ConcurrentHashMap<String, Negative>()
+
+    /**
+     * 最近一次 [probe] 的账号。`availability` 是**单账号口径**的结论（UI 只显示当前账号那一条通道），
+     * 所以只有「被探测过的那个账号」有权改写它 —— 否则别的账号的后台失败会把当前账号的绿灯打灭。
      */
     @Volatile
-    private var negative: Negative? = null
+    private var probedUid: String? = null
 
     private val _availability = MutableStateFlow(false)
 
@@ -73,22 +88,22 @@ class CloudAccess(
         // 🔴 权威判定是下面拿到锁之后的复查：缺它时，并发调用方会全部越过锁外那道冷却、
         // 在 mutex 上排成一队各发一次换票请求（真机 3 连 POST 的根因）。
         liveToken(gameUid)?.let { return it }
-        rethrowCooldown()?.let { throw it }
+        rethrowCooldown(gameUid)?.let { throw it }
         return mutex.withLock {
             liveToken(gameUid)?.let { return it }
-            rethrowCooldown()?.let { throw it }
+            rethrowCooldown(gameUid)?.let { throw it }
             val credential = credentialSource?.invoke(gameUid) ?: throw CloudException.Disabled
             val fresh = try {
                 auth.fetchJwt(credential)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CloudException) {
-                recordFailure(e)
+                recordFailure(gameUid, e)
                 throw e
             }
             tokensByUid[gameUid] = fresh
-            negative = null
-            _availability.value = true
+            negativesByUid.remove(gameUid)
+            publishAvailability(gameUid, true)
             fresh
         }
     }
@@ -99,11 +114,12 @@ class CloudAccess(
      *
      * 🔴 这条口子只服务两处：网关 401 重放（能走到这儿说明上一张票是真取到的）、
      * 登出（登录后必须立刻可用）。冷却只在**拿不到票**时生效，两者不冲突。
+     * 🔴 只清 [gameUid] 自己那一条 —— 清别人的等于把别的账号的失败记录也一起抹掉。
      */
     override fun invalidate(gameUid: String) {
         tokensByUid.remove(gameUid)
-        negative = null
-        _availability.value = false
+        negativesByUid.remove(gameUid)
+        publishAvailability(gameUid, false)
     }
 
     /**
@@ -115,9 +131,12 @@ class CloudAccess(
      */
     suspend fun probe(gameUid: String?): Boolean {
         if (gameUid.isNullOrBlank()) {
+            probedUid = null
             _availability.value = false
             return false
         }
+        // 先认领「这条判定归谁」，再取票：取票过程中的成功/失败都由 publishAvailability 按本 UID 改写。
+        probedUid = gameUid
         val available = try {
             token(gameUid)
             true
@@ -138,16 +157,30 @@ class CloudAccess(
         return token.takeIf { it.expiresAtSec - REFRESH_SKEW_SEC > nowSec }
     }
 
-    private fun rethrowCooldown(): CloudException? {
-        val negative = negative ?: return null
+    private fun rethrowCooldown(gameUid: String): CloudException? {
+        val negative = negativesByUid[gameUid] ?: return null
         if (negative.failure is CloudException.Disabled) return null
         return negative.failure.takeIf { nowMs() < negative.untilMs }
     }
 
-    private fun recordFailure(e: CloudException) {
-        // Disabled 一个请求都没发，不算失败 ⇒ 清掉冷却，登录完立刻能用。
-        negative = if (e is CloudException.Disabled) null else Negative(e, nowMs() + FAILURE_COOLDOWN_MS)
-        _availability.value = false
+    private fun recordFailure(gameUid: String, e: CloudException) {
+        // Disabled 一个请求都没发，不算失败 ⇒ 清掉该 UID 的冷却，登录完立刻能用。
+        if (e is CloudException.Disabled) {
+            negativesByUid.remove(gameUid)
+        } else {
+            negativesByUid[gameUid] = Negative(e, nowMs() + FAILURE_COOLDOWN_MS)
+        }
+        publishAvailability(gameUid, false)
+    }
+
+    /**
+     * 只有「当前被探测的账号」能改写 [availability]。
+     * 从未探测过（[probedUid] 为 null）时按旧行为直接写，保持单账号场景零变化。
+     */
+    private fun publishAvailability(gameUid: String, available: Boolean) {
+        val probed = probedUid
+        if (probed != null && probed != gameUid) return
+        _availability.value = available
     }
 
     private data class Negative(val failure: CloudException, val untilMs: Long)

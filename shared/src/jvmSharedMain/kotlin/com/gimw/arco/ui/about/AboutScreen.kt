@@ -1,5 +1,6 @@
 package com.gimw.arco.ui.about
 
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
@@ -107,34 +111,48 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 }
             }
 
-            // ── 应用介绍补充：双版本 + 下载去处（2026-10-20 用户要求）──
+            // ── 应用介绍：定位 + 双版本 + 下载去处（2026-10-20 用户要求）──
             //    🔴 指向 **release 页**而不是直链：硬编码直链会让「不能检查更新的旧版」拿不到新地址，
             //       逐级升级链条断裂；release 页任何版本都能自己找到最新包。
-            //    🔴 只给「GitHub Releases 页面」加下划线+主色：链接只有一个，多了会和上一行「检查更新」抢注意力。
+            //    🔴 只给「GitHub Releases 页面」加下划线+主色，且必须让整段**自然流动换行**：
+            //       曾用 Row 并列三个 Text，各自独立折行 ⇒ 链接文字被拦腰折断、后半段被挤成右侧窄列（真机复现）。
+            //       正解 = 单个 AnnotatedString + ClickableText，链接只是段中一段样式。
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
             ) {
-                Row {
-                    Text(
-                        text = stringResource(Res.string.about_intro_platforms_a),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = stringResource(Res.string.about_intro_download_link),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        textDecoration = TextDecoration.Underline,
-                        modifier = Modifier.clickable { ArcoRuntime.platform.openUrl(ArcoConstants.ARCO_RELEASES_URL) },
-                    )
-                    Text(
-                        text = stringResource(Res.string.about_intro_platforms_b),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Text(
+                    text = stringResource(Res.string.about_intro_a),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(ArcoSpacing.xs))
+                val introMuted = MaterialTheme.colorScheme.onSurfaceVariant
+                val introLink = MaterialTheme.colorScheme.primary
+                val introA = stringResource(Res.string.about_intro_platforms_a)
+                val introLinkText = stringResource(Res.string.about_intro_download_link)
+                val introB = stringResource(Res.string.about_intro_platforms_b)
+                val (introText, linkRange) = remember(introA, introLinkText, introB, introMuted, introLink) {
+                    val b = AnnotatedString.Builder()
+                    b.withStyle(SpanStyle(color = introMuted)) { b.append(introA) }
+                    val linkStart = b.length
+                    b.withStyle(SpanStyle(color = introLink, textDecoration = TextDecoration.Underline)) {
+                        b.append(introLinkText)
+                    }
+                    val linkEnd = b.length
+                    b.withStyle(SpanStyle(color = introMuted)) { b.append(introB) }
+                    b.toAnnotatedString() to (linkStart until linkEnd)
                 }
+                ClickableText(
+                    text = introText,
+                    style = MaterialTheme.typography.bodySmall,
+                    onClick = { offset ->
+                        if (offset in linkRange) {
+                            ArcoRuntime.platform.openUrl(ArcoConstants.ARCO_RELEASES_URL)
+                        }
+                    },
+                )
             }
 
             Row(

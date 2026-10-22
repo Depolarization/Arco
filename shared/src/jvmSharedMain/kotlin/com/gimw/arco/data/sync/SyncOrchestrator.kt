@@ -568,7 +568,19 @@ class SyncOrchestrator internal constructor(
                     for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
                         local.markMatchesCloudSynced(gameUid, chunk)
                     }
-                    if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD) {
+                    // 🔴 2026-10-20 多账号事故：失败留痕是**持久化**的（SharedPreferences），而这里原本
+                    //    只在「真发了上行」时才覆盖它。于是「某账号失败过一次 → 之后一直没有新数据要传
+                    //    → NOTHING_TO_UPLOAD 被跳过 → 那条失败永远钉在 UI 上」，用户切到该账号就看到
+                    //    「云登录凭据无效」，读成登录失效，反复切号反复复现。
+                    //    实测：21:32（13:32 UTC）该用户连换 4 个账号，`arco-auth` 4 次全 200、零 401。
+                    //    ⇒ 只要本轮上行没有失败，就必须把**陈旧失败**覆盖掉。
+                    //    `skipped_never` / `skipped_not_due` 是「按设置没走云端」，不是失败，保持原样。
+                    val staleFailure = cloudResults.snapshot(gameUid)?.let { last ->
+                        !last.ok &&
+                            last.message != CloudResultStore.MSG_SKIPPED_NEVER &&
+                            last.message != CloudResultStore.MSG_SKIPPED_NOT_DUE
+                    } == true
+                    if (cloudResult.message != CloudBaseGateway.MESSAGE_NOTHING_TO_UPLOAD || staleFailure) {
                         cloudResults.record(gameUid, ok = true, cloudResult.uploadedMatches, message = null)
                     }
                     // 只有真跑通才推进「上次云端同步」计时起点；失败不推进，下次仍按到期处理。
@@ -744,7 +756,13 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun ensureRanksComputed(gameUid: String) {
         try {
-            if (local.listTierScores(gameUid).isNotEmpty()) return
+            val rows = local.listTierScores(gameUid)
+            // 🔴 2026-10-20 真机/桌面复测（Windows 1.0.1）：早退条件必须排除「旧键残留」。
+            //    原来只要表里有行就 return，而清理旧键的代码在 recomputeRanks 里面
+            //    ⇒ 旧键行永远清不掉，段位页「历届赛季」出现两行查不到名字的「—」。
+            //    修法：存在含 `-` 的旧键行时**强制重算一次**（重算开头会先删旧键再按新键重建）。
+            val hasLegacyKey = rows.any { it.seasonKey.contains('-') }
+            if (rows.isNotEmpty() && !hasLegacyKey) return
             recomputeRanks(gameUid, System.currentTimeMillis())
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

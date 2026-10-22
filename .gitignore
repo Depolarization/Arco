@@ -91,3 +91,6 @@ tcb_custom_login.json
 # 验收证据（dump xml / 采样 json）：可再生产物且可能含账号 PII ⇒ 不入库
 .task/**/*.xml
 .task/**/*.json
+
+# Supabase CLI 本地临时目录（不入库）
+supabase/.temp/

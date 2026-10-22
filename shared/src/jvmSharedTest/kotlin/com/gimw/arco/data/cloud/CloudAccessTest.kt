@@ -213,6 +213,47 @@ class CloudAccessTest {
         assertEquals("u261958215", other.uid)
     }
 
+    /**
+     * 🔴 2026-10-20 多账号事故回归：失败冷却必须**按账号**隔离。
+     *
+     * 旧实现是一条全局 `negative`：B 账号换票失败后 60s 内，A 账号 `token()` 在锁外就被
+     * 那道冷却直接挡回，抛的是 **B 的**异常 ⇒ 服务端日志里 A 一张请求都没有（全 200），
+     * 客户端却显示「云登录凭据无效」/「云请求失败」。用户据此判定「切号全部登录失效」。
+     */
+    @Test
+    fun failureCooldown_isPartitionedPerGameUid_otherAccountsStayUsable() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.InvalidCredentials(401)))
+        val cloud = access(auth, Clock())
+
+        val firstFailure = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
+        assertTrue(firstFailure.toString(), firstFailure is CloudException.InvalidCredentials)
+        assertEquals(1, auth.calls)
+
+        // B 账号：必须真的发一次请求并拿到自己的票，绝不能被 A 的冷却挡住
+        auth.result = Result.success(CloudToken("jwt-ok", "u261958215", EXPIRES_AT_SEC))
+        val other = cloud.token("261958215")
+        assertEquals("B 的影子请求必须真的打到 Edge Function", 2, auth.calls)
+        assertEquals("u261958215", other.uid)
+
+        // A 自己的冷却依旧有效：一次都不许再打
+        val again = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
+        assertTrue(again.toString(), again is CloudException.InvalidCredentials)
+        assertEquals(2, auth.calls)
+    }
+
+    /** 别的账号在后台失败，不得把当前账号的「通道可用」绿灯打灭（否则 UI 显示死通道）。 */
+    @Test
+    fun availability_isNotClobberedByAnotherAccountsFailure() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        assertTrue(cloud.probe(GAME_UID))
+        assertTrue(cloud.cachedAvailable())
+
+        auth.result = Result.failure(CloudException.Transport(503))
+        runCatching { cloud.token("261958215") }
+        assertTrue("别的账号失败不得改写当前账号的判定", cloud.cachedAvailable())
+    }
+
     @Test
     fun credentialSource_firstOneWins() = runTest {
         val auth = FakeAuth()

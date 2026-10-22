@@ -1,8 +1,14 @@
 # Arco · 待办清单
 
-> **唯一待办台账。** 新增事项先写进来再动手；做完移到底部「已完成」并注明版本/commit。
+> **唯一待办台账。** 新增事项先写进来再动手；做完移到底部「已完成」并注明版本/日期（**不写 commit**，本工程禁提交）。
 > 优先级：🔴 必修（影响可用性/数据正确） · 🟠 该修（体验/健壮性） · 🟢 可选（打磨）
 > 维护纪律：**不做口头待办**——没写进这里的等于不存在。
+>
+> 🟢 **当前状态：已解冻**（用户 2026-10-22 17:03「解冻。加载技能qoder-cli-ops，开始派单执行代办清单」）。
+> 解冻后：本清单的条目**可以落 `.kt`**、可以编译/跑单测、可以**本地** `git add`/`commit`。
+> 🔴 **仍然绝对禁止**：`git push`、建 tag 到 GitHub、任何把源码送公网的路径（闭源红线，与冻结期无关）。
+> 冻结期口径留档：用户 2026-10-20 22:00 宣布进入冻结期，期间客户端改动只写本文件、不编译不 commit。
+> 授权边界与事故档案见 `ARCO-接手必读-红线与事故档案.md`。
 
 ---
 
@@ -20,20 +26,255 @@
 - **验证**：造一个 Keystore 密钥缺失的账号 → 列表仍显示该账号（灰色）→ 点击提示重新扫码，而不是消失。
 - **状态**：待做（用户 2026-10-20 决定：再收集几天反馈后统一做）
 
+### T5 · 陈旧的「云端同步失败」被永久钉在 UI 上，被用户读成「登录失效」
+- **现状**：`CloudResultStore`（SharedPreferences 表 `arco_cloud_result`）按 gameUid 持久化**上一次**上行的
+  成败；`SyncOrchestrator` 只在上行「真跑了」时才用 `ok=true` 覆盖它。若某账号失败过一次、之后一直
+  没有新数据要传（`uploadNew` 返回 `NOTHING_TO_UPLOAD`），那条失败**永远不会被清掉**。
+  My 页两处消费同一份记录：`CloudSyncCard` 常驻状态行 + 首次进入的 Snackbar ⇒ 每次切到该账号都复现。
+- **实证（2026-10-20 21:32 湖北 IP 事件）**：`arco_usage_daily` 显示 13:32 UTC 有 4 个不同账号掩码
+  依次换票成功、`arco-auth` 零非 2xx；而当日最后一次真失败在 12:49 UTC（20:49 CST）。
+  ⇒ **20:49 真失败一次 → 21:32 重新鉴权已成功 → 但失败留痕没被覆盖 → 用户仍看到旧错误**
+  ⇒ 用户判断「还是不行」，服务端与登录态其实都已经正常。
+- **影响**：用户误以为账号登录态坏了、去反复重扫/重装；实际数据同步是好的。多账号用户尤其明显
+  （大号有成功记录就不显示，只有「上次失败过且之后没新数据」的那个号显示）。
+- **已做（源码）**：`SyncOrchestrator` 上行无失败时若发现陈旧失败记录即覆盖为 `ok=true`；
+  `skipped_never` / `skipped_not_due`（按设置没走云端，不是失败）保持原样。
+- **待做（UI）**：失败文案带**时间**（「上次同步失败 · 3 天前」），让「历史失败」不可能再被读成当前故障。
+- **验证**：让该账号失败一次（关网同步）→ 再打一局并同步成功 → My 页警告行消失。
+- **状态**：⚠️ **数据层源码已被未授权改动**（2026-10-20，冻结期内），用户裁定不回滚；
+  随下个版本一起评审后再决定是否保留。UI 时间标注未做。
+
 ---
 
 ## 🟠 该修
 
-### T2 · `fetchLadderRanking` 把异常吞成空列表
+### T6 · `CloudAccess` 失败冷却跨账号串扰（源码已修，待发版）
+- **现状**：失败冷却 `negative` 是**单个全局字段**，不是按 `gameUid` 分区 ⇒ B 账号换票失败的冷却会
+  原样回放给 A 账号：A 一个请求都没发、服务端日志全 200，UI 却显示 B 那条「云登录凭据无效」/
+  「云请求失败」。同理 `recordFailure` 会把别的账号后台失败写成当前账号的「通道不可用」。
+- **改法**：`negativesByUid: ConcurrentHashMap<String, Negative>` 按 UID 分区；`probe()` 认领
+  `probedUid`，`availability` 只允许被「当前被探测的账号」改写。
+- **验证**：单测见 `CloudAccessTest`；真机：A 正常、B 造一次失败 → 切回 A 仍应可用。
+- **状态**：⚠️ **源码已被未授权改动**（2026-10-20，冻结期内），用户裁定不回滚；随下个版本一起评审。
+
+### T2 · `fetchLadderRanking` 吞异常成空列表（🔴 升级：它让所有榜单故障都长得像「没人上榜」）
 - **现状**：`CloudBaseGateway.fetchLadderRanking` 的 catch 一律 `emptyList()` ⇒ 真失败（断网/500）也显示「空榜」。
+  更糟的是它**不抛异常** ⇒ `LadderViewModel.fetch` 的 `_error = true` 分支形同虚设 ⇒
+  `LadderScreen` 的 `error -> ErrorBody(重试)` 永远走不到，只剩 `rows.isEmpty() -> EmptyBody`。
 - **影响**：故障被伪装成「没人上榜」，排查困难（本次「天梯空榜」事故就是这样被掩盖的）。
-- **改法**：区分「请求失败」与「确实为空」，失败走错误态；保留 `NoSource` 语义。
-- **状态**：待做
+  用户描述的「无法拉取排行榜、刷新无效、一直显示本赛季暂无排名数据」= 这一个缺陷的典型症状。
+- **改法**：区分「请求失败」与「确实为空」——失败要**抛**（或返回带错误态的结果），
+  由 ViewModel 置 `_error`，UI 显示可重试的错误态；保留 `NoSource` 语义。
+- **验证**：断网进天梯页 ⇒ 必须显示错误态 + 重试按钮，而不是「本赛季暂无排名数据」。
+- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+
+### T9 · 天梯页在「本地无赛季数据」时不发请求、也无可用提示（🔴 新增）
+- **现状**：`LadderViewModel` 的拉取路径是 `if (key != null) fetch(key)`，而 `key` 来自
+  `currentSeasonOf(本地 seasons 表)`。本地 seasons 为空 ⇒ `key = null` ⇒ **一个请求都不发**，
+  页面直接空态；`refresh()` 只 bump `_refreshTicks`，`key` 仍是 null ⇒ **刷新完全无效**。
+- **影响**：新装/同步失败/首次抓取失败的玩家永远看不到榜单，且没有任何提示指向原因。
+- **改法**：
+  1. 本地无赛季时，先用**服务端当前赛季**兜底 —— 服务端已提供 `arco_ladder_season_status` 的
+     `current_season_key`（`7.1` 霄练赛季），客户端调一次即可拿到；
+  2. 确实拿不到赛季时，空态文案改成「还没有赛季数据，请先同步战绩」而不是「本赛季暂无排名数据」；
+  3. 天梯页不应依赖本地战绩同步是否成功才能看公共榜单。
+- **验证**：清空本地 seasons 表 → 进天梯页 ⇒ 要么能拉到榜单，要么给出「先同步」提示，绝不显示「暂无排名数据」。
+- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+
+### T10 · 天梯查询键与服务端赛季键不一致时，服务端返回 200 + 空数组（客户端与服务端语义缺口）
+- **现状**：`arco_ladder_ranking` 对未知赛季键返回 **200 + []**（实测 `p_season='7.2'` → 0 行；
+  `p_season='7.1-霄练赛季'` → 28 行，说明归一化生效）。客户端据此显示「空榜」，
+  与「这个赛季真没人上榜」**在协议层不可区分**。
+- **风险来源**：客户端的赛季键来自「版本更新说明」公告里的版本号（`SeasonCapture`：`seasonKey = versionLabel`），
+  服务端的键来自 `arco_seasons`（每日 `arco-season-sync` workflow 同步）。
+  两者来源不同、刷新节奏不同 ⇒ 短窗口内可能对不上（本次排查未发现实例，窗口报错都是 7.1 旧键）。
+- **✅ 服务端部分已完成（2026-10-20）**：新增只读 RPC **`arco_ladder_season_status(p_season text)`**，
+  固定返回 1 行：`requested_key / season_found / season_name / season_is_ongoing / visible_players /
+  current_season_key / current_season_name`；anon/authenticated 可调（已 `revoke from public` 后按角色显式授权，
+  `has_function_privilege` 复测通过）。匿名实测：`7.1`→found=true/28 人；`7.2`→found=false/0 人；`null`→found=false
+  且仍给出 `current_season_key=7.1`。
+  🔴 **老的 `arco_ladder_ranking` 一字未改**（改返回列要 DROP+CREATE，会丢权限并留窗口期，收益不抵风险）。
+- **待做（客户端，解冻后）**：榜单为空时调一次 status → `season_found=false` 显示「该赛季榜单尚未同步」，
+  `season_found=true` 才显示「本赛季暂无排名数据」；`current_season_key` 兼作 T9 的兜底赛季。
+- **状态**：服务端 ✅ / 客户端待做
+
+### T11 · 网络不通时后台同步**静默失败**，用户全程无感（🔴 升级：本条是 2026-10-21 客诉的真根因）
+- **实测案例（2026-10-20 23:50 ~ 2026-10-21，UID 282381192，1.0.1，OPPO Find X8 Ultra / ColorOS 16）**：
+  症状 = 端外天梯一直「本赛季暂无排名数据」，刷新无效，重登+重装无效。
+  玩家的「切换赛季」对话框**一条都没有** ⇒ 本地 `seasons` 表 0 行 ⇒ `_selectedSeason=null`
+  ⇒ `if (key != null) fetch(key)` **一个请求都不发** ⇒ 服务端侧零请求、云端零记录、34 小时内从未换票成功。
+  **最终定性（用户实测）**：挂**日本东京节点代理** + 首页下拉刷新 ⇒ 同步成功 ⇒ 玩家当即出现在排行榜上。
+  ⇒ **根因 = 网络不通；放大器 = 客户端把失败静默吞掉**。
+- **为什么必须改（这是我们的锅，不是玩家的）**：
+  1. 同步在后台失败**没有任何提示**，用户看到的是「没数据」而不是「网络不通」；
+  2. 玩家为修这个问题**重登 + 重装**（两件事都无效，还把本地库清空 ⇒ 反而更稳定地落在空榜状态）；
+  3. 客户端不落日志文件（安卓侧只走 logcat），远程玩家给不了日志 ⇒ 我们只能靠「服务端有没有流量」反推，
+     这次排查从 23:24 到 00:20 才定性。
+- **加固内容（解冻后实施）**：
+  1. **后台自动同步失败要可见**：首页/「我的」页给明确状态（网络不可达 / 凭据失效 / 服务端异常），不再静默；
+  2. **手动下拉刷新要给出结果**：跑完必须回执「已同步 / 同步失败（原因）」，并给一个「重试」出口
+     （玩家已验证「开代理 + 首页下拉刷新」是有效解法，但**必须让他知道这次有没有成功**）；
+  3. **云通道连通性自检**：进天梯页/「我的」页时探一次，失败直接显示「云服务暂时不可达」；
+  4. **空榜/失败时把诊断信息上报服务端**（是否有本地赛季、请求发没发、HTTP 状态、失败分类），
+     这样下次远程客诉能**直接查**，不用再靠「服务端有没有流量」反推；
+  5. **端外天梯页在本地无赛季时给明确提示**（见 T9），别再显示「本赛季暂无排名数据」；
+  6. **关于页写明网络要求**（见 T12），给用户自助路径。
+- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+
+### T12 · 关于页「云端数据说明」新增网络要求小节（🔴 新增）
+- **背景**：2026-10-21 客诉闭环的关键一步 —— 玩家自助是靠「开代理 + 首页下拉刷新」；
+  这条知识**目前只存在于客服口头**，关于页没有 ⇒ 新玩家遇到同类问题只能来问。
+- **要做什么**：在关于页 →「云端数据说明」分区（现有 `about_cloud_note_*` 那一组）末尾新增小节
+  「网络要求」+ 正文，说明：① 云同步依赖米哈游官方接口与本应用云端；② 网络不通时后台同步会失败且不打断使用；
+  ③ 症状（看不到新战绩 / 榜上没有你）→ 处置（确认网络可用，必要时开代理 → 首页下拉刷新同步一次）。
+- **文案**：已起草在 **`ARCO-新增文案-待审批清单-2026-10-21.md`**（D1/D2，另有可选加强项 D3），
+  **待用户逐条批准**；批准后逐字写入 `ARCO-文案审批记录-2026-10-21.md`（授权证据）。
+- **实施约束**：客户端冻结期内**不落 `strings.xml`**，只保留文案与待办。
+- **状态**：文案待审批 / 实施待解冻
+
+### T13 · 切号竞态：目标 uid 与「活跃账号」错配 ⇒ 云侧被判「未启用」而非「凭据失效」（🔴 新增）
+- **机制**（2026-10-21 只读排查定位）：
+  `CloudAccess.token(gameUid)` → `credentialSource(gameUid)` = `credentialSourceFromAuth(auth)`，
+  它取的是 `auth.creatorCallCredential()` —— **活跃账号**（`currentRecord()`）的凭据；
+  若 `credential.gameUid != gameUid` ⇒ 返回 **null** ⇒ 抛 `CloudException.Disabled`（文案「云同步未启用」）。
+- **为什么会被触发**：切号是**异步**的 —— `AppGate.switchAccount` → `authManager.switchAccount` →
+  `refreshAccounts()` → `probeCloudChannel()` → `launchSync(force=false)`。
+  若同步在「活跃键已落盘、内存凭据尚未刷新」的窗口里启动，就会**拿旧账号的凭据去换新账号的票**。
+  同类风险：`reportLadderScores(gameUid)` → `submitLadderScore(gameUid)` → `call(gameUid)` → 同一路径。
+  （`setLadderVisibility` 已有「串味闸」：活跃 uid 不符就丢弃 —— **报分这条路径没有同款闸**。）
+- **要做什么**：
+  1. `credentialSourceFromAuth` 改为**按目标 uid 定向取凭据**（`auth.loadCredential` 遍历或按 accountKey 索引），
+     不再依赖「当前活跃账号」；
+  2. 或给 `reportLadderScores` 补上与 `setLadderVisibility` 同款的「串味闸」；
+  3. `Disabled` 与「凭据无效」在 UI 上分开（现在 `Disabled` 也可能被读成「登录坏了」）。
+- **验证**：切号瞬间连点天梯/刷新；断言报分用的凭据属于目标账号；A 切 B 后 A 的失败不落到 B 头上。
+- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+
+### T14 · 手动下拉刷新不立即上行：`UploadMerger.flushNow` 生产零调用（🔴 新增）
+- **现状**：`UploadMerger.schedule` 是 **10 分钟 debounce**（`MERGE_UPLOAD_WINDOW_MS`），
+  每次 schedule 都 `cancel` 重启 delay ⇒ **持续刷新 = 永远不传**。
+  🔴 `flushNow` 在**生产代码里零调用方**（只出现在单测）⇒ 手动下拉刷新也只排窗口，不立即上行。
+- **用户症状**：「反复刷新，但数据直至一段时间后的重试才成功」——「一段时间」= debounce 窗口到期。
+- **要做什么**：手动刷新路径改走 `UploadMerger.flushNow`（立即执行并取消待执行窗口）；
+  事件驱动路径保留 debounce 合并。
+- **验证**：下拉刷新后 3 秒内 `arco_matches` 出现新行；连续刷新 5 次仍只发 1 次上行（不风暴）。
+- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+
+### T15 · `launchSync` 的 `Running` 闸静默丢弃重复刷新请求（🟠 新增）
+- **现状**：`AppGate.launchSync` 首行 `if (_syncState.value is SyncUiState.Running) return` ⇒
+  同步进行中时用户再点刷新，**请求被静默丢弃且无任何提示**。
+- **要做什么**：改为排队合并（同一轮跑完后补跑一次）或给 UI「正在同步，请稍候」提示，不要静默 return。
+- **状态**：待做（客户端改动，冻结期内不落 `.kt`）
+
+### T16 · `arco-auth` 的**失败防重放缓存**把一次上游抖动钉住 60 秒（🟠 新增 · 服务端可做）
+- **现状**（线上 v5 源码核实）：`cacheSet(ck, { kind: "err", code })` —— **失败结果也进 60s 防重放缓存**。
+  而 `ERR_VERIFY_FAILED` 这个码**同时覆盖**「网络错误 / 上游非 2xx / JSON 解析失败 / retcode≠0」四类。
+  ⇒ 一次**上游网络抖动**（与凭据无关）会把该账号 60 秒内的所有重试**全部挡回同一个错误**。
+- **实测影响**（2026-10-20 湖北 IP）：7 次 401 全部在 v5 部署前；
+  v5 后超时改走 `mihoyo_upstream_timeout`（503）**且不写缓存** —— 方向已经对了，
+  但「上游非 2xx / retcode≠0」这类仍会走 `ERR_VERIFY_FAILED` ⇒ **仍被缓存 60 秒**。
+- **要做什么**：区分「上游明确拒绝」（retcode≠0 ⇒ 凭据/权限问题，**可以**缓存）
+  与「上游不可达/异常」（网络错误 / 非 2xx / 解析失败 ⇒ **不缓存**，让下次重试真正打上游）。
+- **验证**：造一次上游失败 → 立刻重试 → 断言第二次**真的又打了上游**（而不是 60 秒内直接返回缓存的错）。
+- **状态**：✅ **已上线（线上 version 7）** —— `isCacheableFailure` 只缓存
+  `mihoyo_credentials_rejected` / `game_uid_not_owned`，网络/超时/5xx/坏响应一律不缓存。
+  2026-10-21 17:12 部署成功（ACTIVE），生产实测：假凭据触发上游超时 ⇒
+  返回 **503 `mihoyo_upstream_timeout`（13.91s）** 且**未进缓存** ⇒ 瞬时故障可重试。
+
+### T17 · `mihoyo_verify_failed` 四合一，掩盖了上游真实原因（🟠 新增 · 服务端可做）
+- **现状**：同一个短码覆盖四种完全不同的事实：① 网络/DNS 失败 ② 上游非 2xx ③ 响应体解析失败
+  ④ 上游 `retcode≠0`（凭据被拒）。客户端只能据此统一显示「云登录凭据无效（需重新扫码登录）」。
+- **实测**（2026-10-20 湖北 IP，v5 部署前）：**7 次 401 全部耗时 5.3~6.4 秒**（200 只要 0.6~1.7 秒）
+  ⇒ 这些「凭据失效」**绝大多数是上游超时**，不是凭据问题。
+  7 个失败账号**全部在 1~6 分钟内成功换票**，无一持续失效 ⇒ 「登录凭据并非真正失效」成立。
+- **要做什么**：细分短码，例如 `mihoyo_upstream_unreachable`（网络/非 2xx）/ `mihoyo_retcode_error`（retcode≠0），
+  客户端按短码分流文案（配合 T3）。🔴 老短码 `mihoyo_verify_failed` **必须保留兼容**（已有客户端在解析）。
+- **验证**：三类上游故障各造一次 → 断言返回不同短码；老客户端仍能正确处理。
+- **状态**：✅ **已上线（线上 version 7）** —— 短码表：
+  `mihoyo_credentials_rejected`=401 / `game_uid_not_owned`=403 / `mihoyo_upstream_timeout`=503 /
+  `mihoyo_upstream_unavailable`=503 / `mihoyo_upstream_bad_payload`=503。
+  2026-10-21 生产实测：假凭据 → **401 `mihoyo_credentials_rejected`**（新短码已生效）。
+  🔴 **注意**：v6 弃用了 `mihoyo_verify_failed`（它已被上面 5 个短码取代）；
+  客户端只按 **HTTP 状态码**分类（`ArcoAuthClient.fetchJwt`），不解析短码 ⇒ **老客户端不受影响**；
+  但若将来要按短码分流（T3），需在客户端保留对 `mihoyo_verify_failed` 的兜底映射。
+
+### T18 · `arco-auth` 的上游预算 22s **超过客户端 readTimeout 20s**，503 永远送不到客户端（🔴 新增 · 服务端可做）
+- **现状**（线上 v5 源码核实）：`UPSTREAM_TIMEOUT_MS = 12_000` + `UPSTREAM_RETRY_TIMEOUT_MS = 10_000`
+  ⇒ 上游最坏耗时 **22 秒**；而客户端 `CloudBaseHttp` 的 `readTimeout = 20s`（`callTimeout = 30s`）。
+  ⇒ **服务端即使成功返回 503，客户端也已经先断开了** —— 拿到的只是 `Transport(null)`（「云请求失败」无 HTTP 码）。
+- **实测印证**（2026-10-21）：`upstream timeout` 在 `function_logs` 里出现 **3 次**
+  （UID 318557423，11:31/11:33/11:34），但 `function_edge_logs` 里**一条 503 记录都没有**，
+  且该时段全库只有 200/401/400 ⇒ **请求在 Edge 网关层就被掐断，从未形成 HTTP 响应**。
+- **要做什么**：把上游总预算压到 **< 20s**（v6 用 8s + 5s = **13s**，留足余量）。
+  ⚠️ 客户端 `readTimeout` 是**客户端改动**（冻结期不能动），所以这是服务端单方面必须迁就的硬约束。
+- **验证**：部署后造一次上游超时 → 断言 `function_edge_logs` 里**能看到 503 记录**（此前永远看不到）。
+- **状态**：✅ **已上线并被生产实测证实**（v6: `8_000` + `5_000`）。
+  2026-10-21 17:12 实测：上游超时场景返回 **503 `mihoyo_upstream_timeout`，耗时 13.91s**
+  （= 8s + 5s + 开销），且**客户端能收到这个 503**
+  （v5 的 22s 会超客户端 readTimeout 20s 而永远送不到）。
+
+### T19 · 【已并入 T7】`arco_usage_daily` 的 `auth_fail` 行 `uid_hash` 为空（避免与 T7 重复）
+- 与 **T7** 是同一件事，**本条作废**，实现与验证口径统一看 T7。
+
+### T20 · 线上 `arco-auth` 的 `import_map_path` 被固化成 v5 的**临时绝对路径**（🔴 新增 · 部署必踩）
+- **现状**（2026-10-21 部署 v6 时由 Supabase 报错暴露）：
+  `import map path does not exist - /tmp/user_fn_auvlvmmvelfdovwbhlvv_..._5/source/file:///tmp/user_fn_auvlvmmvelfdovwbhlvv_..._5/source/deno.json`
+  ⇒ 线上 v5 的 `import_map_path` 被写成了 **v5 那次部署的临时绝对路径**（`file:///tmp/...`），
+  而 `/tmp/...` 是**一次性构建目录**，下次部署必然指向不存在的路径。
+  ⇒ **不显式传 `import_map_path` 的任何部署都会失败**（且失败信息极具误导性：看着像路径拼接 bug）。
+- **根因**：v5 部署时传了绝对路径的 `import_map_path`（或工具把它写成了绝对 URL）。
+- **要做什么**：本次部署 v6 时**显式传 `import_map_path: 'deno.json'`（相对路径）**，
+  并在 `files` 里**同时带上 `deno.json`**。验证：读回线上 `import_map_path` 必须是相对路径。
+- **验证**：`mcp__supabase__get_edge_function` 回读，`import_map_path` 应为 `deno.json` 而非 `file:///tmp/...`。
+- **状态**：✅ **已修复**（2026-10-21 17:12 部署后复核）：
+  线上 `import_map_path` = `file:///tmp/.../user_fn_..._7/source/supabase/functions/arco-auth/deno.json`
+  ⇒ **指向当次构建目录**（`_7/source`），不再指向 v5 的失效目录（`_5/source`）。
+  🔴 仍是绝对路径（Supabase 每次部署都会重写为当次构建目录），但**不会再指向历史版本**
+  ⇒ 部署时必须带 `deno.json` + 显式 `--import-map`（用 Supabase CLI 即可，见部署说明 §三）。
+
+### T21 · `arco-auth` 的部署通道不稳（🟠 · 工具层问题，非工程问题）
+- **现状**（2026-10-21）：MCP 工具 `mcp__supabase__deploy_edge_function` 的 `files` 数组参数**间歇性失效** ——
+  同一 payload（`files: [{"name":"probe.ts","content":"export const x = 1;\n"}]`）**成功过 1 次**
+  （返回的是 Supabase 服务端错误，说明参数确实过了宿主校验），之后连续 10+ 次恒报
+  `/files: must be array`（宿主侧校验文案，与内容无关）。
+  ⇒ 判定为**宿主代理对嵌套数组的序列化缺陷**，不是 payload 问题。
+- **影响**：T16/T17/T18/T19/T20 五项修复全部卡在部署这一步（源码均已写好并离线验证通过）。
+- **备用通道（已备好）**：
+  1. **Supabase Management API**（需 Personal Access Token `sbp_`）：脚本 `D:/Agent/tmp/deploy_arco_auth.py`，
+     PAT 只从环境变量 `SUPABASE_ACCESS_TOKEN` 读，不落盘/不入库/不打印；
+  2. **GitHub Actions 部署**（需在仓库 secret 加 `SUPABASE_ACCESS_TOKEN`）——
+     运维线 `main` 本就只放 workflow 与更新清单，**不涉及客户端闭源源码**。
+- **状态**：✅ **已绕过**（2026-10-21 17:12）—— 最终用 **Supabase CLI** 部署成功：
+  `npx --yes supabase@latest functions deploy arco-auth --project-ref <ref> --use-api \
+       --import-map supabase/functions/arco-auth/deno.json --no-verify-jwt`
+  （PAT 只从环境变量 `SUPABASE_ACCESS_TOKEN` 读；`--use-api` 免 Docker，秒级完成。）
+  ⚠️ 后续部署**一律用 CLI**，不要再用 MCP 的 `deploy_edge_function`（files 数组参数不稳）。
 
 ### T3 · 关于页「检查更新」对非 200 一律显示「登录失效」
 - **现状**：客户端把任何非 200 都当鉴权失败，导致超时/503 也显示「登录失效」，误导用户去扫码。
 - **改法**：按 `error` 短码分流文案（`mihoyo_upstream_timeout` → 「服务暂时不可用，请重试」等）。
+- **补充（2026-10-21）**：同款错误分类问题也存在于**云侧换票**（`ArcoAuthClient.fetchJwt`）：
+  非 2xx 时只有 `status in 500..599` 或 `errorCode ∈ {server_config_missing, internal}` 才判「云请求失败」，
+  **其余一切 4xx 一律判「云登录凭据无效」** ⇒ 上游超时若被 Edge Function 映射成 4xx，UI 就会说「凭据失效」。
+  改法应同时覆盖这两处：4xx 按 `error` 短码分流，不要一律当凭据失效。
+- **补充（2026-10-21 第二轮）**：实测发现**上游超时的请求根本没有进入 `function_edge_logs`**（全库零 503）
+  ⇒ 客户端实际拿到的是**连接被重置 / 读取超时**，不是 HTTP 503 ⇒ 走 `Transport(null)`（文案「云请求失败」无 HTTP 码）。
+  ⇒ 两条路径（503 vs 连接中断）文案不一致，客户端需统一为「上游暂时不可用，请稍后重试」。
 - **状态**：待做
+
+---
+
+## 🟢 可选
+
+### T8 · 【已作废】周报 B1 兜底：`creator/home_info` 现拉 + 另存 stoken
+- **结论作废（2026-10-20 22:45）**：原计划让周报侧自己持有一份 stoken、复刻 `genAuthKey → ugc_token → home_info`
+  链路来补昵称缺口。**用户否决**，理由充分：① 多一份登录凭据，安全面变大；② stoken 会过期，可用性差；
+  ③ 桌面版登录态由 `AuthManager.ensureFreshToken` 自动续签、始终 usable，本来就能自己补。
+- **替代方案（已落地）**：缺口交给桌面版自己填 —— 打开天梯榜页（`LadderViewModel.resolveMissingProfiles`）
+  / 逐局记录翻到某天（`PeerRepository.fetchAndStore`）。**实测 26/28 → 28/28 自动补齐，周报侧零凭据。**
+- **留档理由**：若将来又要「无人值守全自动」，不要重新走「存 stoken」这条老路；
+  正确顺序是先看桌面版能不能自己补，再看要不要给桌面版加一个只读 dump 入口（那要动客户端，需解冻）。
+- **状态**：作废（不再实现）
 
 ---
 
@@ -43,6 +284,22 @@
 - 段位页（本地现算）与天梯榜（云端已上传）之间存在「一个同步间隔」的差；
   可在天梯页标注「数据截至 X」，避免用户以为数据错了。
 - **状态**：待做
+
+### T7 · `arco-auth` 失败统计缺 `uid_hash`，无法按账号归因（🟠 · 服务端可做）
+- **现状**：`bumpUsage("auth_fail", "", version, platform)` 传空串，`arco_usage_daily` 里所有
+  `auth_fail` 行的 `uid_hash` 都是 `''` ⇒ 只知道「今天失败了 20 次」，不知道是**哪个账号**在失败。
+  本次多账号事故排查就是因为这一条卡住：无法证明「B 账号是否真的失败」。
+- **改法**（v6 已写好，待部署）：
+  1. 失败分支改为 `bumpUsage('auth_fail', uidHash, ...)`，uid_hash 用线上 `ARCO_USAGE_SALT` 算；
+  2. 失败日志**同时打两个掩码**：`uid=<sha256前8>` 与 `hash=<HMAC前16>`
+     ⇒ 建立两者映射后，本地可用 sha256 反查到账号、再用该账号换算 HMAC 对上 usage 行；
+  3. （可选）把盐配到本机环境变量，让本地直接可算 HMAC
+     （注：本机 `ARCO_CLOUD_SALT` 与线上 `ARCO_USAGE_SALT` **不是同一个**，实测全量反查命中 0）。
+- **验证**：造一次失败 → `arco_usage_daily` 出现该账号的 `auth_fail` 行（uid_hash 非空）。
+- **状态**：✅ **已上线（线上 version 7）** —— 失败分支传真实 uid_hash + 日志双掩码。
+  🔴 仍需注意：本机 `ARCO_CLOUD_SALT` 与线上 `ARCO_USAGE_SALT` **不是同一个**（全量反查命中 0）⇒
+  本地要用 `uid=sha256前8` → `hash=HMAC前16` 的映射来反查，**不能直接用本机盐算 HMAC**。
+  📌 2026-10-21 另开过一条 T19 记同一件事，**已并入本条**，T19 作废。
 
 ---
 
@@ -58,3 +315,8 @@
 | 2026-10-20 | 钳位上限用「已上传场次」导致真实分被压 | 已修：改用「赛季天数 × 60」与已上传场次取大 |
 | 2026-10-20 | 切赛季不回顶 | 已修：`selectSeason` 清空 rows（旧数据是重锚定的前提） |
 | 2026-10-20 | 上榜开关回读竞态（Windows 复测） | 已修：读前快照 + 网络回来后比对，变了就放弃覆盖 |
+| 2026-10-21 | `arco-auth` 上游预算 22s ＞ 客户端 readTimeout 20s ⇒ 503 送不到客户端 | **已上线 v6/v7（线上 version 7）**：预算 13s（8+5）；实测 503 `mihoyo_upstream_timeout` 13.91s 且客户端收到 |
+| 2026-10-21 | 上游网络/超时被归为「凭据失效」⇒ 误导用户重扫码 | **已上线 v6/v7**：错误码按「谁能修」分层，上游故障→503，只有上游真拒绝才 401 |
+| 2026-10-21 | 一次上游抖动把该账号 60 秒内所有重试挡回同一个错 | **已上线 v6/v7**：只缓存确定性拒绝，瞬时故障不缓存 |
+| 2026-10-21 | `auth_fail` 统计 `uid_hash` 为空 ⇒ 无法按账号归因 | **已上线 v6/v7**：失败带真实 uid_hash + 日志双掩码（`uid=sha256前8` / `hash=HMAC前16`） |
+| 2026-10-21 | 线上 `import_map_path` 指向失效的 v5 构建目录 ⇒ 后续部署必失败 | **已修复**：重新部署后指向当次构建目录；部署须显式给 `--import-map` |
