@@ -460,6 +460,8 @@ private fun formatBackupDay(epochSecond: Long?): String =
 private fun DataCard(snackbarHostState: SnackbarHostState) {
     val scope = rememberCoroutineScope()
     val repo = remember { BackupRepository() }
+    // 🔴 2026-10-23：导入账号对应性闸用 —— 账号列表只来自凭据，与「库里有哪些 uid」是两件事。
+    val accounts = LocalAccounts.current
     // 文件名在点击时定，回调里复用同一名：写出、缓存复制、分享三者对齐
     var backupFileName by remember { mutableStateOf("") }
     var pendingImport by remember { mutableStateOf<Pair<BackupPayload, BackupSummary>?>(null) }
@@ -506,7 +508,27 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
     val importLauncher = rememberBackupImportPicker { handle ->
         scope.launch {
             runCatching { repo.inspect(handle) }
-                .onSuccess { pendingImport = it }
+                .onSuccess { inspected ->
+                    val (payload, summary) = inspected
+                    // 🔴 2026-10-23 用户裁决（最简解法）：账号对应性闸 —— 备份里若有**本机未登录**的 uid，
+                    //    一律**拒绝导入**，不弹确认框、不做部分导入。
+                    //    为什么必须挡：账号列表只来自凭据（AppGate.refreshAccounts 不再并入 profiles.keys），
+                    //    未登录账号的数据落库后 UI 没有任何入口 ⇒ 用户看到「导入成功」却找不到那批数据，
+                    //    会以为导入丢了。这是本次专项排查发现的可用性缺口。
+                    //    🔴 不新增对话框、不改摘要字段、不动 BackupRepository 的隔离纪律 —— 只在 UI 层挡。
+                    val loggedInUids = accounts.mapTo(mutableSetOf()) { it.gameUid }
+                    val missing = payload.accounts
+                        .map { it.profile.gameUid }
+                        .filter { it !in loggedInUids }
+                    if (missing.isNotEmpty()) {
+                        snackbarHostState.showSnackbar(
+                            getString(Res.string.my_import_need_login, missing.joinToString("、")),
+                            duration = SnackbarDuration.Long,
+                        )
+                        return@onSuccess
+                    }
+                    pendingImport = payload to summary
+                }
                 .onFailure { e ->
                     snackbarHostState.showSnackbar(
                         getString(Res.string.my_import_failed, e.message ?: e.javaClass.simpleName),

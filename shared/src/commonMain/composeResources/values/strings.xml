@@ -328,6 +328,9 @@
     <string name="my_import_cancel">取消</string>
     <string name="my_import_success">已导入：新增 %1$d 局（%2$d 个账号）</string>
     <string name="my_import_failed">导入失败：%1$s</string>
+    <!-- 2026-10-23 用户裁决：未登录的 uid 一律拒绝导入（账号列表只来自凭据，
+         未登录账号的数据落库后 UI 无入口 ⇒ 用户会以为导入丢了）。%1$s = 未登录的 UID 列表。 -->
+    <string name="my_import_need_login">备份包含未登录的账号（%1$s），请先扫码登录该账号后再导入</string>
     <string name="my_share">分享</string>
     <!-- W7c 桌面壳：桌面没有 FileProvider+ACTION_SEND 对等语义 ⇒ 导出成功后的动作以「打开所在文件夹」替代「分享」
          （主代理归属裁定）。Android 侧仍用 my_share，行为不变。 -->
