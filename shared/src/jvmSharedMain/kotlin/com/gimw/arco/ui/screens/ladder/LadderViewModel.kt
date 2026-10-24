@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -335,8 +336,11 @@ class LadderViewModel(
             )
             // ① 先用本地已缓存的资料即时补显（零网络）。② 仍缺的后台渐进补拉。
             val seeded = applyLocalProfiles(fetched)
+            // 🔴 2026-10-24（Task 1-C）：本人那行的分数一律用**本地现算值**覆盖云端值，
+            //    保证段位页与排行榜对本人显示同一个分（云端可能被服务端钳位压低，见 [patchSelfScoreWithLocal]）。
+            val patched = patchSelfScoreWithLocal(seeded, seasonKey)
             // 🔴 取到数据之后、写 `_rows` 之前按有效可见性过滤「自己那行」。
-            _rows.value = applySelfVisibility(seeded)
+            _rows.value = applySelfVisibility(patched)
             // 🔴 补拉必须**另起协程**，不能在 fetch 里 await：否则 loading 直到整轮网关调用
             //    全部结束才转 false，用户会盯着菊花等十几秒才看到已经拿到的榜单。
             // 🔴 2026-10-19：闸门从「有缺昵称的」放宽为「**有行**」——本轮多了 stale-while-revalidate，
@@ -410,6 +414,36 @@ class LadderViewModel(
      */
     private fun applySelfVisibility(rows: List<LadderRow>): List<LadderRow> =
         if (selfVisible.value) rows else rows.filterNot { it.isMine() }
+
+    /**
+     * Task 1-C：把「本人那行」的分数换成本地现算值（`tier_scores.endScore`）。
+     *
+     * 🔴 为什么需要：云端分可能被服务端**钳位**压低了 —— `arco_submit_ladder_score` 把分数钳到
+     *    `base + 80 * greatest(服务端已知该赛季局数, 天数*60)`，而分数是在战绩上传**之前**上报的
+     *    （见 `SyncOrchestrator` 里 Task 1-B 的注释），服务端局数偏旧 ⇒ 上限偏低 ⇒ 云端分被压低。
+     *    段位页读本地现算值、排行榜读云端值 ⇒ **两台页面对本人显示不同分**。
+     *    这里让本人那一行**永远显示本地值**，与段位页同源，彻底消除不一致。
+     * 🔴 只改自己那一行：别人的行没有本地权威值，仍以云端为准。
+     * 🔴 取不到本地值（uid 未就绪 / 无 tier_scores / 赛季不匹配 / 读库异常）⇒ **原样返回**，
+     *    绝不用 0 或猜测值覆盖（宁可不改，也不显示错值）。
+     * ⚠️ 已知边界：只改**分值**、不重排行序 —— 排序仍以云端为准（本地重排会与服务端名次脱节，
+     *    且 `includeUid` 追加到尾部的行本就不在云端序里）。若本地分高于云端分，
+     *    该行可能停在比「按本地分」更低的位置；这是可接受的取舍（分值正确 > 位置正确）。
+     */
+    private suspend fun patchSelfScoreWithLocal(rows: List<LadderRow>, seasonKey: String): List<LadderRow> {
+        val uid = selfUid.value ?: return rows
+        if (rows.none { it.gameUid == uid }) return rows
+        val localEnd = try {
+            localRepo.observeTierScores(uid).first().firstOrNull { it.seasonKey == seasonKey }?.endScore
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "patchSelfScore: read tier_scores failed", e)
+            null
+        } ?: return rows
+        ArcoLog.i(TAG, "ladder self score patched to local: season=$seasonKey endScore=$localEnd")
+        return rows.map { if (it.gameUid == uid) it.copy(score = localEnd) else it }
+    }
 
     /**
      * 后台补拉昵称/头像：**分批 + 批内有限并发**，每批结束一次性刷 UI + 落盘。

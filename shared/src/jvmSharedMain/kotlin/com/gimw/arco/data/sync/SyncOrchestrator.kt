@@ -644,7 +644,17 @@ class SyncOrchestrator internal constructor(
                     if (restoreOutcome !is CloudRestoreOutcome.Failed) {
                         settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
                     }
-                    // 🔴 天梯上报**已上移到本闭包之外**（见上方 recomputeRanks 之后），此处不再调用。
+                    // 🔴 2026-10-24（Task 1-B）：战绩落云后**补报一次**天梯分。
+                    //    根因：服务端 `arco_submit_ladder_score` 会把分数钳到
+                    //    `v_base + 80 * greatest(服务端已知该赛季局数, 天数*60)`，
+                    //    而主链路那次上报发生在**本闭包之前**（战绩还没传）⇒ 服务端局数偏旧
+                    //    ⇒ 上限偏低 ⇒ 云端分被压低 ⇒ 段位页（本地现算）与排行榜（读云）不一致。
+                    //    用户实测场景：先刷排行榜再刷主页，分数就对不上。
+                    //    战绩落地后服务端局数已更新 ⇒ 再报一次即消除钳位（RPC 是幂等 upsert）。
+                    //    🔴 主链路那次照发不误——2026-10-18 事故纪律「分数必须能在同步主链路报上去」
+                    //       （当时把它挪进本闭包，因 UploadMerger 是 debounce、进程一死即静默丢弃，
+                    //        导致 arco_ladder_scores 恒为 0 行）。这里只是**补报**，不是替代。
+                    reportLadderScores(gameUid)
                 } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
                     // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
                     // T11-a：回执照旧落 CloudResultStore；原因分类不另存字段——message 即固定文案，
