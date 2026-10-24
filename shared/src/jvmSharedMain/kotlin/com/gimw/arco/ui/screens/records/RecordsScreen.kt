@@ -653,7 +653,16 @@ internal object RecordsColumnMetrics {
 
     const val timeColumnWeight = 1f
     val resultWidth = 48.dp
-    val scoreWidth = 50.dp
+    // 🔴 2026-10-24 用户实测（分数显示 bug）：10020/10000 这类**五位数**被截断成四位数
+    //    （「1002」「1000」）。根因：本列定宽 + 左对齐 + maxLines=1 ⇒ 文字超宽时**右侧被裁**。
+    //    原 50dp 按 fontScale=1.0 估算（5 位 × 9dp + 5dp 余量），但 bodyMedium=14sp 的
+    //    Roboto 等宽数字实际约 0.556em，用户字体放大后 5 位即超出 50dp。
+    //    现在按 **fontScale ≤ 1.7** 取宽：0.556 × 14 × 1.7 ≈ 13.2dp/位 × 5 位 ≈ 66dp
+    //    + letterSpacing(0.25sp×4×1.7 ≈ 1.7dp) ≈ 68dp，再留 MIN_MARGIN_DP ⇒ **72dp**。
+    //    窄屏预算校验（NARROWEST_SCREEN_DP 320 − H_PADDING 32 = 288 可用）：
+    //    48(结果) + 72(分数) + 28×3(KDA) = 196dp ⇒ 时间列仍得 92dp ≥ MIN_TIME_DP(44) ✓
+    // ⚠️ 残余风险：fontScale > 1.7 且屏宽 320dp 时仍可能裁；届时应改为 weight 布局（同时间列）。
+    val scoreWidth = 72.dp
     // K/D/A：数值恒在 0–40（两位 ASCII 数字）⇒ 列宽 = 2×9dp 字宽 + 10dp 余量 = 28dp。
     // 2026-10-13 用户实测：22dp（仅 4dp 余量）三列相邻时数字间距过窄、拥挤 ⇒ 加宽。
     // 2026-10-13 用户裁决：改左对齐（与分数列一致），放弃原先「DataCell 右对齐 ⇒ A 列数值右缘
