@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<!--
+  Arco 网络自检页（2026-11-14，P0-4 后续：supabase.co 国内不可达分诊）
+  用法：把本文件直接发给用户（微信/网盘），用户用 Chrome 或系统浏览器打开，点一下按钮，截图/复制结果反馈。
+
+  🔴 泄露面说明（对内）：页面源码内嵌服务地址（base64 拼装，防随手翻看——非加密，真正的防线是
+     Supabase 服务端 RLS；该地址本就在每个 APK 内，本页不新增泄露面）。页面不含 apikey/JWT。
+     UI 永不显示地址与 IP；结果只出现「基础网络 / 国际边缘 / 专有服务线路」三个类别词。
+  🔴 探测原理：fetch(mode:'no-cors') 在 DNS→TCP→TLS→HTTP 全链路走通时 resolve、任一层断时 reject
+     ⇒ 天然二值信号，不需要读响应体（401 也算成功）。浏览器分不清 DNS 污染与 SNI 阻断——
+     但三路对照（基础网络 / CF 边缘 / 专线）足以给出用户分诊与镜像路线预测：
+     · 基础失败            ⇒ 用户自己网络没通
+     · 基础OK 专线OK       ⇒ 网络没问题，问题在应用侧（版本/开关/服务端记录）
+     · 基础OK 专线FAIL CF OK  ⇒ 专线域名被单独阻断，但 CF 边缘可达 ⇒ 镜像方案对该用户有效
+     · 基础OK 专线FAIL CF FAIL ⇒ 国际边缘被整段阻断 ⇒ CF 镜像对其无效，需国内节点路线
+  结果码（对内映射，仅仓库留档）：B=基础 C=CF边缘 S=专线；1=通 0=失败 2=超时。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>网络自检</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#111; color:#eee; margin:0; padding:24px; font-size:17px; line-height:1.6; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.tip { color:#aaa; font-size:14px; margin:0 0 20px; }
+  button { width:100%; padding:16px; font-size:18px; border:0; border-radius:12px; background:#7c6cf0; color:#fff; }
+  button:disabled { background:#444; }
+  ul { list-style:none; padding:0; margin:16px 0; }
+  li { padding:10px 12px; border-radius:10px; background:#1d1d24; margin-bottom:10px; display:flex; justify-content:space-between; }
+  li .r { font-weight:bold; }
+  .ok   { color:#6ee7a0; } .fail { color:#ff7b72; } .wait { color:#e8c468; } .na { color:#888; }
+  #concl { margin-top:16px; padding:14px; border-radius:10px; background:#1d1d24; display:none; white-space:pre-wrap; }
+  #code { margin-top:12px; padding:12px; border-radius:10px; background:#000; font-family:monospace; font-size:18px; letter-spacing:1px; display:none; text-align:center; }
+  #copy { margin-top:12px; width:100%; padding:12px; font-size:15px; border:0; border-radius:10px; background:#2a2a33; color:#ddd; }
+</style>
+</head>
+<body>
+<h1>网络自检</h1>
+<p class="tip">点一下按钮即可，全程约 10 秒。完成后把结果发给管理员。</p>
+<button id="go" onclick="run()">开始检测</button>
+<ul id="rows">
+  <li><span>① 基础网络</span><span class="r na" id="rB">未检测</span></li>
+  <li><span>② 国际边缘</span><span class="r na" id="rC">未检测</span></li>
+  <li><span>③ 专有服务线路</span><span class="r na" id="rS">未检测</span></li>
+</ul>
+<div id="concl"></div>
+<div id="code"></div>
+<button id="copy" style="display:none" onclick="copyCode()">复制结果</button>
+<script>
+"use strict";
+// 服务地址：base64 拼装（防随手翻看；真防线在服务端 RLS）。修改服务地址时同步改这里。
+var TARGET = atob("aHR0cHM6Ly9hdXZsdm1tdmVsZmRvdndiaGx2di5zdXBhYmFzZS5jbw==") + "/rest/v1/";
+var CF     = atob("aHR0cHM6Ly93d3cuY2xvdWRmbGFyZS5jb20vY2RuLWNnaS90cmFjZQ==");
+var BASE   = atob("aHR0cHM6Ly93d3cuYmFpZHUuY29t");
+var TIMEOUT_MS = 8000;
+
+// no-cors + 8s 超时：resolve=网络链路通（不看状态码）；reject=任一层断/超时。
+function probe(url) {
+  var ctl = new AbortController();
+  var t = setTimeout(function () { ctl.abort(); }, TIMEOUT_MS);
+  return fetch(url, { mode: "no-cors", signal: ctl.signal, cache: "no-store" })
+    .then(function () { clearTimeout(t); return 1; })            // 1 = 通
+    .catch(function (e) {
+      clearTimeout(t);
+      return (e && e.name === "AbortError") ? 2 : 0;             // 2 = 超时 0 = 失败
+    });
+}
+
+function set(id, v) {
+  var el = document.getElementById(id);
+  el.className = "r " + (v === 1 ? "ok" : v === 0 ? "fail" : "wait");
+  el.textContent = v === 1 ? "通" : v === 0 ? "不通" : "超时";
+  return v;
+}
+
+function run() {
+  var btn = document.getElementById("go");
+  btn.disabled = true; btn.textContent = "检测中，约 10 秒…";
+  ["rB", "rC", "rS"].forEach(function (id) {
+    var el = document.getElementById(id);
+    el.className = "r wait"; el.textContent = "检测中";
+  });
+  document.getElementById("concl").style.display = "none";
+  document.getElementById("code").style.display = "none";
+  document.getElementById("copy").style.display = "none";
+
+  Promise.all([probe(BASE), probe(CF), probe(TARGET)]).then(function (r) {
+    var B = set("rB", r[0]), C = set("rC", r[1]), S = set("rS", r[2]);
+    var concl;
+    if (B !== 1) {
+      concl = "① 基础网络不通：请先检查 WiFi / 流量开关，稍后重试本页。";
+    } else if (S === 1) {
+      concl = "② 服务线路是通的：网络没有问题。\n请回到应用里检查：是否最新版本、「云端备份」开关是否打开，并把本页结果发给管理员。";
+    } else if (C === 1) {
+      concl = "③ 服务域名被单独阻断，但国际边缘可达：镜像方案对你有效。\n请等待下一个版本，并把本页结果发给管理员。";
+    } else {
+      concl = "④ 国际边缘被整段阻断：需要国内中转线路。\n请把本页结果发给管理员，我们会优先处理你的线路。";
+    }
+    var box = document.getElementById("concl");
+    box.textContent = concl; box.style.display = "block";
+    var d = new Date();
+    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    var stamp = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+                " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    var code = "B=" + B + " C=" + C + " S=" + S + " | " + stamp;
+    var cd = document.getElementById("code");
+    cd.textContent = code; cd.style.display = "block";
+    document.getElementById("copy").style.display = "block";
+    window.__code = concl + "\n[" + code + "]";
+    btn.disabled = false; btn.textContent = "重新检测";
+  });
+}
+
+function copyCode() {
+  var text = window.__code || "";
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () {
+      document.getElementById("copy").textContent = "已复制 ✓";
+    }, function () { fallbackCopy(text); });
+  } else { fallbackCopy(text); }
+}
+function fallbackCopy(text) {
+  var ta = document.createElement("textarea");
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); document.getElementById("copy").textContent = "已复制 ✓"; }
+  catch (e) { document.getElementById("copy").textContent = "复制失败，请截图"; }
+  document.body.removeChild(ta);
+}
+</script>
+</body>
+</html>
