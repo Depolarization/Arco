@@ -19,8 +19,14 @@ import kotlinx.coroutines.flow.first
  * 2. 放行 ⇒ **先落时间戳再同步**——即便随后被 `SyncOrchestrator` 的 Running 守卫挡回，
  *    这次事件也算用掉了冷却，否则连点会无限放大请求。
  *
- * 未登录时不在本类里挡：`SyncOrchestrator` 自身会回 [SyncOutcome.ReloginRequired]，
- * 代价是这次事件把冷却用掉了（无实际损失：登录路径走 `autoSync`，不受冷却约束）。
+ * 🔴 **冷却按账号独立**（2026-11-14 P0-2，用户批准「放宽限流」）：时间戳从全局单键改为
+ *    per-uid 动态键（[SettingsPreferences.lastEventSyncAtMs]）。旧行为：A 账号落过时间戳 ⇒
+ *    10min 内切到 B 再回前台，B 的事件同步被静默吞掉（2026-10-19 已查明的跨账号互吞，
+ *    旧注释承认「属可接受的既定行为」）——多账号用户的「新账号数据迟迟不来」由此而来。
+ *    现在 A 的事件只花 A 的冷却，B 回前台走自己的键（缺失 = 从未 = 放行）。
+ *
+ * 未登录时不在本类里挡：无账号可标记 ⇒ 不写节流戳直接放行，
+ * `SyncOrchestrator` 自身会回 [SyncOutcome.ReloginRequired]（入口即返，零网络请求，无放大风险）。
  *
  * 无参构造：Android 侧经 `appContextOf` 兜底、桌面侧允许 null，两端同一份代码。
  */
@@ -30,19 +36,23 @@ object EventSyncTrigger {
 
     /**
      * 事件触发一次同步（不强制全量：`force = false` ⇒ 走「廉价探测 + 有变化才全量」的两段式）。
-     *
-     * 冷却是**纯本地**的（`last_event_sync_at` 单键，不分账号），与账号无关：
-     * 切号后第一次事件也会被冷却挡一次，属可接受的既定行为（换号/首登路径本身走 `autoSync`，不受此限）。
      */
     suspend fun fromEvent() {
         val settings = SettingsPreferences()
+        val orchestrator = SyncOrchestrator.get()
         val nowMs = System.currentTimeMillis()
-        val lastEventMs = settings.lastEventSyncAtMs.first()
+        val gameUid = orchestrator.activeGameUidOrNull()
+        if (gameUid == null) {
+            ArcoLog.i(TAG, "event sync: no active account, pass through (ReloginRequired path)")
+            orchestrator.sync(force = false)
+            return
+        }
+        val lastEventMs = settings.lastEventSyncAtMs(gameUid).first()
         if (!shouldTriggerEventSync(lastEventMs, nowMs)) {
             ArcoLog.i(TAG, "event sync suppressed: within cooldown")
             return
         }
-        settings.setLastEventSyncAtMs(nowMs)
-        SyncOrchestrator.get().sync(force = false)
+        settings.setLastEventSyncAtMs(gameUid, nowMs)
+        orchestrator.sync(force = false)
     }
 }

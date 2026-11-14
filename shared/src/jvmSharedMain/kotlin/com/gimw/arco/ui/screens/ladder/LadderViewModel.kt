@@ -18,6 +18,11 @@
 //    本地控制「自己那行」是否渲染（[selfVisible]）；唯一例外 = 从不可见变为可见时补拉一次。
 //    服务端 `arco_ladder_ranking` 的 SQL 是 `WHERE visible = 1`，隐藏期间传 `p_include_uid`
 //    也拿不到自己那行；但只要客户端不重拉，缓存里的旧榜单仍带着自己那行。
+// 🔴 v7（2026-11-14 P0-1，用户批准「放宽限流」）天梯页自愈补报：拉榜后发现「本地分领先云端 /
+//    本人行缺失」⇒ 当场经 [SyncOrchestrator.reportLadderScoresNow] 补报一次（幂等 upsert，
+//    不发米哈游请求，不算触发同步）——过去自己刚打的新分要等下一次同步轮才上得了榜
+//    （SyncOrchestrator Task 1-B 注释的「先刷排行榜再刷主页，分数就对不上」场景）。
+//    🔴 宁升不降：本地滞后（另一台设备更领先）绝不因打开天梯页把榜分拉低。
 package com.gimw.arco.ui.screens.ladder
 
 import androidx.lifecycle.ViewModel
@@ -29,17 +34,20 @@ import com.gimw.arco.data.cloud.CloudBaseHttpImpl
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.LadderRow
 import com.gimw.arco.data.gateway.CreatorHomeInfo
+import com.gimw.arco.data.local.dao.CoPlayStat
 import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.local.entity.LadderRankingCacheEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SeasonEntity
+import com.gimw.arco.data.peers.LocalProfileCache
+import com.gimw.arco.data.peers.PeerDataCoordinator
+import com.gimw.arco.data.peers.ProfileResolver
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.ui.screens.rank.currentSeasonOf
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +65,44 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.reflect.KClass
 
 private const val TAG = "ArcoLadder"
+
+/**
+ * [patchSelfScoreWithLocal] 的结果：patched 后的行 + 是否需要当场补报（2026-11-14 P0-1）。
+ */
+internal data class SelfPatchResult(
+    val rows: List<LadderRow>,
+    /** 本地分领先云端 / 本人行缺失 ⇒ 拉榜后应补报一次。 */
+    val needsReport: Boolean,
+    /** 本地 `tier_scores.endScore`；null = 取不到（uid 未就绪 / 无该赛季行 / 读库失败）。 */
+    val localEndScore: Long?,
+)
+
+/**
+ * 纯判定（单测见 `LadderSelfReportDecisionTest`）：拉到云端榜后，本人是否需要当场补报一次。
+ *
+ * 🔴 2026-11-14（P0-1，用户批准「放宽限流」）：天梯页过去只读云榜，自己刚打的新分要等
+ *    下一次同步轮才上得了榜。现在拉榜后发现本地领先即当场补报（幂等 upsert，
+ *    1–2 RPC，Supabase 免费版 API 请求无限，成本可忽略）。
+ * 🔴 **宁升不降**：只有 `本地分 > 云端分`（或榜上没有自己且本地有分）才报——本地滞后的账号
+ *    （另一台设备更领先 / 云恢复 12h 节流未到）绝不因「打开天梯页」把自己的榜分拉低
+ *    （服务端是幂等覆盖 upsert，报低分真的会写低）。同步轮主链路的上报不受此限（那是
+ *    本地刚拉完官方数据的权威时点），本判定只约束天梯页这条自愈路径。
+ * 🔴 本地分取不到（uid 未就绪 / 无 tier_scores 行 / 读库失败）⇒ 不报——Task 1-C「绝不猜值」纪律。
+ * 🔴 榜上没有自己且本地分 = 0 ⇒ 不报（0 分行上榜毫无意义，且多数是零对局赛季的边界）。
+ * 🔴 不可见（备份关 ∨ 上榜关）⇒ 不报——[SyncOrchestrator.reportLadderScoresNow] 内部同款闸，
+ *    这里先省一次调用。
+ */
+internal fun ladderSelfReportNeeded(
+    rows: List<LadderRow>,
+    uid: String?,
+    localEndScore: Long?,
+    selfVisible: Boolean,
+): Boolean {
+    if (uid == null || localEndScore == null) return false
+    if (!selfVisible) return false
+    val row = rows.firstOrNull { it.gameUid == uid } ?: return localEndScore > 0
+    return localEndScore > row.score
+}
 
 /**
  * 一轮补拉里每批的人数（v4）。
@@ -124,6 +170,7 @@ class LadderViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // 2026-10-31 用户裁决：UID 非隐私（F4 原掩码口径随之解除），日志明文便于对账。
             ArcoLog.w(TAG, "home_info failed uid=$uid", e)
             null
         }
@@ -131,6 +178,28 @@ class LadderViewModel(
 ) : ViewModel() {
 
     private val localRepo = LocalRepository()
+
+    /**
+     * 玩家详情对话框：与该玩家的同玩统计（本地库 play_at 精确对齐 join，零服务器压力）。
+     * 覆盖范围 = 本地已同步的历史（由账号级 [PeerDataCoordinator] 补齐）；
+     * Flow 版 ⇒ peer 行补拉落库后对话框数字自动刷新（2026-10-28）。
+     */
+    fun observeCoPlayStat(playerUid: String): Flow<CoPlayStat> =
+        localRepo.observeCoPlayStat(playerUid, gameUid)
+
+    /**
+     * 玩家信息 · 最近战绩（2026-10-29 路线 C）：本机可见的该玩家最新一局（epoch 秒）。
+     * 🔴 与 [observeCoPlayStat] 同为本地只读，**不发任何网络请求**（本页纪律：榜单是社交功能，不牵动同步链路）。
+     * 🔴 无本地行 ⇒ null ⇒ 该行不渲染：从未同玩过的榜上对手本就没有他的 peer 行，不编日期。
+     */
+    fun observePeerMaxPlayAt(playerUid: String): Flow<Long?> =
+        localRepo.observeMaxPlayAt(playerUid)
+
+    /** 资料补源统一实现（2026-10-28）：本页只是传「批 25 / 并发 8 / 逐批回写」这组参数。 */
+    private val profileResolver = ProfileResolver(
+        cache = LocalProfileCache(localRepo),
+        homeInfo = homeInfo,
+    )
 
     private val settings = SettingsPreferences()
 
@@ -216,6 +285,9 @@ class LadderViewModel(
     val profilesLoading: StateFlow<Boolean> = _profilesLoading.asStateFlow()
 
     init {
+        // 🔴 进页面重试钩子（2026-10-28 账号级 A）：全史 peer 补拉 TTL 成功才推进 ⇒ 上次失败的话
+        //    这次进页面会重试；TTL 内 no-op。只拉公开同玩行，**不触发本人战绩同步**（本页纪律不变）。
+        viewModelScope.launch { PeerDataCoordinator.shared.ensureFullHistory() }
         // 🔴 开关变化 ⇒ 榜单内容会变（自己上榜/下榜），自动重拉一次。
         //    ⚠️ 必须放在 `selfVisible` 声明**之后**的 init 里：Kotlin 按声明顺序初始化，
         //       放在前面会在运行时拿到未初始化的属性（NPE）。
@@ -338,9 +410,35 @@ class LadderViewModel(
             val seeded = applyLocalProfiles(fetched)
             // 🔴 2026-10-24（Task 1-C）：本人那行的分数一律用**本地现算值**覆盖云端值，
             //    保证段位页与排行榜对本人显示同一个分（云端可能被服务端钳位压低，见 [patchSelfScoreWithLocal]）。
-            val patched = patchSelfScoreWithLocal(seeded, seasonKey)
+            // 🔴 2026-11-14（P0-1）：patch 同时判定「本地是否领先云端」⇒ 当场自愈补报（[maybeSelfReport]）。
+            val patch = patchSelfScoreWithLocal(seeded, seasonKey)
+            val patched = patch.rows
+            // 🔴 缓存过滤前的 patched：记录页玩家信息与榜单显示同分；写失败不得影响榜单展示。
+            // 只保留最近一次成功拉榜；空榜同样覆盖为空，绝不回退旧赛季分数。
+            val fetchedAt = System.currentTimeMillis()
+            try {
+                localRepo.replaceLadderRankingCache(
+                    patched.map {
+                        LadderRankingCacheEntity(
+                            seasonKey = seasonKey,
+                            gameUid = it.gameUid,
+                            score = it.score,
+                            fetchedAt = fetchedAt,
+                        )
+                    },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ArcoLog.w(TAG, "ladder cache write failed season=$seasonKey", e)
+            }
             // 🔴 取到数据之后、写 `_rows` 之前按有效可见性过滤「自己那行」。
             _rows.value = applySelfVisibility(patched)
+            // 🔴 2026-11-14（P0-1）：本地领先云端 / 本人行缺失 ⇒ 当场补报（另起协程，不阻塞本榜展示，
+            //    也不受 collectLatest 取消影响——切榜/刷新不会打断一次已发起的补报，幂等 upsert 无并发风险）。
+            if (patch.needsReport && patch.localEndScore != null) {
+                maybeSelfReport(seasonKey, patch.localEndScore)
+            }
             // 🔴 补拉必须**另起协程**，不能在 fetch 里 await：否则 loading 直到整轮网关调用
             //    全部结束才转 false，用户会盯着菊花等十几秒才看到已经拿到的榜单。
             // 🔴 2026-10-19：闸门从「有缺昵称的」放宽为「**有行**」——本轮多了 stale-while-revalidate，
@@ -406,6 +504,23 @@ class LadderViewModel(
     private fun LadderRow.isMine(): Boolean = myUid != null && gameUid == myUid
 
     /**
+     * 2026-11-14（P0-4）：对话框打开时发起**定向自愈**（战绩增量）。
+     *
+     * 🔴 本页**不传赛季键** ⇒ 榜分点查 Skipped：对话框分数 = 被点的榜行本身（浏览赛季语义，
+     *    与列表显示逐字一致）；若给当前赛季 fresh 分会出现「点 7.0 榜的行、弹层却显示 7.2 分」的错位。
+     *    记录页对话框无赛季上下文，才走「当前赛季 fresh→缓存回退」链（见 RecordsViewModel）。
+     * 🔴 战绩行由 Room Flow 回流（[observePeerMaxPlayAt]），开着的对话框无需重开即可更新；
+     *    节流（10min/peer，跨账号共享键）/单飞/池内排除全在 [PeerDataCoordinator.ensurePeerFresh]。
+     */
+    fun refreshPeerInfo(playerUid: String) {
+        viewModelScope.launch {
+            val result = PeerDataCoordinator.shared.ensurePeerFresh(playerUid, seasonKey = null)
+            // UID 明文：2026-10-31 用户裁决（F4 原掩码口径解除），日志明文便于对账。
+            ArcoLog.i(TAG, "peer fresh: uid=$playerUid matches=${result.matches} score=${result.score::class.simpleName}")
+        }
+    }
+
+    /**
      * 🔴 **所有**写 [_rows] 的路径都必须过这里：首榜 / 下拉刷新 / 切赛季 / 补拉批次无一例外，
      * 否则会出现「刷新后自己又冒出来」。
      *
@@ -429,10 +544,13 @@ class LadderViewModel(
      * ⚠️ 已知边界：只改**分值**、不重排行序 —— 排序仍以云端为准（本地重排会与服务端名次脱节，
      *    且 `includeUid` 追加到尾部的行本就不在云端序里）。若本地分高于云端分，
      *    该行可能停在比「按本地分」更低的位置；这是可接受的取舍（分值正确 > 位置正确）。
+     * 🔴 2026-11-14（P0-1）：本函数同时产出 [SelfPatchResult.needsReport]——「本地分领先云端 /
+     *    本人行缺失」时由调用方当场补报一次（[maybeSelfReport]），让「下一榜」的云端值追上本地，
+     *    从源头缩小这个取舍的可见范围。判定规则见 [ladderSelfReportNeeded]（宁升不降）。
      */
-    private suspend fun patchSelfScoreWithLocal(rows: List<LadderRow>, seasonKey: String): List<LadderRow> {
-        val uid = selfUid.value ?: return rows
-        if (rows.none { it.gameUid == uid }) return rows
+    private suspend fun patchSelfScoreWithLocal(rows: List<LadderRow>, seasonKey: String): SelfPatchResult {
+        val uid = selfUid.value ?: return SelfPatchResult(rows, needsReport = false, localEndScore = null)
+        val visible = selfVisible.value
         val localEnd = try {
             localRepo.observeTierScores(uid).first().firstOrNull { it.seasonKey == seasonKey }?.endScore
         } catch (e: CancellationException) {
@@ -440,9 +558,43 @@ class LadderViewModel(
         } catch (e: Exception) {
             ArcoLog.w(TAG, "patchSelfScore: read tier_scores failed", e)
             null
-        } ?: return rows
-        ArcoLog.i(TAG, "ladder self score patched to local: season=$seasonKey endScore=$localEnd")
-        return rows.map { if (it.gameUid == uid) it.copy(score = localEnd) else it }
+        }
+        val needsReport = ladderSelfReportNeeded(rows, uid, localEnd, visible)
+        // 取不到本地值：绝不用 0 或猜测值覆盖（Task 1-C 纪律），也无可补报。
+        val localEndScore = localEnd ?: return SelfPatchResult(rows, needsReport = false, localEndScore = null)
+        val patched = if (rows.any { it.gameUid == uid }) {
+            ArcoLog.i(TAG, "ladder self score patched to local: season=$seasonKey endScore=$localEndScore")
+            rows.map { if (it.gameUid == uid) it.copy(score = localEndScore) else it }
+        } else {
+            rows
+        }
+        return SelfPatchResult(patched, needsReport, localEndScore)
+    }
+
+    /**
+     * 2026-11-14（P0-1，用户批准「放宽限流」）本人分领先云端时的当场补报（自愈路径）。
+     *
+     * 🔴 另起协程（viewModelScope）：不受 `collectLatest` 取消影响，也不阻塞本榜展示；
+     *    与下一轮 fetch 并发同样安全（服务端幂等 upsert，重复提交只覆盖同值）。
+     * 🔴 **刻意不做「同值已报过」的记忆**：被服务端钳位卡住的账号（战绩迟迟落不了云 ⇒
+     *    上限 = 旧局数）每次拉榜会重发一次注定徒劳的 RPC——保留。徒劳提交本身成功
+     *    （幂等覆盖同值），免费版成本可忽略；而一旦钳位上限抬升（Task 1-B 补报 / 下次同步），
+     *    下一次拉榜的自愈会自动收敛，不会因记忆过期而错过。双闸（备份 ∧ 上榜开关）
+     *    在 [SyncOrchestrator.reportLadderScoresNow] 内部兜底。
+     */
+    private fun maybeSelfReport(seasonKey: String, localEndScore: Long) {
+        val uid = selfUid.value ?: return
+        viewModelScope.launch {
+            val ok = try {
+                SyncOrchestrator.get().reportLadderScoresNow(uid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ArcoLog.w(TAG, "ladder self report threw", e)
+                false
+            }
+            ArcoLog.i(TAG, "ladder self report: season=$seasonKey local=$localEndScore ok=$ok")
+        }
     }
 
     /**
@@ -482,47 +634,34 @@ class LadderViewModel(
             .distinct()
         if (targets.isEmpty()) return
 
-        for (batch in targets.chunked(LADDER_PROFILE_BATCH_SIZE)) {
-            // 批内按并发度切小组，组内 async、组间 awaitAll ⇒ 任何时刻最多 N 个在飞的网关请求。
-            val learned = ArrayList<ProfileEntity>(batch.size)
-            for (group in batch.chunked(LADDER_PROFILE_CONCURRENCY)) {
-                val fetched = coroutineScope {
-                    group.map { uid -> async { uid to uid.toLongOrNull()?.let { homeInfo(it) } } }
-                        .awaitAll()
-                }
-                for ((uid, info) in fetched) {
-                    if (info == null) continue
-                    val nick = info.nickname.orEmpty()
-                    if (nick.isBlank()) continue
-                    learned += ProfileEntity(
-                        gameUid = uid,
-                        nickname = nick,
-                        avatarType = info.avatarType,
-                        avatarFullKey = info.avatarFullKey,
-                        avatarThumbKey = info.avatarThumbKey,
-                        fetchedAt = System.currentTimeMillis(),
-                    )
-                }
-            }
-            if (learned.isEmpty()) continue
+        // 批内按并发度切小组、组间 awaitAll ⇒ 任何时刻最多 N 个在飞的网关请求（并发细节收在 ProfileResolver）。
+        profileResolver.resolve(
+            uids = targets,
+            batchSize = LADDER_PROFILE_BATCH_SIZE,
+            concurrency = LADDER_PROFILE_CONCURRENCY,
+            onBatch = { learned -> applyLearnedBatch(learned, seasonKey, stale) },
+        )
+    }
 
-            // 落盘 + 刷 UI 都按批做一次（单 uid 失败只少一条，不牵连整批）。
-            // 🔴 insertPeerProfiles = IGNORE 建行 + 刷新昵称/头像/缩略图/抓取时刻，**不动** avatarFullKey。
-            try {
-                localRepo.insertPeerProfiles(learned)
-            } catch (e: Exception) {
-                ArcoLog.w(TAG, "cache profiles failed", e)
-            }
-            if (_selectedSeason.value != seasonKey) continue
-            val byUid = learned.associateBy { it.gameUid }
-            _rows.update { current ->
-                applySelfVisibility(
-                    current.map { row ->
-                        val profile = byUid[row.gameUid] ?: return@map row
-                        if (row.gameUid in stale) row.applyRefreshed(profile) else row.applyLearned(profile)
-                    },
-                )
-            }
+    /**
+     * 一批资料落库后的 UI 回写（每批只 `_rows.update` 一次）。
+     * 🔴 只在仍是当前选中赛季时才写 `_rows`（切榜后旧榜的结果不许回流覆盖新榜）。
+     * 🔴 过期者走 [applyRefreshed]（**允许**覆盖旧值），未过期者走 [applyLearned]（保持原值）。
+     */
+    private fun applyLearnedBatch(
+        learned: List<ProfileEntity>,
+        seasonKey: String,
+        stale: Set<String>,
+    ) {
+        if (_selectedSeason.value != seasonKey) return
+        val byUid = learned.associateBy { it.gameUid }
+        _rows.update { current ->
+            applySelfVisibility(
+                current.map { row ->
+                    val profile = byUid[row.gameUid] ?: return@map row
+                    if (row.gameUid in stale) row.applyRefreshed(profile) else row.applyLearned(profile)
+                },
+            )
         }
     }
 

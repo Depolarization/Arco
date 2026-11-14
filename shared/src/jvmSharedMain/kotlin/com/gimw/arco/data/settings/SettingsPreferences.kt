@@ -7,11 +7,15 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.gimw.arco.domain.sync.backupEnabledFromLegacyInterval
 import com.gimw.arco.platform.ArcoDataStores
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** 天的分界默认值（D12：原神换日时间 4 点）；全工程引用此常量，禁止各处再写字面量 4。 */
 const val DEFAULT_BOUNDARY_HOUR = 4
@@ -21,6 +25,26 @@ const val DEFAULT_IGNORE_FINISHED = true
 
 /** 端外天梯上榜开关默认开（方案 §2.5：用户没表态过就默认上榜，反隐私设计要先动它）。 */
 const val DEFAULT_LADDER_VISIBLE = true
+
+/** 上次成功推送后的云端好友行镜像；字段缺一不可，损坏数据按无快照处理并重新 bootstrap。 */
+@Serializable
+data class FriendReportSnapshot(
+    val levelId: String,
+    val pushedAtMs: Long,
+    val uids: List<String>,
+)
+
+private val friendReportSnapshotJson = Json { ignoreUnknownKeys = true }
+
+internal fun decodeFriendReportSnapshot(raw: String?): FriendReportSnapshot? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching {
+        friendReportSnapshotJson.decodeFromString<FriendReportSnapshot>(raw)
+    }.getOrNull()
+}
+
+internal fun encodeFriendReportSnapshot(snapshot: FriendReportSnapshot): String =
+    friendReportSnapshotJson.encodeToString(snapshot)
 
 class SettingsPreferences internal constructor() {
 
@@ -107,17 +131,64 @@ class SettingsPreferences internal constructor() {
     }
 
     /**
-     * 上次**因事件**（获焦 / resume）触发同步的墙钟；null = 从未因事件同步过。
+     * 该账号「全量云恢复未完成」持久标记（2026-10-25 审计 C2）。
+     *
+     * 全量恢复失败时置位，成功即清。没有它，官方抓取顶高本地水位后全量分支不可达，
+     * 云端更早历史会**永久漏拉**。判定见 `CloudSyncPolicy.fullRestoreDue`。
+     */
+    fun cloudFullRestorePending(gameUid: String): Flow<Boolean> = store.data.map { prefs ->
+        prefs[Keys.cloudFullRestorePending(gameUid)] ?: false
+    }
+
+    suspend fun setCloudFullRestorePending(gameUid: String, pending: Boolean) {
+        store.edit { prefs -> prefs[Keys.cloudFullRestorePending(gameUid)] = pending }
+    }
+
+    /**
+     * 该账号上次**好友数据静默上报**的墙钟（2026-10-28 PII 口径变更获批；24h 节流，好友关系拓扑上报用）。
+     * null = 从未上报过。失败不推进计时 ⇒ 下轮同步尽快重试。
+     */
+    fun friendReportAtMs(gameUid: String): Flow<Long?> = store.data.map { prefs ->
+        prefs[Keys.friendReportAt(gameUid)]
+    }
+
+    suspend fun setFriendReportAtMs(gameUid: String, atMs: Long) {
+        store.edit { prefs -> prefs[Keys.friendReportAt(gameUid)] = atMs }
+    }
+
+    /**
+     * 该账号好友上报的云端现状镜像。
+     * 🔴 只允许在覆盖式/差分 RPC 成功后写入；读取损坏或缺字段 ⇒ null，调用方重新 bootstrap。
+     */
+    fun friendReportSnapshot(gameUid: String): Flow<FriendReportSnapshot?> = store.data.map { prefs ->
+        decodeFriendReportSnapshot(prefs[Keys.friendReportSnapshot(gameUid)])
+    }
+
+    suspend fun setFriendReportSnapshot(gameUid: String, snapshot: FriendReportSnapshot) {
+        store.edit { prefs ->
+            prefs[Keys.friendReportSnapshot(gameUid)] = encodeFriendReportSnapshot(snapshot)
+        }
+    }
+
+    /**
+     * 上次**因事件**（获焦 / resume）触发同步的墙钟；null = 该账号从未因事件同步过。
      *
      * 🔴 纯本地节流钟，不是档位也不影响云端：只用来判 [shouldTriggerEventSync] 的 10min 冷却。
      *    启动与账号激活路径**不**写这里（否则会把刚启动的那次白算成事件同步）。
+     * 🔴 **按账号独立**（2026-11-14 P0-2，用户批准「放宽限流」）：旧实现是全局单键，
+     *    A 账号落过时间戳 ⇒ 10min 内切到 B 再回前台，B 的事件同步被静默吞掉
+     *    （2026-10-19 已查明的跨账号互吞；`EventSyncTrigger.kt` 旧注释自己承认
+     *    「切号后第一次事件也会被冷却挡一次，属可接受的既定行为」——不再接受）。
+     * 🔴 **不做旧全局键兜底、不做迁移**：这是节流时间戳，不是用户选择——per-uid 键缺失
+     *    就该判「从未因事件同步过」⇒ 放行，正是本次要的放宽语义。旧全局键就此废弃不清除
+     *    （回滚老版本仍读得到，只是一条过期的节流戳，无用户语义，不影响正确性）。
      */
-    val lastEventSyncAtMs: Flow<Long?> = store.data.map { prefs ->
-        prefs[Keys.LAST_EVENT_SYNC_AT]
+    fun lastEventSyncAtMs(gameUid: String): Flow<Long?> = store.data.map { prefs ->
+        prefs[Keys.lastEventSyncAt(gameUid)]
     }
 
-    suspend fun setLastEventSyncAtMs(atMs: Long) {
-        store.edit { prefs -> prefs[Keys.LAST_EVENT_SYNC_AT] = atMs }
+    suspend fun setLastEventSyncAtMs(gameUid: String, atMs: Long) {
+        store.edit { prefs -> prefs[Keys.lastEventSyncAt(gameUid)] = atMs }
     }
 
     /**
@@ -178,6 +249,58 @@ class SettingsPreferences internal constructor() {
             prefs[Keys.LEGACY_GLOBAL_CONSUMED] = true
         }
     }
+
+    /**
+     * 账号池（2026-10-28 用户裁决，语义见 [PooledAccount]）；`null` = 尚未初始化。
+     * 🔴 首次初始化必须由 AppGate 用「本机真实战绩 uid」补建（[ensureAccountPoolInitialized]），
+     *    否则升级用户此前主动登出的账号会从池里缺席 ⇒ 战绩被当同玩者、还可能被「永不」误删。
+     */
+    val accountPool: Flow<List<PooledAccount>?> = store.data.map { prefs ->
+        prefs[Keys.ACCOUNT_POOL]?.let(::decodeAccountPool)
+    }
+
+    /** 一次性迁移：仅在键缺失时按 [ownLikeUids] 建池（一律先标 loggedOut，随后登录态覆盖）。 */
+    suspend fun ensureAccountPoolInitialized(ownLikeUids: Collection<String>) {
+        store.edit { prefs ->
+            if (prefs[Keys.ACCOUNT_POOL] != null) return@edit
+            prefs[Keys.ACCOUNT_POOL] = encodeAccountPool(poolBootstrapped(ownLikeUids))
+        }
+    }
+
+    /** 登录态同步：首次登入入池；重登清 loggedOut（多账户系统恢复可见）。幂等（无变化不写盘）。 */
+    suspend fun markAccountsLoggedIn(uids: Collection<String>) {
+        if (uids.isEmpty()) return
+        store.edit { prefs ->
+            val cur = decodeAccountPool(prefs[Keys.ACCOUNT_POOL])
+            val next = poolWithLoggedIn(cur, uids)
+            if (next == cur) return@edit
+            prefs[Keys.ACCOUNT_POOL] = encodeAccountPool(next)
+        }
+    }
+
+    /**
+     * 主动登出：账号保留在池中并置 loggedOut=true。
+     * 🔴 只影响多账户系统的可见性（账号列表不再展示、私人数据保留）；**同玩者展示不受影响**——
+     *    同玩只看 play_at 同秒这一公开事实。
+     */
+    suspend fun markAccountLoggedOut(uid: String) {
+        if (uid.isBlank()) return
+        store.edit { prefs ->
+            val cur = decodeAccountPool(prefs[Keys.ACCOUNT_POOL])
+            val next = poolWithLoggedOut(cur, uid)
+            if (next == cur) return@edit
+            prefs[Keys.ACCOUNT_POOL] = encodeAccountPool(next)
+        }
+    }
+
+    /** 该账号上次**全史同玩补拉**的墙钟；null = 从未补拉。用于避免每次进记录页都全量重拉。 */
+    fun peerBackfillAtMs(gameUid: String): Flow<Long?> = store.data.map { prefs ->
+        prefs[Keys.peerBackfillAt(gameUid)]
+    }
+
+    suspend fun setPeerBackfillAtMs(gameUid: String, atMs: Long) {
+        store.edit { prefs -> prefs[Keys.peerBackfillAt(gameUid)] = atMs }
+    }
 }
 
 /**
@@ -203,6 +326,11 @@ private object Keys {
     val CLOUD_SYNC_INTERVAL_DAYS = intPreferencesKey("cloud_sync_interval_days")
     /** 🔴 旧**全局**键，只作新账号键缺失时的只读兜底（见 [cloudBackupEnabled]）。 */
     val CLOUD_BACKUP_ENABLED = booleanPreferencesKey("cloud_backup_enabled")
+
+    /**
+     * 🔴 已废（2026-11-14 P0-2）：事件冷却时间戳改按账号独立（见 [lastEventSyncAtMs]）。
+     * 不清除——回滚老版本仍读得到，只是一条过期的节流戳，无用户语义，不影响正确性。
+     */
     val LAST_EVENT_SYNC_AT = longPreferencesKey("last_event_sync_at")
 
     /** 🔴 旧**全局**键，只作新账号键缺失时的只读兜底（见 [ladderVisible]）。 */
@@ -215,6 +343,15 @@ private object Keys {
      */
     val LEGACY_GLOBAL_CONSUMED = booleanPreferencesKey("legacy_global_consumed")
 
+    /** 账号池（2026-10-28）：JSON 数组，见 [PooledAccount]。键缺失 = 未初始化（需按本机战绩迁移一次）。 */
+    val ACCOUNT_POOL = stringPreferencesKey("account_pool")
+
+    /** 动态键：每个 gameUid 一条上次全史同玩补拉时刻（TTL 节流）。 */
+    fun peerBackfillAt(gameUid: String) = longPreferencesKey("peer_backfill_at_$gameUid")
+
+    /** 动态键：每个 gameUid 一条上次**因事件**触发同步的时刻（10min 事件冷却，P0-2 per-uid 化）。 */
+    fun lastEventSyncAt(gameUid: String) = longPreferencesKey("last_event_sync_at_$gameUid")
+
     /** 动态键：每个 gameUid 一份「云端备份」总闸。 */
     fun cloudBackupEnabled(gameUid: String) = booleanPreferencesKey("cloud_backup_enabled_$gameUid")
 
@@ -226,6 +363,19 @@ private object Keys {
 
     /** 动态键：每个 gameUid 一条上次云端**下行恢复**时刻（与上行计时分家）。 */
     fun cloudRestoreAt(gameUid: String) = longPreferencesKey("cloud_restore_at_$gameUid")
+
+    /** 动态键：每个 gameUid 一条「全量云恢复未完成」标记（审计 C2）。 */
+    fun cloudFullRestorePending(gameUid: String) = booleanPreferencesKey("cloud_full_restore_pending_$gameUid")
+
+    /**
+     * 动态键：每个 gameUid 一条上次**好友数据上报**时刻（24h 节流；PII 口径变更获批）。
+     * 🔴 v2 键（2026-10-29）：解析器故障期（code 30/31）曾以空列表推进旧键 `friend_report_at`，
+     *    会压住修复后设备的首次上报 ≤24h ⇒ 键名升级 v2 让全部设备立即恢复上报资格；旧键自然废弃。
+     */
+    fun friendReportAt(gameUid: String) = longPreferencesKey("friend_report_v2_at_$gameUid")
+
+    /** 动态键：每个 gameUid 一份好友上报云端镜像；只在提交成功后更新。 */
+    fun friendReportSnapshot(gameUid: String) = stringPreferencesKey("friend_report_snapshot_v1_$gameUid")
 }
 
 /**

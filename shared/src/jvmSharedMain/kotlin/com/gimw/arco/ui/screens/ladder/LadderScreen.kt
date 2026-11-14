@@ -77,7 +77,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -86,6 +88,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -105,7 +108,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.data.cloud.LadderRow
+import com.gimw.arco.data.local.dao.CoPlayStat
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.rank.locate
 import com.gimw.arco.platform.ArcoRuntime
@@ -114,11 +119,16 @@ import com.gimw.arco.shared.generated.*
 import com.gimw.arco.ui.components.ArcoAvatar
 import com.gimw.arco.ui.components.ArcoEmptyState
 import com.gimw.arco.ui.components.ArcoShapes
+import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.PlayerInfoDialog
 import com.gimw.arco.ui.components.RankBadge
 import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.components.tierNameOf
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.screens.my.AvatarToolSheet
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
@@ -185,6 +195,21 @@ private fun LadderContent(vm: LadderViewModel) {
     val profilesLoading by vm.profilesLoading.collectAsStateWithLifecycle()
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    // 玩家详情对话框（2026-10-28）：点他人行打开；同玩与分数均由宿主 composable 供数（见 LadderPlayerInfoDialog）。
+    // 🔴 2026-11-03：改存 [LadderPlayerInfoArgs] 而非裸 LadderRow —— 同玩局数与最近战绩在**开窗前**取好，
+    //    首帧就带齐行数，消除「最近战绩」行事后 append 造成的对话框抖动。
+    var playerDetail by remember { mutableStateOf<LadderPlayerInfoArgs?>(null) }
+    // 头像下载（2026-10-29）：对话框点头像 ⇒ 关对话框、开弹层（与「我的」页两段式同构）。
+    // 🔴 scope 必须是页面级：AvatarToolSheet 的保存 Snackbar 在弹层关闭后才发（见其 hostScope 注释）。
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var avatarSheetUid by remember { mutableStateOf<String?>(null) }
+    // 🔴 换账号时 vm 换实例、本页不重新挂载（NavHost 按 route 复用）⇒ 浮窗必须主动关：
+    //    留着的话旧账号的行会配上新账号的 selfUid 继续查，弹层也仍显示上一个人的头像。
+    LaunchedEffect(vm) {
+        playerDetail = null
+        avatarSheetUid = null
+    }
     val selectedSeason = seasons.firstOrNull { it.key == selected }
     // 🔴 2026-10-20 用户四次反馈「切赛季不回顶」。前三次都在「加载完再 scrollToItem(0)」上打转，
     //    真机复测全部无效（切过去仍停在榜第 7 名一带）。根因是 LazyColumn 在 items 变化时会按
@@ -224,64 +249,99 @@ private fun LadderContent(vm: LadderViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        // ── ① 固定头部：赛季卡（不参与榜单滚动；刷新按钮在导航壳顶栏）──
-        // 🔴 上下留白相等：卡片下边距同时充当榜单顶部留白，不再和 contentPadding 叠加。
-        Box(
-            modifier = Modifier
-                .centeredMaxWidth()
-                .padding(
-                    start = ArcoSpacing.lg,
-                    end = ArcoSpacing.lg,
-                    top = ArcoSpacing.lg,
-                    bottom = ArcoSpacing.lg,
-                ),
-        ) {
-            SeasonHeaderCard(
-                season = selectedSeason,
-                onClick = { if (seasons.isNotEmpty()) sheetOpen = true },
-            )
-        }
-
-        // ── ② 榜单：卡片行（桌面关下拉，Android 保留）──
-        // 🔴 只有「已经在台面上的那一榜」再刷新时才转菊花；首帧/切榜交给页内 loading 态。
-        LadderScrollHost(
-            isAndroid = isAndroid,
-            isRefreshing = loading && rows.isNotEmpty(),
-            onRefresh = vm::refresh,
-            modifier = Modifier.weight(1f).centeredMaxWidth(),
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                // 🔴 行要满宽，LazyColumn 不留水平 contentPadding；顶部留白已由赛季卡下边距提供。
-                contentPadding = PaddingValues(
-                    top = 0.dp,
-                    bottom = ArcoSpacing.xl,
-                ),
-                // 🔴 连续行：不加行间距（行内上下 padding 已提供呼吸感）。
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+    // 头像下载弹层（2026-10-29）的 Snackbar 需要 Box 覆盖层 ⇒ 页面根改 Box 包 Column：
+    //   Column 仍是唯一布局（fillMaxSize 两段不变），Snackbar 悬浮在底部不占列表高度。
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // ── ① 固定头部：赛季卡（不参与榜单滚动；刷新按钮在导航壳顶栏）──
+            // 🔴 上下留白相等：卡片下边距同时充当榜单顶部留白，不再和 contentPadding 叠加。
+            Box(
+                modifier = Modifier
+                    .centeredMaxWidth()
+                    .padding(
+                        start = ArcoSpacing.lg,
+                        end = ArcoSpacing.lg,
+                        top = ArcoSpacing.lg,
+                        bottom = ArcoSpacing.lg,
+                    ),
             ) {
-                when {
-                    // 拉取中且台面为空 ⇒ 整页 loading（还没到本地赛季时同样落这里）
-                    loading && rows.isEmpty() -> item(key = "loading") { LoadingBody() }
+                SeasonHeaderCard(
+                    season = selectedSeason,
+                    onClick = { if (seasons.isNotEmpty()) sheetOpen = true },
+                )
+            }
 
-                    error -> item(key = "error") { ErrorBody(onRetry = vm::refresh) }
+            // ── ② 榜单：卡片行（桌面关下拉，Android 保留）──
+            // 🔴 只有「已经在台面上的那一榜」再刷新时才转菊花；首帧/切榜交给页内 loading 态。
+            LadderScrollHost(
+                isAndroid = isAndroid,
+                isRefreshing = loading && rows.isNotEmpty(),
+                onRefresh = vm::refresh,
+                modifier = Modifier.weight(1f).centeredMaxWidth(),
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    // 🔴 行要满宽，LazyColumn 不留水平 contentPadding；顶部留白已由赛季卡下边距提供。
+                    contentPadding = PaddingValues(
+                        top = 0.dp,
+                        bottom = ArcoSpacing.xl,
+                    ),
+                    // 🔴 连续行：不加行间距（行内上下 padding 已提供呼吸感）。
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    when {
+                        // 拉取中且台面为空 ⇒ 整页 loading（还没到本地赛季时同样落这里）
+                        loading && rows.isEmpty() -> item(key = "loading") { LoadingBody() }
 
-                    rows.isEmpty() -> item(key = "empty") { EmptyBody(emptyReason) }
+                        error -> item(key = "error") { ErrorBody(onRetry = vm::refresh) }
 
-                    else -> itemsIndexed(rows, key = { _, row -> row.gameUid }) { index, row ->
-                        // 🔴 序号 = 返回顺序 +1：服务端把「我的排名」追加在尾部时，这里就是它在榜上的位置。
-                        LadderRowItem(
-                            rank = index + 1,
-                            row = row,
-                            mine = row.gameUid == vm.myUid,
-                            profilesLoading = profilesLoading,
-                        )
+                        rows.isEmpty() -> item(key = "empty") { EmptyBody(emptyReason) }
+
+                        else -> itemsIndexed(rows, key = { _, row -> row.gameUid }) { index, row ->
+                            // 🔴 序号 = 返回顺序 +1：服务端把「我的排名」追加在尾部时，这里就是它在榜上的位置。
+                            LadderRowItem(
+                                rank = index + 1,
+                                row = row,
+                                mine = row.gameUid == vm.myUid,
+                                profilesLoading = profilesLoading,
+                                // 🔴 玩家详情对话框入口（2026-10-28）：仅他人行可点（自己行无详情语义）。
+                                onClick = if (row.gameUid == vm.myUid) null else {
+                                    {
+                                        // 🔴 2026-11-03：先取首值再开窗（与记录页同口径），
+                                        //    否则对话框先按「无最近战绩行」的高度画完，数据到达再长高 ⇒ 抖动。
+                                        scope.launch {
+                                            val coPlay = try {
+                                                vm.observeCoPlayStat(row.gameUid).first().played
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                ArcoLog.w("ArcoLadder", "coPlay lookup failed: ${e.javaClass.simpleName}")
+                                                0
+                                            }
+                                            val lastPlay = try {
+                                                vm.observePeerMaxPlayAt(row.gameUid).first()
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                ArcoLog.w("ArcoLadder", "maxPlay lookup failed: ${e.javaClass.simpleName}")
+                                                null
+                                            }
+                                            // 🔴 2026-11-14（P0-4）：开窗即发起定向自愈（战绩增量；无赛季键 ⇒
+                                            //    榜分 Skipped——本页分数=被点的榜行，浏览赛季语义，见 LadderViewModel）。
+                                            //    节流/单飞/池内排除/闸全在协调器内，重开对话框 = no-op，零风暴。
+                                            vm.refreshPeerInfo(row.gameUid)
+                                            playerDetail = LadderPlayerInfoArgs(row, coPlay, lastPlay)
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
+        ArcoSnackbarHostBottom(snackbarHostState)
     }
 
     if (sheetOpen) {
@@ -295,6 +355,85 @@ private fun LadderContent(vm: LadderViewModel) {
             },
         )
     }
+
+    playerDetail?.let { args ->
+        LadderPlayerInfoDialog(
+            vm = vm,
+            args = args,
+            onAvatarClick = {
+                // 两段式：**先关对话框再开弹层**，不做 AlertDialog + ModalBottomSheet 叠加
+                //（桌面端叠层行为未实测，只读报告 §7.3 遗留风险；「我的」页已是同款两段式）。
+                avatarSheetUid = args.row.gameUid
+                playerDetail = null
+            },
+            onDismiss = { playerDetail = null },
+        )
+    }
+
+    avatarSheetUid?.let { uid ->
+        AvatarToolSheet(
+            uid = uid,
+            hostScope = scope,
+            snackbarHostState = snackbarHostState,
+            onDismiss = { avatarSheetUid = null },
+        )
+    }
+}
+
+/**
+ * 天梯页玩家详情参数：行数据 + **开窗前预取**的同玩局数 / 最近战绩。
+ *
+ * 🔴 2026-11-03 修抖动：这三项原先分别是「直接取行」与「两条 Flow 从 null 起」，
+ *    对话框会先按「没有最近战绩行」的高度布局完成，Flow 首发射到达后该行才被 append，
+ *    用户看到文本整体跳动。改为开窗前一次性取齐，首帧即定高。
+ */
+private data class LadderPlayerInfoArgs(
+    val row: LadderRow,
+    val coPlay: Int,
+    val lastPlayAtSec: Long?,
+)
+
+/**
+ * 端外天梯 · 玩家信息宿主（2026-10-28 三版）：版式本体已抽到 [PlayerInfoDialog]（与逐局记录共用）。
+ *
+ * 本页只负责供数：分数直接取 `LadderRow.score`（零网络）；同玩局数与最近战绩走 Flow —— 全史补拉落库后
+ * 数字自动刷新，不再是一次性 suspend 快照。
+ */
+@Composable
+private fun LadderPlayerInfoDialog(
+    vm: LadderViewModel,
+    args: LadderPlayerInfoArgs,
+    onAvatarClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val row = args.row
+    // 🔴 2026-11-01：与记录页同款加固 —— 查询抛异常时不能让 collectAsStateWithLifecycle 把异常
+    //    带进组合直接崩；catch 后保持 initialValue，只留日志。
+    // 🔴 2026-11-03：initialValue 改为开窗前预取值（不再是 null），首帧即带齐行数 ⇒ 不再抖动。
+    val statFlow = remember(vm, row.gameUid) {
+        vm.observeCoPlayStat(row.gameUid)
+            .catch { e -> ArcoLog.w("ArcoLadder", "coPlayStat failed: ${e.javaClass.simpleName}") }
+    }
+    val stat by statFlow.collectAsStateWithLifecycle(
+        initialValue = CoPlayStat(played = args.coPlay, teammate = 0),
+    )
+    val maxPlayFlow = remember(vm, row.gameUid) {
+        vm.observePeerMaxPlayAt(row.gameUid)
+            .catch { e -> ArcoLog.w("ArcoLadder", "peerMaxPlayAt failed: ${e.javaClass.simpleName}") }
+    }
+    val maxPlay by maxPlayFlow.collectAsStateWithLifecycle(initialValue = args.lastPlayAtSec)
+    PlayerInfoDialog(
+        nickname = row.nickname,
+        avatarType = row.avatarType,
+        avatarThumbKey = row.avatarThumbKey,
+        gameUid = row.gameUid,
+        score = row.score,
+        coPlayPlayed = stat.played,
+        // 🔴 null = 本地没有他的任何行（榜上对手未必同玩过）⇒ 「最近战绩」整行不渲染，不编日期。
+        lastPlayAtSec = maxPlay,
+        onAvatarClick = onAvatarClick,
+        onDismiss = onDismiss,
+    )
 }
 
 /**
@@ -500,10 +639,17 @@ private fun formatRangeDay(epochSec: Long): String =
  * 🔴 他人行**无背景、无裁剪**，连续成列表；行距为 0，靠行内上下 padding 分隔。
  * 🔴 本人行：`primary.copy(alpha=0.12f)` 圆角色带（无左侧竖条）。
  * 🔴 间距对称：头像↔文字、文字↔徽章都走 [LADDER_SYMMETRIC_GAP]。
- * 🔴 **不加 `clickable`**：本页没有行的点击行为，画波纹 = 骗用户点击。
+ * 🔴 **行点击（2026-10-28 起）**：他人行点击打开玩家详情对话框（onClick 非空才挂 clickable）；
+ *    本人行无详情语义，保持不可点。
  */
 @Composable
-private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean, profilesLoading: Boolean) {
+private fun LadderRowItem(
+    rank: Int,
+    row: LadderRow,
+    mine: Boolean,
+    profilesLoading: Boolean,
+    onClick: (() -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     val located = locate(row.score)
     val cardShape = RoundedCornerShape(ArcoShapes.card)
@@ -521,7 +667,8 @@ private fun LadderRowItem(rank: Int, row: LadderRow, mine: Boolean, profilesLoad
                 } else {
                     Modifier
                 }
-            ),
+            )
+            .clickable(enabled = onClick != null) { onClick?.invoke() },
     ) {
         Row(
             modifier = Modifier

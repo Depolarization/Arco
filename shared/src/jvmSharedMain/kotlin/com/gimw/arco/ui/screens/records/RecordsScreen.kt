@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,8 +28,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -38,10 +42,12 @@ import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -54,38 +60,52 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gimw.arco.data.local.dao.CoPlayStat
+import com.gimw.arco.data.peers.PeerScoreOutcome
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.stats.MatchResults
 import com.gimw.arco.ui.components.ArcoAvatar
+import com.gimw.arco.ui.components.ArcoSnackbarHostBottom
 import com.gimw.arco.ui.components.ArcoSpacing
+import com.gimw.arco.ui.components.PlayerInfoDialog
 import com.gimw.arco.ui.components.ResultTag
 import com.gimw.arco.ui.components.tabularNumbers
 import com.gimw.arco.ui.login.ArcoAccount
 import com.gimw.arco.ui.login.LocalAccounts
+import com.gimw.arco.ui.screens.my.AvatarToolSheet
 import com.gimw.arco.ui.theme.LocalSemanticColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
+import com.gimw.arco.platform.ArcoLog
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun RecordsScreen() {
-    val current = LocalAccounts.current.firstOrNull { it.isCurrent }
+    val accounts = LocalAccounts.current
+    val current = accounts.firstOrNull { it.isCurrent }
     if (current == null) {
         // 态 6 同款：登录失效由 Gate 跳墙，本页只留白，代码路径不得崩。
         Box(Modifier.fillMaxSize())
@@ -95,6 +115,8 @@ fun RecordsScreen() {
         key = "records_${current.gameUid}",
         factory = RecordsViewModel.factory(current.gameUid),
     )
+    // 🔴 同玩补拉的账号池绑定 / TTL / 单飞已上移为账号级（AppGate → PeerDataCoordinator），
+    //    本页只保留按浏览天增量与重试钩子（见 RecordsViewModel.init）。
     RecordsContent(vm, current)
 }
 
@@ -108,10 +130,43 @@ private data class GameDetailArgs(
     val peers: List<PeerPlayer>,
 )
 
+/** 分数与玩家一起定局后再开窗，避免对话框内容在打开后插入段位行。 */
+private data class PeerPlayerInfoArgs(
+    val peer: PeerPlayer,
+    val score: Long?,
+    /**
+     * 🔴 开窗前**预取**的本地首值（2026-11-03 修抖动）。
+     *
+     * 事故：这两项原先只由 Room Flow 供数、`initialValue = null` ⇒ 首帧「最近战绩」整行不渲染，
+     * 对话框按「无该行」的高度布局完成；Flow 首发射到达后该行被 append ⇒ 对话框二次长高，
+     * 用户看到文本整体跳动。分数本来就是「开窗前定局」（见 [onPeerClick]），这里把同口径
+     * 延伸到同玩局数与最近战绩：**先取值再开窗**，首帧就带齐行数，之后 Flow 只更新文本不改高度。
+     *
+     * 取不到（查询抛异常）时退回 0 / null，行为与修复前一致。
+     */
+    val coPlay: Int,
+    val lastPlayAtSec: Long?,
+)
+
 @Composable
 private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<GameDetailArgs?>(null) }
+    // 玩家信息（2026-10-28）：详情里点他人行 ⇒ 叠加在详情之上；关详情时两个一起消失。
+    var playerDetail by remember { mutableStateOf<PeerPlayerInfoArgs?>(null) }
+    val scope = rememberCoroutineScope()
+    // 头像下载（2026-10-29）：玩家信息对话框点头像 ⇒ 关对话框、开弹层（与「我的」页两段式同构）。
+    // 🔴 snackbarHostState / scope 必须是**页面级**：AvatarToolSheet 的保存提示在弹层关闭后才发。
+    val snackbarHostState = remember { SnackbarHostState() }
+    var avatarSheetUid by remember { mutableStateOf<String?>(null) }
+
+    // 🔴 换账号时 vm 换实例、本页不重新挂载（NavHost 按 route 复用）⇒ 三层浮窗必须主动关：
+    //    留着的话旧账号的 peer 行会配上新账号的 selfUid 继续查，弹层也仍显示上一个人的头像。
+    LaunchedEffect(vm) {
+        detail = null
+        playerDetail = null
+        avatarSheetUid = null
+    }
 
     // 🔴 页签是切页的唯一入口：Pager 禁手势滑动 ⇒ 状态严格单向（点页签 → VM.viewMode → animateScrollToPage），
     //    不会「滑页 → 回写 VM → 再触发 animate」成环；两页各持自己的 sheetState，切页签互不影响档位。
@@ -121,34 +176,37 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
         if (pagerState.currentPage != tabIndex) pagerState.animateScrollToPage(tabIndex)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tabIndex) {
-            Tab(
-                selected = tabIndex == 0,
-                onClick = { vm.setViewMode(RecordsViewMode.TIME) },
-                text = { Text(stringResource(Res.string.records_tab_time)) },
-            )
-            Tab(
-                selected = tabIndex == 1,
-                onClick = { vm.setViewMode(RecordsViewMode.RANK) },
-                text = { Text(stringResource(Res.string.records_tab_rank)) },
-            )
-        }
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = false,
-            modifier = Modifier.weight(1f),
-        ) { page ->
-            if (page == 0) {
-                RecordsTimePage(state = state, vm = vm, onOpenDetail = { detail = it })
-            } else {
-                RecordsRankPage(
-                    state = state,
-                    onSelectMetric = vm::selectSortMetric,
-                    onOpenDetail = { detail = it },
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TabRow(selectedTabIndex = tabIndex) {
+                Tab(
+                    selected = tabIndex == 0,
+                    onClick = { vm.setViewMode(RecordsViewMode.TIME) },
+                    text = { Text(stringResource(Res.string.records_tab_time)) },
+                )
+                Tab(
+                    selected = tabIndex == 1,
+                    onClick = { vm.setViewMode(RecordsViewMode.RANK) },
+                    text = { Text(stringResource(Res.string.records_tab_rank)) },
                 )
             }
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = false,
+                modifier = Modifier.weight(1f),
+            ) { page ->
+                if (page == 0) {
+                    RecordsTimePage(state = state, vm = vm, onOpenDetail = { detail = it })
+                } else {
+                    RecordsRankPage(
+                        state = state,
+                        onSelectMetric = vm::selectSortMetric,
+                        onOpenDetail = { detail = it },
+                    )
+                }
+            }
         }
+        ArcoSnackbarHostBottom(snackbarHostState)
     }
 
     // 对话框挂在页签容器之上：两页签点行打开的是同一个 GameDetailDialog，切页签不打断它。
@@ -161,9 +219,131 @@ private fun RecordsContent(vm: RecordsViewModel, self: ArcoAccount) {
             assist = d.assist,
             peers = d.peers,
             self = self,
-            onDismiss = { detail = null },
+            onPeerClick = { peer ->
+                scope.launch {
+                    // 🔴 2026-11-01：这里原先没有任何异常兜底 —— 取分数是 IO 查询，一旦抛
+                    //    （库关闭/迁移/损坏），异常会顺着 scope 冒到主线程直接把应用带崩。
+                    //    现在降级为「分数未知」（对话框照开、段位行不渲染），并留一条日志。
+                    val score = try {
+                        vm.cachedLadderScoreOf(peer.gameUid)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ArcoLog.w("ArcoRecords", "peer score lookup failed: ${e.javaClass.simpleName}")
+                        null
+                    }
+                    // 🔴 2026-11-03：同玩局数与最近战绩也在开窗前取首值 —— 否则对话框先按
+                    //    「没有最近战绩行」的高度画完，Flow 到达后再 append 该行，整块文本跳动。
+                    //    Room 本地查询毫秒级，这点等待远小于一次可感知的布局抖动。
+                    val coPlay = try {
+                        vm.observeCoPlayStat(peer.gameUid).first().played
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ArcoLog.w("ArcoRecords", "peer coPlay lookup failed: ${e.javaClass.simpleName}")
+                        0
+                    }
+                    val lastPlay = try {
+                        vm.observePeerMaxPlayAt(peer.gameUid).first()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ArcoLog.w("ArcoRecords", "peer maxPlay lookup failed: ${e.javaClass.simpleName}")
+                        null
+                    }
+                    // 🔴 2026-11-14（P0-4）：开窗即发起定向自愈（战绩增量 + 当前赛季榜分点查）。
+                    //    节流/单飞/闸全在协调器内；Skipped 不清既有显示，失败回退缓存 ⇒ 零回归风险。
+                    val seasonKey = try {
+                        vm.currentSeasonKeyOrNull()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ArcoLog.w("ArcoRecords", "season lookup failed: ${e.javaClass.simpleName}")
+                        null
+                    }
+                    vm.refreshPeerInfo(peer.gameUid, seasonKey)
+                    playerDetail = PeerPlayerInfoArgs(peer, score, coPlay, lastPlay)
+                }
+            },
+            onDismiss = {
+                detail = null
+                playerDetail = null
+            },
         )
     }
+    playerDetail?.let { args ->
+        PeerPlayerInfoDialog(
+            vm = vm,
+            args = args,
+            onAvatarClick = {
+                // 三段式（与「我的」页 AvatarUidDialog → 弹层 同构）：**对局详情与玩家信息一起关**再开弹层。
+                // 🔴 必须同时清 detail：GameDetailDialog 与 AvatarToolSheet 叠层时，弹层的「已保存」
+                //    snackbar 会被下层对话框盖住（桌面端叠层行为未实测，见 §7.3 遗留风险）。
+                detail = null
+                playerDetail = null
+                avatarSheetUid = args.peer.gameUid
+            },
+            onDismiss = { playerDetail = null },
+        )
+    }
+
+    avatarSheetUid?.let { uid ->
+        AvatarToolSheet(
+            uid = uid,
+            hostScope = scope,
+            snackbarHostState = snackbarHostState,
+            onDismiss = { avatarSheetUid = null },
+        )
+    }
+}
+
+/** 记录入口的玩家信息：同玩局数与最近战绩均走 Flow；分数在开窗前已从本地缓存定局。 */
+@Composable
+private fun PeerPlayerInfoDialog(
+    vm: RecordsViewModel,
+    args: PeerPlayerInfoArgs,
+    onAvatarClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val peer = args.peer
+    // 🔴 2026-11-01：两条 Room Flow 都要 catch —— 查询抛异常时 `collectAsStateWithLifecycle`
+    //    会把异常带到组合里直接崩；catch 后保持 initialValue（同玩 0 / 最近战绩不渲染），
+    //    对话框照常可读，只留一条日志。
+    // 🔴 2026-11-03：initialValue 换成**开窗前预取的值**（不再是 null）—— 首帧就带着正确的行数
+    //    布局，Flow 后续发射只改文本、不改高度，消除「最近战绩」行事后 append 造成的抖动。
+    val statFlow = remember(vm, peer.gameUid) {
+        vm.observeCoPlayStat(peer.gameUid)
+            .catch { e -> ArcoLog.w("ArcoRecords", "coPlayStat failed: ${e.javaClass.simpleName}") }
+    }
+    val stat by statFlow.collectAsStateWithLifecycle(
+        initialValue = CoPlayStat(played = args.coPlay, teammate = 0),
+    )
+    val maxPlayFlow = remember(vm, peer.gameUid) {
+        vm.observePeerMaxPlayAt(peer.gameUid)
+            .catch { e -> ArcoLog.w("ArcoRecords", "peerMaxPlayAt failed: ${e.javaClass.simpleName}") }
+    }
+    val maxPlay by maxPlayFlow.collectAsStateWithLifecycle(initialValue = args.lastPlayAtSec)
+    // 🔴 2026-11-14（P0-4）：分数走 fresh→缓存回退链 ——
+    //   Fresh(score) ⇒ 当前赛季云分（score=null = 不在榜/已隐藏 ⇒ 分数行隐藏，诚实语义）；
+    //   Failed / Skipped（未拉到，含节流内重开）⇒ 维持开窗前缓存值（args.score，既有行为）。
+    //   fresh 到达前后分数行可能出现/消失——同 P0-4 的战绩行回流，属「数据修准」而非抖动。
+    val freshScore = vm.peerScoreFresh.collectAsStateWithLifecycle().value[peer.gameUid]
+    val score = when (val s = freshScore) {
+        is PeerScoreOutcome.Fresh -> s.score
+        is PeerScoreOutcome.Failed, PeerScoreOutcome.Skipped, null -> args.score
+    }
+    PlayerInfoDialog(
+        nickname = peer.nickname,
+        avatarType = peer.avatarType,
+        avatarThumbKey = peer.avatarThumbKey,
+        gameUid = peer.gameUid,
+        score = score,
+        coPlayPlayed = stat.played,
+        // 🔴 null = 本地没有他的任何行 ⇒ 「最近战绩」整行不渲染（首帧 null 也不闪占位）。
+        lastPlayAtSec = maxPlay,
+        onAvatarClick = onAvatarClick,
+        onDismiss = onDismiss,
+    )
 }
 
 /** 第 0 页「按时间」：BottomSheetScaffold 常驻 dock（手柄 24 + 翻日标题栏 56 + palette 天列表）+ 当天表格。 */
@@ -411,9 +591,8 @@ private fun RecordsRankPage(
                         RankCard(
                             row = row,
                             onClick = {
-                                // 跨天行的同玩通常未加载 ⇒ 从已加载的当天分组取,取不到就空列表(不触发网络)。
-                                val peers = state.groups.firstOrNull { it.playAt == row.playAt }?.peers
-                                    ?: emptyList()
+                                // 全史索引（state.peersByPlayAt）⇒ 跨天行也有同玩；缺行才是真空列表。
+                                val peers = state.peersByPlayAt[row.playAt].orEmpty()
                                 onOpenDetail(
                                     GameDetailArgs(
                                         playAt = row.playAt,
@@ -839,6 +1018,9 @@ private fun ResultTagForResult(result: String?) {
 
 // ── 详情对话框（M3 BasicAlertDialog）─────────────────────────────────────
 
+/** 名单区最大高度：超出即滚动（标题/摘要/关闭按钮固定）。 */
+private val DETAIL_DIALOG_MAX_LIST_HEIGHT = 480.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GameDetailDialog(
@@ -849,9 +1031,11 @@ private fun GameDetailDialog(
     assist: Int?,
     peers: List<PeerPlayer>,
     self: ArcoAccount,
+    onPeerClick: (PeerPlayer) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val at: ZonedDateTime = Instant.ofEpochSecond(playAt).atZone(ArcoConstants.ZONE)
+    val sections = detailSections(result, peers)
     BasicAlertDialog(onDismissRequest = onDismiss) {
         // BasicAlertDialog 不自带底板，必须显式包 Surface（否则内容悬浮在 scrim 上）
         Surface(
@@ -860,71 +1044,141 @@ private fun GameDetailDialog(
             color = AlertDialogDefaults.containerColor,
             tonalElevation = AlertDialogDefaults.TonalElevation,
         ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(ArcoSpacing.xl),
-            verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
-        ) {
-            Text(
-                stringResource(Res.string.records_detail_title, at.monthValue, at.dayOfMonth, formatClock(playAt)),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ResultTagForResult(result)
-                if (kill != null || death != null || assist != null) {
-                    Spacer(Modifier.width(ArcoSpacing.sm))
-                    KdaLine(kill, death, assist)
+            // 水平内边距**下放到子项**：自己行的底色要满宽，外层不能统一加水平 padding。
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // ① 固定头部：标题行只留日期时间；胜负 chip 与个人 KDA 同行（两者皆无则不渲染）。
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = ArcoSpacing.xl, end = ArcoSpacing.xl, top = ArcoSpacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.records_detail_title,
+                            at.monthValue,
+                            at.dayOfMonth,
+                            formatClock(playAt),
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (result != null || kill != null || death != null || assist != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+                        ) {
+                            ResultTagForResult(result)
+                            KdaLine(kill, death, assist)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(ArcoSpacing.md))
+                // ② 名单：自己 → 上段（同胜负）→ 1dp 分隔线 → 下段（对手 + 无胜负语义）。
+                //    超高滚动；标题、摘要、关闭按钮都在滚动区外。
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = DETAIL_DIALOG_MAX_LIST_HEIGHT)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    OwnDetailRow(self)
+                    sections.upperPeers.forEach { peer ->
+                        PeerDetailRow(peer = peer, onClick = { onPeerClick(peer) })
+                    }
+                    if (sections.showDivider) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(
+                                horizontal = ArcoSpacing.xl,
+                                vertical = ArcoSpacing.xs,
+                            ),
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
+                    sections.lowerPeers.forEach { peer ->
+                        PeerDetailRow(peer = peer, onClick = { onPeerClick(peer) })
+                    }
+                }
+                // ③ 固定底部：关闭（M3：单一动作按钮归底部按钮行并尾部对齐）。
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ArcoSpacing.xl, vertical = ArcoSpacing.sm),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(Res.string.records_close))
+                    }
                 }
             }
-            DetailPlayerRow(
-                avatarType = self.avatarType,
-                avatarThumbKey = self.avatarThumbKey,
-                nickname = self.nickname,
-                gameUid = self.gameUid,
-            )
-            peers.forEach { peer ->
-                DetailPlayerRow(
-                    avatarType = peer.avatarType,
-                    avatarThumbKey = peer.avatarThumbKey,
-                    nickname = peer.nickname,
-                    gameUid = peer.gameUid,
-                )
-            }
-            // M3：单一动作按钮归底部按钮行并尾部（右）对齐，不放在内容流左下角
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(Res.string.records_close))
-                }
-            }
-        }
         }
     }
 }
 
+/** 自己行：满宽主色 12% 底色。 */
 @Composable
-private fun DetailPlayerRow(
-    avatarType: Int?,
-    avatarThumbKey: String?,
-    nickname: String?,
-    gameUid: String,
-) {
+private fun OwnDetailRow(self: ArcoAccount) {
+    val background = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(background) }
+            .padding(horizontal = ArcoSpacing.xl, vertical = ArcoSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
-        ArcoAvatar(avatarType = avatarType, avatarThumbKey = avatarThumbKey, size = 40.dp)
+        ArcoAvatar(avatarType = self.avatarType, avatarThumbKey = self.avatarThumbKey, size = 40.dp)
         Column(modifier = Modifier.weight(1f)) {
-            Text(nickname ?: gameUid, style = MaterialTheme.typography.titleSmall)
             Text(
-                gameUid,
+                text = self.nickname?.takeIf { it.isNotBlank() } ?: self.gameUid,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                self.gameUid,
                 style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** 他人行：整行可点（打开玩家信息），右侧 18dp 箭头；昵称/UID 单行省略。 */
+@Composable
+private fun PeerDetailRow(peer: PeerPlayer, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = ArcoSpacing.xl, vertical = ArcoSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
+    ) {
+        ArcoAvatar(avatarType = peer.avatarType, avatarThumbKey = peer.avatarThumbKey, size = 40.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                peer.nickname?.takeIf { it.isNotBlank() } ?: peer.gameUid,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                peer.gameUid,
+                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }

@@ -87,6 +87,7 @@ class CloudBaseGatewayTest {
     /** 假票源：真缓存策略由 CloudAccessTest 覆盖，这里只管「给不给票」。 */
     private class FakeTokens(
         var token: CloudToken? = CloudToken("jwt-1", cloudUsername(GAME_UID), Long.MAX_VALUE / 4),
+        var coolingDown: Boolean = false,
     ) : CloudTokens {
         var calls = 0
         var invalidations = 0
@@ -99,6 +100,8 @@ class CloudBaseGatewayTest {
         override fun invalidate(gameUid: String) {
             invalidations++
         }
+
+        override fun isCoolingDown(gameUid: String): Boolean = coolingDown
     }
 
     private fun match(playAt: Long = 1_730_000_000L) = MatchEntity(
@@ -274,6 +277,48 @@ class CloudBaseGatewayTest {
         assertEquals(1, fake.inserts.size)
     }
 
+    // ------------------------------------------------------------------ 冷却重放语义（Bug 1 回归）
+
+    /**
+     * 🔴 2026-10-26：冷却期内 `token()` 直接重抛旧失败、**一个请求都没发**。
+     * 这条结果必须标 `replayed`，否则 SyncOrchestrator 会刷新回执时间戳（「切号就出现 1 分钟前」）。
+     */
+    @Test
+    fun upload_failureFromCooldownReplay_isMarkedReplayed() = runTest {
+        val thrown = CloudException.Transport(503)
+        val failing = object : CloudTokens {
+            override suspend fun token(gameUid: String): CloudToken = throw thrown
+            override fun invalidate(gameUid: String) = Unit
+            override fun isCoolingDown(gameUid: String) = true
+        }
+        val result = CloudBaseGateway(FakeHttp(), failing).uploadNew(listOf(match()), null, null)
+        assertFalse(result.ok)
+        assertTrue("负缓存重放不得被当成新失败", result.replayed)
+        assertEquals("云请求失败（HTTP 503）", result.message)
+    }
+
+    /** 真实请求失败（非冷却重放）仍必须如实上报，不能被误标成 replayed 而丢掉 T5 可见性。 */
+    @Test
+    fun upload_realFailure_isNotMarkedReplayed() = runTest {
+        val thrown = CloudException.Transport(503)
+        val failing = object : CloudTokens {
+            override suspend fun token(gameUid: String): CloudToken = throw thrown
+            override fun invalidate(gameUid: String) = Unit
+        }
+        val result = CloudBaseGateway(FakeHttp(), failing).uploadNew(listOf(match()), null, null)
+        assertFalse(result.ok)
+        assertFalse(result.replayed)
+        assertEquals("云请求失败（HTTP 503）", result.message)
+    }
+
+    @Test
+    fun upload_success_isNeverMarkedReplayed_evenWhenCoolingFlagSet() = runTest {
+        val tokens = FakeTokens(coolingDown = true)
+        val result = CloudBaseGateway(FakeHttp(), tokens).uploadNew(listOf(match()), null, null)
+        assertTrue(result.message.orEmpty(), result.ok)
+        assertFalse(result.replayed)
+    }
+
     @Test
     fun upload_still401AfterRefetch_failsAndStopsRetrying() = runTest {
         val fake = FakeHttp().apply { unauthorizedTimes = Int.MAX_VALUE }
@@ -413,6 +458,61 @@ class CloudBaseGatewayTest {
         val result = CloudBaseGateway(fake, FakeTokens()).fetchPublicGames(GAME_UID, 0L, 10L)
         assertFalse(result.ok)
         assertEquals("云请求失败（HTTP 500）", result.message)
+    }
+
+    // ------------------------------------------------------------------ 定向自愈（P0-4，2026-11-14）
+
+    @Test
+    fun peerGames_incrementalFiltersByUidAndWatermark_singleRequest() = runTest {
+        val fake = FakeHttp()
+        fake.enqueueSelect(CloudBaseGateway.TABLE_PUBLIC_GAMES, listOf(pgPublicRow(1_730_090_000L, "277195128")))
+        val result = CloudBaseGateway(fake, FakeTokens())
+            .fetchPeerGames(GAME_UID, peerUid = "277195128", fromSec = 1_730_000_000L, limit = 200)
+
+        assertTrue(result.message.orEmpty(), result.ok)
+        val query = fake.selectQueries.single { it.startsWith("arco_public_games?") }
+        // 🔴 服务端下推 game_uid 过滤 + 水位增量；单请求（不翻页）
+        assertTrue(query, query.contains("game_uid=eq.277195128"))
+        assertTrue(query, query.contains("play_at=gte.1730000000"))
+        assertTrue(query, query.contains("order=play_at.asc"))
+        assertTrue(query, query.contains("limit=200"))
+        assertEquals(1, fake.selectQueries.count { it.startsWith("arco_public_games?") })
+        assertEquals(1_730_090_000L, result.rows.single().playAt)
+    }
+
+    @Test
+    fun peerGames_firstPullRequestsNewestDescending_singleRequest() = runTest {
+        val fake = FakeHttp()
+        fake.enqueueSelect(CloudBaseGateway.TABLE_PUBLIC_GAMES, listOf(pgPublicRow(1_730_090_000L, "277195128")))
+        val result = CloudBaseGateway(fake, FakeTokens())
+            .fetchPeerGames(GAME_UID, peerUid = "277195128", fromSec = null, limit = 200)
+
+        assertTrue(result.message.orEmpty(), result.ok)
+        val query = fake.selectQueries.single { it.startsWith("arco_public_games?") }
+        assertTrue(query, query.contains("game_uid=eq.277195128"))
+        assertTrue(query, query.contains("order=play_at.desc"))
+        assertTrue(query, query.contains("limit=200"))
+        // 🔴 无水位 ⇒ 不带 play_at 下界（对任意不活跃玩家都能给出真实最晚一局）
+        assertFalse(query.contains("play_at=gte"))
+        assertEquals(1, fake.selectQueries.count { it.startsWith("arco_public_games?") })
+    }
+
+    @Test
+    fun peerGames_limitClampedToPageSize() = runTest {
+        val fake = FakeHttp()
+        fake.enqueueSelect(CloudBaseGateway.TABLE_PUBLIC_GAMES, emptyList())
+        CloudBaseGateway(fake, FakeTokens())
+            .fetchPeerGames(GAME_UID, peerUid = "277195128", fromSec = null, limit = 5_000)
+        val query = fake.selectQueries.single { it.startsWith("arco_public_games?") }
+        assertTrue(query, query.contains("limit=200"))
+    }
+
+    @Test
+    fun peerGames_pgSelectFails_doesNotThrow() = runTest {
+        val fake = FakeHttp().apply { selectFailsWith = CloudException.Transport(500) }
+        val result = CloudBaseGateway(fake, FakeTokens())
+            .fetchPeerGames(GAME_UID, peerUid = "277195128", fromSec = null, limit = 200)
+        assertFalse(result.ok)
     }
 
     @Test

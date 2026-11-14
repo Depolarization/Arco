@@ -1,5 +1,6 @@
 // 逐局记录 ViewModel（T9 §6.1/§6.3）： observeAllMatches + dayBoundaryHour → 天列表 / 当天分组。
-// 🔴 计算全交 RecordsContract 纯函数；同玩拉取 best-effort（失败静默，绝不弹错、绝不进统计口径）。
+// 🔴 计算全交 RecordsContract 纯函数；同玩拉取交账号级 PeerDataCoordinator（2026-10-28，用户裁决 A），
+//    本 VM 只剩「按浏览天增量」与「失败重试钩子」两个幂等调用，不再持有账号池 / TTL / 全史补拉职责。
 // 🔴 profileOf 不能是 suspend:资料由 observeAllProfiles() 这一路 Flow 提供成内存表,查内存在内存里做,
 //    禁止 runBlocking。🔴 且该 Flow 必须在 combine 依赖里(见下方 rowsAndMeta),否则补源不回流。
 package com.gimw.arco.ui.screens.records
@@ -9,25 +10,32 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewModelScope
 import kotlin.reflect.KClass
-import com.gimw.arco.data.auth.CredentialStore
 import com.gimw.arco.data.local.LocalRepository
-import com.gimw.arco.data.peers.createPeerRepository
+import com.gimw.arco.data.local.dao.CoPlayStat
+import com.gimw.arco.data.peers.PeerDataCoordinator
+import com.gimw.arco.data.peers.PeerPullOutcome
+import com.gimw.arco.data.peers.PeerScoreOutcome
 import com.gimw.arco.data.settings.DEFAULT_BOUNDARY_HOUR
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.domain.rank.MatchInput
 import com.gimw.arco.domain.rank.SeasonInput
 import com.gimw.arco.domain.rank.scoreAfterEachMatch
-import com.gimw.arco.domain.time.dayBoundsEpoch
 import com.gimw.arco.platform.ArcoLog
+import com.gimw.arco.ui.screens.rank.currentSeasonOf
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+private const val TAG = "ArcoRecords"
 
 /** palette 天 + 选中天 + 当天分组；ready=false 时除 dock 外什么都不画。 */
 data class RecordsUiState(
@@ -42,6 +50,11 @@ data class RecordsUiState(
     val sortDirection: SortDirection = SortDirection.DESC,
     /** 排行榜数据源：**只含有胜负的局**，名次 1..n；无值行已被排除。TIME 页签下也照算，切页签即出、不闪。 */
     val ranked: List<RankedRow> = emptyList(),
+    /**
+     * **全史** playAt → 同玩者（名次榜行详情用；时间视图仍看 [groups]）。
+     * 🔴 名次榜跨天，不能只从当天 [groups] 取同玩——旧实现因此跨天行详情恒为空。
+     */
+    val peersByPlayAt: Map<Long, List<PeerPlayer>> = emptyMap(),
 )
 
 /** 排序视图的四个控制流合并成一路（combine typed 上限 5，嵌套绕开，与 rowsAndMeta 同法）。 */
@@ -58,8 +71,6 @@ class RecordsViewModel(
 
     private val localRepo = LocalRepository()
     private val settings = SettingsPreferences()
-    private val peerRepo = createPeerRepository()
-    private val credentialStore = CredentialStore()
 
     /** UI 主动选中的天；不在可选天列表里时（换关卡/切分界）自动回落到最近一天。 */
     private val heldDay = MutableStateFlow<LocalDate?>(null)
@@ -70,11 +81,56 @@ class RecordsViewModel(
     private val sortDirection = MutableStateFlow(SortDirection.DESC)
 
     /**
-     * 本机全部登录账号 uid 集合：peer 排除口径用它（而非仅当前 uid），
-     * 否则同秒的另一个自己账号会被误判成同玩。初值至少含当前 uid，凭据读到后补全。
-     * CredentialStore 只存凭据的账号 ⇒ 云端 peer（仅有 profile 无凭据）天然不在集合内。
+     * 玩家信息 · 同玩统计的 Flow（本地库 play_at 精确对齐 join，零服务器压力）。
+     * peer 行由账号级补拉异步落库 ⇒ 对话框随 `matches` 写入自动重算。
      */
-    private val selfUids = MutableStateFlow<Set<String>>(setOf(selfGameUid))
+    fun observeCoPlayStat(playerUid: String): Flow<CoPlayStat> =
+        localRepo.observeCoPlayStat(playerUid, selfGameUid)
+
+    /**
+     * 玩家信息 · 最近战绩（2026-10-29 路线 C）：本机可见的该玩家最新一局（epoch 秒）。
+     * 🔴 无本地行 ⇒ null ⇒ 对话框整行不渲染（与 `score = null` 同一纪律，不显示占位、不编日期）。
+     * 🔴 2026-11-14（P0-4）：peer 行由 [refreshPeerInfo] 的定向自愈增量落库 ⇒ 本 Flow 实时回流，
+     *    打开中的对话框无需重开即可看到新战绩。
+     */
+    fun observePeerMaxPlayAt(playerUid: String): Flow<Long?> =
+        localRepo.observeMaxPlayAt(playerUid)
+
+    // ── 2026-11-14（P0-4）：对话框打开时的定向自愈（战绩增量 + 当前赛季榜分）──
+
+    /** 每个已刷新过 peer 的三态榜分结果；键 = peer uid。显示层据此走 fresh→缓存回退链。 */
+    private val _peerScoreFresh = MutableStateFlow<Map<String, PeerScoreOutcome>>(emptyMap())
+    val peerScoreFresh: StateFlow<Map<String, PeerScoreOutcome>> = _peerScoreFresh.asStateFlow()
+
+    /**
+     * 对话框打开时发起一次定向自愈（战绩增量 + 榜分点查）。
+     *
+     * 🔴 调度/节流/单飞全在 [PeerDataCoordinator.ensurePeerFresh]（10min/peer，跨账号共享键）；
+     *    本方法只负责把结果写进 [_peerScoreFresh]——Skipped（节流内/未绑定/闸关）**不清既有状态**，
+     *    Fresh(score) 覆盖为当前赛季云分（null = 不在榜/已隐藏 ⇒ 显示层隐藏分数行），
+     *    Failed 覆盖为失败态（显示层回退缓存）。
+     */
+    fun refreshPeerInfo(playerUid: String, seasonKey: String?) {
+        viewModelScope.launch {
+            val result = PeerDataCoordinator.shared.ensurePeerFresh(playerUid, seasonKey)
+            if (result.score is PeerScoreOutcome.Skipped && result.matches == PeerPullOutcome.NoOp) return@launch
+            _peerScoreFresh.update { it + (playerUid to result.score) }
+            ArcoLog.i(
+                TAG,
+                "peer fresh: matches=${result.matches} score=${result.score::class.simpleName}",
+            )
+        }
+    }
+
+    /** 当前赛季键（与天梯/段位页同判据 [currentSeasonOf]）；本地无赛季数据 ⇒ null ⇒ 榜分走 Skipped。 */
+    suspend fun currentSeasonKeyOrNull(): String? = try {
+        currentSeasonOf(localRepo.listSeasons(), System.currentTimeMillis() / 1000)?.seasonKey
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ArcoLog.w(TAG, "current season lookup failed: ${e.javaClass.simpleName}")
+        null
+    }
 
     /**
      * 同玩资料诊断去重:只在 (选中天, 同玩人数, 缺资料人数) 三元组变化时留一条日志。
@@ -105,14 +161,15 @@ class RecordsViewModel(
             sortDirection,
         ) { held, mode, metric, dir -> RankControls(held, mode, metric, dir) }
 
+        // 🔴 可见性只作用于当前活跃账号（同玩者公开数据始终可见）。
+        //    账号池 [selfUids] 只用于 fetch 排除与「永不」清洗，不进本 combine。
         combine(
             rowsAndMeta,
             settings.dayBoundaryHour,
             settings.ignoreFinished,
-            selfUids,
             rankControls,
-        ) { (rows, seasons, profiles), boundary, ignoreFinished, allSelfUids, ctl ->
-            val visibleRows = filterVisibleRows(rows, allSelfUids, ignoreFinished)
+        ) { (rows, seasons, profiles), boundary, ignoreFinished, ctl ->
+            val visibleRows = filterVisibleRows(rows, selfGameUid, ignoreFinished)
             val own = visibleRows.filter { it.gameUid == selfGameUid }
             val days = dayEntries(own, boundary)
             val selected = ctl.heldDay?.takeIf { h -> days.any { it.day == h } } ?: days.firstOrNull()?.day
@@ -133,11 +190,14 @@ class RecordsViewModel(
                 },
                 ownForScore.map { MatchInput(it.playAt, it.result) },
             )
+            // 全史同玩索引：名次榜跨天，详情框不能只看选中天的 groups。
+            // 🔴 同玩者判据只看 play_at 同秒（只排除当前活跃 uid），账号池不参与。
+            val profileByUid = profiles.associateBy { it.gameUid }
             val groups = selected?.let { day ->
-                groupGames(day, boundary, selfGameUid, allSelfUids, visibleRows) { uid ->
-                    profiles.firstOrNull { it.gameUid == uid }
-                }.orEmpty().map { it.copy(scoreAfter = scoreAfter[it.playAt]) }
+                groupGames(day, boundary, selfGameUid, visibleRows) { profileByUid[it] }
+                    .orEmpty().map { it.copy(scoreAfter = scoreAfter[it.playAt]) }
             }.orEmpty()
+            val peersBySecond = peersByPlayAt(visibleRows, selfGameUid) { profileByUid[it] }
             // 同玩资料诊断(去重留痕):同玩人数 / 其中缺资料人数。
             val peerTotal = groups.sumOf { g -> g.peers.size }
             val peerMissing = groups.sumOf { g -> g.peers.count { it.nickname == null } }
@@ -161,6 +221,7 @@ class RecordsViewModel(
                 sortMetric = ctl.metric,
                 sortDirection = ctl.direction,
                 ranked = ranked,
+                peersByPlayAt = peersBySecond,
             )
         }
     }.stateIn(
@@ -170,27 +231,25 @@ class RecordsViewModel(
     )
 
     init {
-        // 载入本机全部登录账号 uid（凭据里有 gameUid 的账号）；失败退回至少含当前 uid 的集合。
+        // 🔴 同玩补拉已上移为**账号级**（2026-10-28 用户裁决方案 A，PeerDataCoordinator）：账号池绑定、
+        //    全史 TTL、单飞都在 AppGate 的账号会话里完成，本页不再持有这些状态。
+        //    这里只留两个幂等调用：
+        //    ① 进页面重试钩子——全史 TTL 成功才推进 ⇒ 上次失败的话这次进页面会重试；TTL 内 no-op。
+        viewModelScope.launch { PeerDataCoordinator.shared.ensureFullHistory() }
+        //    ② 按浏览天增量——同秒他人局与昵称来自云端视图，拉完落库由 Room Flow 回流刷新分组。
+        //       协调器内部按 (uid, day) 单飞，重复触发不会叠请求。
         viewModelScope.launch {
-            val uids = runCatching {
-                credentialStore.savedAccountKeys().mapNotNull { key ->
-                    credentialStore.load(key)?.gameUid?.takeIf { it.isNotBlank() }
-                }
-            }.getOrDefault(emptyList())
-            selfUids.value = (uids + selfGameUid).toSet()
-        }
-        // 选中天 / 分界变化才拉同玩：同秒他人局与昵称来自云端视图，拉完落库由 Room Flow 回流刷新分组。
-        viewModelScope.launch {
-            uiState
-                .map { it.selectedDay to it.boundaryHour }
-                .distinctUntilChanged()
+            uiState.map { it.selectedDay to it.boundaryHour }.distinctUntilChanged()
                 .collect { (day, boundary) ->
                     if (day == null) return@collect
-                    val (from, to) = dayBoundsEpoch(day, boundary)
-                    runCatching { peerRepo.fetchAndStore(selfGameUid, selfUids.value, from, to) }
+                    PeerDataCoordinator.shared.ensureDay(day, boundary)
                 }
         }
     }
+
+    /** 玩家信息只查最近一次成功拉榜的本地快照；查无此人 ⇒ null，绝不走网络兜底。 */
+    suspend fun cachedLadderScoreOf(peerUid: String): Long? =
+        localRepo.cachedLadderScore(peerUid)
 
     fun selectDay(day: LocalDate) {
         heldDay.value = day

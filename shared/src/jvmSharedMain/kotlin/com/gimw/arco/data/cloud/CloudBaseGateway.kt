@@ -3,7 +3,6 @@ package com.gimw.arco.data.cloud
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
-import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.CancellationException
@@ -58,6 +57,8 @@ class CloudBaseGateway(
 
         /** 端外天梯四个 RPC（照 TABLE_* 风格集中，URL 拼装处不写字面量）。 */
         const val RPC_SUBMIT_LADDER_SCORE = "arco_submit_ladder_score"
+        const val RPC_SUBMIT_FRIEND_REPORTS = "arco_submit_friend_reports"
+        const val RPC_SUBMIT_FRIEND_REPORT_DELTA = "arco_submit_friend_report_delta"
         const val RPC_SET_LADDER_VISIBILITY = "arco_set_ladder_visibility"
         const val RPC_LADDER_RANKING = "arco_ladder_ranking"
         const val RPC_GET_LADDER_VISIBILITY = "arco_get_ladder_visibility"
@@ -100,14 +101,29 @@ class CloudBaseGateway(
         }
     }
 
+    /**
+     * 🔴 2026-10-31（加固 B2）：**赛季不再上行**。`arco_seasons` 是全体共享的表，写权已收回
+     * service_role（服务端 `arco_seasons_client_skip` 触发器会把客户端的 INSERT 静默丢弃）。
+     * 赛季由运维在发新赛季时种子；客户端只读（downloadCloudData 的 seasons 分支保留）。
+     *
+     * 🔴 播种是**开榜的硬前提**，两种失败形状（`arco_submit_ladder_score` 实测语义）：
+     *   ① `arco_seasons` 缺该赛季行 ⇒ 上报直接 `RAISE 'ladder: unknown season'` 被拒 ⇒ 该赛季不上榜
+     *      （客户端只 `ArcoLog.w`，本地段位页不受影响）；
+     *   ② 行在但窗口（`whole_start/whole_end`）没覆盖真实对局时刻 ⇒ 钳位按「窗口内云端局数」统计恒 0
+     *      ⇒ 窗口塌成 base ⇒ 云端分**静默**钉在 base，补报也纠正不了。②比①危险，因为没有任何报错。
+     *      （待办 T29）
+     */
     override suspend fun uploadNew(
         matches: List<MatchEntity>,
         levelStat: LevelStatEntity?,
         profile: ProfileEntity?,
-        seasons: List<SeasonEntity>,
     ): CloudUploadResult {
         val gameUid = matches.firstOrNull()?.gameUid ?: profile?.gameUid ?: levelStat?.gameUid
             ?: return CloudUploadResult(ok = true, uploadedMatches = 0, message = MESSAGE_NOTHING_TO_UPLOAD)
+
+        // 🔴 必须在调用前采样：冷却期的 token() 会**直接重抛旧失败、不发请求**，
+        //    这类失败没有真实尝试，不能刷新回执时间（否则切号就出现一条「刚刚」的幽灵失败）。
+        val replayedFromCooldown = tokens.isCoolingDown(gameUid)
 
         return try {
             call(gameUid) { session ->
@@ -117,10 +133,6 @@ class CloudBaseGateway(
                 }
                 levelStat?.let { insertRows(session.jwt, TABLE_LEVEL_STATS, listOf(levelStatRow(it, session.uid))) }
                 profile?.let { insertRows(session.jwt, TABLE_ACCOUNTS, listOf(accountRow(it, session.uid))) }
-                val eligibleSeasons = seasons.filter { it.annId != null && it.parsedBy >= 1 }
-                if (eligibleSeasons.isNotEmpty()) {
-                    insertRows(session.jwt, TABLE_SEASONS, eligibleSeasons.map { seasonRow(it) })
-                }
                 CloudUploadResult(ok = true, uploadedMatches = uploaded)
             }
         } catch (e: CloudException.Disabled) {
@@ -128,7 +140,12 @@ class CloudBaseGateway(
         } catch (e: IllegalStateException) {
             CloudUploadResult(ok = false, message = e.message, code = null)
         } catch (e: CloudException) {
-            CloudUploadResult(ok = false, message = e.message, code = (e as? CloudException.InvalidCredentials)?.code)
+            CloudUploadResult(
+                ok = false,
+                message = e.message,
+                code = (e as? CloudException.InvalidCredentials)?.code,
+                replayed = replayedFromCooldown,
+            )
         }
     }
 
@@ -165,10 +182,49 @@ class CloudBaseGateway(
         return try {
             call(gameUid) { session ->
                 val rows = pagedSelect(session.jwt, TABLE_PUBLIC_GAMES) { offset ->
+                    // 🔴 次序必须带 game_uid 兜底：LIMIT/OFFSET 在 play_at 同秒簇上无稳定顺序 ⇒
+                    //    翻页边界可能重复/漏行（同秒同玩正是本视图的核心场景）。
                     "play_at=gte.${enc(fromSec.toString())}&play_at=lte.${enc(toSec.toString())}" +
-                        "&order=play_at.asc&limit=$PAGE_SIZE&offset=$offset"
+                        "&order=play_at.asc,game_uid.asc&limit=$PAGE_SIZE&offset=$offset"
                 }
                 PublicGamesResult(ok = true, rows = rows.mapNotNull(::mapPublicGameRow))
+            }
+        } catch (e: CloudException.Disabled) {
+            PublicGamesResult.DISABLED
+        } catch (e: CloudException) {
+            PublicGamesResult(ok = false, message = e.message)
+        }
+    }
+
+    /**
+     * 2026-11-14（P0-4，用户批准「完善 peer 信息查询」）：玩家信息对话框打开时的**定向自愈拉取**。
+     *
+     * 与 [fetchPublicGames]（全窗口所有人）不同，本方法带 `game_uid=eq.` 服务端过滤——
+     * PostgREST 直接下推到 `arco_matches` 的归属列，当前体量（数千行）为毫秒级点查，
+     * 返回行 0~数条 ⇒ 「打开对话框看谁就查谁」的按需成本 ≈ 0（免费版 API 请求无限）。
+     */
+    override suspend fun fetchPeerGames(gameUid: String, peerUid: String, fromSec: Long?, limit: Int): PublicGamesResult {
+        return try {
+            call(gameUid) { session ->
+                // 🔴 单请求不翻页：limit 已被调用方钳在 PAGE_SIZE 内 ⇒ 一页即全量，
+                //    走 pagedSelect 反而可能在恰好 PAGE_SIZE 行时多发一次空翻页。
+                val query = buildString {
+                    append("game_uid=eq.").append(enc(peerUid))
+                    if (fromSec != null) {
+                        // 增量：水位之后的新行（升序；同秒簇次序带 game_uid 兜底，与 fetchPublicGames 同口径）。
+                        append("&play_at=gte.").append(enc(fromSec.toString()))
+                        append("&order=play_at.asc,game_uid.asc")
+                    } else {
+                        // 首拉：该玩家最新 limit 局（降序 ⇒ 「最近战绩」必在结果里；次序兜底同理）。
+                        append("&order=play_at.desc,game_uid.desc")
+                    }
+                    append("&limit=").append(limit.coerceIn(1, PAGE_SIZE))
+                }
+                val rows = http.pgSelect(session.jwt, TABLE_PUBLIC_GAMES, query)
+                // 🔴 必须经 [pgRowToMap]（JsonPrimitive → Long/…）再喂 [mapPublicGameRow]：
+                //    JsonObject 虽是 Map 子类可直接传，但裸 JsonElement 的 `as? Number` 恒 null ⇒ 行被静默丢弃
+                //    （pagedSelect 路径自带这层转换，单请求路径没有——2026-11-14 单测抓到）。
+                PublicGamesResult(ok = true, rows = rows.map { pgRowToMap(it) }.mapNotNull(::mapPublicGameRow))
             }
         } catch (e: CloudException.Disabled) {
             PublicGamesResult.DISABLED
@@ -191,6 +247,41 @@ class CloudBaseGateway(
                 put("p_score", score)
             },
             "submit ladder score",
+        )
+
+    /**
+     * 好友数据静默上报（2026-10-28 PII 口径变更获批）。云侧 RPC 覆盖式刷新（先删后插，幂等）⇒
+     * 401 换票重放一次也不会产生重复行；空列表 = 清空本报告者该关卡的行（合法语义）。
+     */
+    override suspend fun submitFriendReports(
+        gameUid: String,
+        friendUids: List<String>,
+    ): Boolean =
+        postRpcVoid(
+            gameUid,
+            RPC_SUBMIT_FRIEND_REPORTS,
+            buildJsonObject {
+                // 🔴 2026-11-01 用户裁决：不再上报 p_level_id（云端该列是冗余列，已删）。
+                //    云侧 RPC 仍保留该形参并给默认值，老客户端继续传也不会报错，只是被忽略。
+                put("p_friend_uids", JsonArray(friendUids.map { JsonPrimitive(it) }))
+            },
+            "submit friend reports",
+        )
+
+    /** 差分 RPC 只增删指定行；401 换票重放靠主键 upsert/delete 保持幂等。同样不再传 p_level_id。 */
+    override suspend fun submitFriendReportDelta(
+        gameUid: String,
+        added: List<String>,
+        removed: List<String>,
+    ): Boolean =
+        postRpcVoid(
+            gameUid,
+            RPC_SUBMIT_FRIEND_REPORT_DELTA,
+            buildJsonObject {
+                put("p_added", JsonArray(added.map { JsonPrimitive(it) }))
+                put("p_removed", JsonArray(removed.map { JsonPrimitive(it) }))
+            },
+            "submit friend report delta",
         )
 
     /**
@@ -304,7 +395,7 @@ class CloudBaseGateway(
         ArcoLog.i(TAG, "ladder $what skipped: cloud channel disabled")
         false
     } catch (e: Exception) {
-        ArcoLog.w(TAG, "ladder $what failed", e)
+        ArcoLog.w(TAG, "$what failed", e)
         false
     }
 
@@ -434,24 +525,6 @@ class CloudBaseGateway(
         put("cloud_uid", uid)
         put("game_uid", p.gameUid)
         put("fetched_at", p.fetchedAt)
-    }
-
-    private fun seasonRow(s: SeasonEntity) = buildJsonObject {
-        put("season_key", s.seasonKey)
-        put("name", s.name)
-        put("version_label", s.versionLabel)
-        put("prep_start", s.prepStart)
-        put("prep_end", s.prepEnd)
-        put("play_start", s.playStart)
-        put("play_end", s.playEnd)
-        put("show_start", s.showStart)
-        put("show_end", s.showEnd)
-        put("whole_start", s.wholeStart)
-        put("whole_end", s.wholeEnd)
-        put("ann_id", s.annId)
-        put("source", s.source)
-        put("parsed_by", s.parsedBy)
-        put("captured_at", s.capturedAt)
     }
 }
 

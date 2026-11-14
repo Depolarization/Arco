@@ -3,7 +3,6 @@ package com.gimw.arco.data.cloud
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
-import com.gimw.arco.data.local.entity.SeasonEntity
 
 /**
  * 端外天梯「上榜状态」的云侧取值（对应 `arco_ladder_scores.visible smallint` + `CHECK IN (0,1)`）。
@@ -22,6 +21,12 @@ data class CloudUploadResult(
     val uploadedMatches: Int = 0,
     val message: String? = null,
     val code: Long? = null,
+    /**
+     * 🔴 失败来自 [CloudTokens.isCoolingDown] 的**负缓存重放**（本轮一个请求都没发）。
+     * 调用方不得把它当新失败：不得刷新回执时间戳（否则「切号就出现 1 分钟前」的幽灵报错复现），
+     * 也不得据此弹 Snackbar。成功结果恒为 false。
+     */
+    val replayed: Boolean = false,
 )
 
 /** 云端公开对局视图（arco_public_games）的一行：只有胜负与昵称/头像，无 K/D/A。 */
@@ -102,7 +107,6 @@ interface CloudGateway {
         matches: List<MatchEntity>,
         levelStat: LevelStatEntity?,
         profile: ProfileEntity?,
-        seasons: List<SeasonEntity> = emptyList(),
     ): CloudUploadResult
 
     suspend fun downloadCloudData(gameUid: String): CloudSnapshot
@@ -116,6 +120,19 @@ interface CloudGateway {
 
     /** 用「自己的」gameUid 登录，拉 [fromSec, toSec] 内所有人的对局（闭区间，秒）。 */
     suspend fun fetchPublicGames(gameUid: String, fromSec: Long, toSec: Long): PublicGamesResult
+
+    /**
+     * 定向拉取**单个** peer 的公开对局（2026-11-14 P0-4，玩家信息对话框自愈；服务端过滤 `game_uid=eq.[peerUid]`）。
+     *
+     * - [fromSec] != null ⇒ **增量**：`play_at >= fromSec`（升序）——水位 = 该 peer 本地 MAX(play_at)，
+     *   只拉本地还没有的新行；
+     * - [fromSec] == null ⇒ **最新 [limit] 局**（降序）——本地无该玩家任何行时的首拉，
+     *   「最近 N 局」对任意不活跃玩家都能给出真实的最晚一局，负载恒有硬上界。
+     *
+     * 🔴 单请求、不翻页：[limit] 由调用方钳在 [CloudBaseGateway.PAGE_SIZE] 内。
+     * 🔴 带本人票与 [fetchPublicGames] 同姿势：票用于请求归因，公开行本身 anon 可读。
+     */
+    suspend fun fetchPeerGames(gameUid: String, peerUid: String, fromSec: Long?, limit: Int): PublicGamesResult
 
     // ------------------------------------------------------------------ 端外天梯（方案 A：客户端自算上报）
 
@@ -134,6 +151,32 @@ interface CloudGateway {
      * @param score 分数，服务端 CHECK 兜 0..1000000
      */
     suspend fun submitLadderScore(gameUid: String, seasonKey: String, score: Long): Boolean
+
+    /**
+     * 静默上报「我的好友中玩过该关卡」的 uid 列表（好友关系拓扑，ARCO-好友关系拓扑-可行性报告 §4；
+     * 🔴 PII 口径变更 2026-10-28 用户批准：云端持久化好友 uid，不含昵称/头像）。
+     *
+     * **何时调**：同步主链路内、云端备份总闸之后、24h 节流（SettingsPreferences `friend_report_at_<uid>`）。
+     * 云侧 `arco_submit_friend_reports` 为**覆盖式刷新**（同报告者先删后插，保留 first_seen）。
+     *
+     * **失败语义**：best-effort，返回 `false` 即「没报成」——不抛、不写 [CloudResultStore]、
+     * 不改变本轮 `SyncOutcome`（与 [submitLadderScore] 同纪律）。
+     *
+     * 🔴 2026-11-01 用户裁决：**不再上报 levelId**。云端该列实测全表只有一个取值，是冗余列，已删；
+     *   关卡维度只保留在本地（friend_rate 查询与快照比对仍按关卡），云侧只有「谁的好友里有谁」。
+     */
+    suspend fun submitFriendReports(gameUid: String, friendUids: List<String>): Boolean
+
+    /**
+     * 好友数据差分上报：只提交相对上次成功快照的增删，云侧 RPC 幂等。
+     * 无快照时不得调用本方法，必须先用 [submitFriendReports] 覆盖式 bootstrap。
+     * 失败语义同 [submitFriendReports]。同样不再上报 levelId（见上）。
+     */
+    suspend fun submitFriendReportDelta(
+        gameUid: String,
+        added: List<String>,
+        removed: List<String>,
+    ): Boolean
 
     /**
      * 切换本人在端外天梯的上榜状态（云侧 `arco_set_ladder_visibility`，方案 §2.5 可见性专线）。

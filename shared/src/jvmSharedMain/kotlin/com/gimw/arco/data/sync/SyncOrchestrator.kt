@@ -1,8 +1,9 @@
 package com.gimw.arco.data.sync
 
 import com.gimw.arco.data.auth.AuthManager
-import com.gimw.arco.data.auth.StoredCredential
+import com.gimw.arco.data.auth.UgcCredentialFailure
 import com.gimw.arco.data.auth.UgcCredentialUnavailableException
+import com.gimw.arco.data.auth.UgcRenewal
 import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudDataMapper
@@ -28,6 +29,7 @@ import com.gimw.arco.data.season.ManualSeasonSeed
 import com.gimw.arco.data.season.OkHttpAnnouncementHttp
 import com.gimw.arco.data.season.SeasonCapture
 import com.gimw.arco.data.season.SeasonCaptureResult
+import com.gimw.arco.data.settings.FriendReportSnapshot
 import com.gimw.arco.data.settings.SettingsPreferences
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LevelFieldMapping
@@ -39,12 +41,19 @@ import com.gimw.arco.domain.rank.SeasonInput
 import com.gimw.arco.domain.rank.simulate
 import com.gimw.arco.domain.sync.ProbeSnapshot
 import com.gimw.arco.domain.sync.decideFullSync
+import com.gimw.arco.domain.sync.FriendReportDecision
+import com.gimw.arco.domain.sync.friendReportDelta
+import com.gimw.arco.domain.sync.friendReportGuard
+import com.gimw.arco.domain.sync.fullRestoreDue
 import com.gimw.arco.domain.sync.restoreSinceOf
 import com.gimw.arco.domain.sync.shouldRestoreFromCloud
 import com.gimw.arco.domain.time.dayBoundsEpoch
 import com.gimw.arco.platform.ArcoLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -65,6 +74,12 @@ class SyncOrchestrator internal constructor(
     companion object {
         private const val TAG = "ArcoSync"
 
+        /** 云下行恢复失败的固定短文案（用户 2026-10-26 免审口径：短失败文案无需审批）。 */
+        internal const val MSG_RESTORE_FAILED = "云端恢复失败"
+
+        /** 好友数据上报节流间隔（24h；失败不推进计时 ⇒ 下轮同步尽快重试）。 */
+        private const val FRIEND_REPORT_INTERVAL_MS = 24L * 60 * 60 * 1000
+
         // 云下行增量水位重叠窗口:1 天(秒)。
         private const val CLOUD_RESTORE_OVERLAP_SEC = 86_400L
 
@@ -77,6 +92,15 @@ class SyncOrchestrator internal constructor(
     }
 
     private val runMutex = Mutex()
+
+    /**
+     * 🔴 2026-10-25 审计 D1：同步在飞的进程级可见信号（[runMutex] 的状态镜像，tryLock 成功即置位）。
+     * 存在的理由：事件/保活路径（[EventSyncTrigger]）直调 [sync]、不写 GateViewModel 的 `_syncState`；
+     * 旧版 launchSync 只认 `_syncState` ⇒ 切号/手动刷新撞上事件同步在飞时被 [SyncOutcome.Throttled]
+     * 静默丢弃。AppGate 现以本信号为第二并闸（在飞 ⇒ 排队），并以 true→false 沿触发补跑。
+     */
+    private val _inFlight = MutableStateFlow(false)
+    val inFlight: StateFlow<Boolean> = _inFlight.asStateFlow()
 
     /**
      * 云通道判据（T17 阶段 3 换库）：Edge Function 可达 ∧ JWT 获取成功。
@@ -116,15 +140,19 @@ class SyncOrchestrator internal constructor(
         // 同步期间整个 UI 冻结（转圈僵死、窗口无响应），观感就是「没同步、无报错」。Android 端同样中招。
         // 修在源头：入口统一切 IO，所有调用方（UI 层 / ticker / 诊断探针）一并受益。
         if (!runMutex.tryLock()) return@withContext SyncOutcome.Throttled
+        _inFlight.value = true
         try {
             syncInternal(force, onCloudRestore)
         } finally {
+            _inFlight.value = false
             runMutex.unlock()
         }
     }
 
     /**
      * 手动刷新入口（T14）：强制全量本地同步 + **立即冲刷**刚排进 10min 合并窗口的云端上行。
+     * 🔴 2026-11-14（P0-3）起 [UploadMerger.flushNow] 冲刷**全部账号**的待上行槽——
+     *    切号前被 debounce 推迟的旧账号数据也一并立即上行（多账号「分数迟迟不上榜」的解药）。
      *
      * 🔴 背景（实测静默事故）：[UploadMerger.schedule] 是 debounce——每次 schedule 都重新计时，
      *    持续刷新 ⇒ 窗口永不关闸 ⇒ 「下拉刷新了但云端一直没传」；且 [UploadMerger.flushNow]
@@ -149,8 +177,11 @@ class SyncOrchestrator internal constructor(
      *    原实现只在 [runOnce] 的上行闭包里清，而那条路径要被 `force=true` 才走得到；
      *    切号（`force=false` + 探测判无变化 ⇒ `UpToDate`）**永远走不到**，
      *    于是失败记录钉死在 UI 上，用户看到的就是「切账号这行字就会出现」。
-     * 🔴 **必须先证明通道可用**：[cloudChannelAvailable] 复用切号时那次探测，
-     *    JWT 命中缓存时零请求；探测不过 ⇒ 直接保留（真故障不许被抹成正常）。
+     * 🔴 **必须先证明通道可用**：[CloudAccess.verifyChannel] 复用票面缓存（有票 ⇒ 零请求），
+     *    并按 **本账号** 校验——旧实现调 [cloudChannelAvailable] 探的是「此刻活跃账号」，
+     *    同步期间切号会把校验打到别人身上。
+     * 🔴 负缓存要绕过：冷却期内的校验会直接重放刚那条失败，等于永远清不掉（切号幽灵报错的机械原因）。
+     *    绕过 = 最多多发一次换票请求；同步入口本身已被事件冷却/探测间隔限流，不构成风暴。
      * 🔴 `skipped_never` / `skipped_not_due` 是「按设置没走云端」，不是失败，保持原样。
      */
     private suspend fun clearStaleCloudFailureIfChannelOk(gameUid: String) {
@@ -160,7 +191,7 @@ class SyncOrchestrator internal constructor(
             snapshot.message != CloudResultStore.MSG_SKIPPED_NEVER &&
             snapshot.message != CloudResultStore.MSG_SKIPPED_NOT_DUE
         if (!isStaleFailure) return
-        if (!cloudChannelAvailable()) {
+        if (!CloudAccess.Shared.verifyChannel(gameUid, ignoreCooldown = true)) {
             ArcoLog.i(TAG, "陈旧云失败保留：通道探测未通过")
             return
         }
@@ -183,8 +214,14 @@ class SyncOrchestrator internal constructor(
         val gameUid = credential?.gameUid
         if (gameUid.isNullOrBlank()) return SyncOutcome.ReloginRequired
 
-        // F1 串号自愈：本账号若整体是另一登录账号的副本（同 playAt+rawKv、写入更晚），
-        // 清掉重拉。清理后本轮强制走全量，立刻用正确凭据补回真数据。
+        // 🔴 陈旧云失败在**每轮同步入口**就校验，而不是只在 `UpToDate` 分支：
+        //    全量同步会把上行排进 10min 合并窗口，窗口关闸前旧失败仍会挂在「我的」页；
+        //    若本轮最终走 UpToDate，这里同样生效（幂等：无失败/已清除 ⇒ 0 请求、0 写入）。
+        clearStaleCloudFailureIfChannelOk(gameUid)
+
+        // F1 串号自愈：本账号若整体是另一登录账号的副本（内容孪生、写入更晚），清掉重拉；
+        // 混有真数据时按行精确剪枝（只删有孪生证据的行）。清理后本轮强制走全量，
+        // 立刻用正确凭据补回真数据，并触发 recomputeRanks 用干净行集重算段位分。
         var forceNow = force
         if (repairReplicaMatches(gameUid)) forceNow = true
         // 🔴 2026-10-19：本机一局都没有 ⇒ 强制走全量，别被「无变化就跳过」的探测路径挡掉。
@@ -195,6 +232,7 @@ class SyncOrchestrator internal constructor(
             forceNow = true
         }
 
+        var probeUpToDate = false
         if (!forceNow) {
             // ── 两段式同步 P1：廉价探测 + 纯决策（数据文档 §10.2 / §10.5.2）──
             // 成本如实记：探测需 ugc_token；token 过期时由 GatewayClient 自愈（作废+重发，
@@ -207,27 +245,23 @@ class SyncOrchestrator internal constructor(
             val (dayStartSec, dayEndSec) = dayBoundsEpoch(LocalDate.now(ArcoConstants.ZONE), 0)
             val covered = local.seasonCoversToday(dayStartSec, dayEndSec)
 
-            val current: ProbeSnapshot =
-                if (cachedProbe != null &&
-                    startedMs - cachedProbe.probedAtMs < ArcoConstants.PROBE_MIN_INTERVAL_MS
-                ) {
-                    // 90s 内不重复发探测请求（防前后台切来切去）；
-                    // SEASON_GAP / FORCED_12H 等强制条件仍会被本地判据抓到。
-                    cachedProbe.toSnapshot()
-                } else {
-                    val probeEntry = try {
-                        records.playTime(listOf(levelId.toLong()))
-                            .find { it.levelId.toString() == levelId }
-                    } catch (e: GatewayClient.GatewayException) {
-                        // 探测失败走 UI 既有失败态；token 失效已由 GatewayClient 自愈，本层不重复处理。
-                        return SyncOutcome.RetryableFailure(
-                            e.message ?: "probe gateway failure", null,
-                        )
-                    } catch (e: IOException) {
-                        return SyncOutcome.RetryableFailure(
-                            e.message ?: "probe network failure", null,
-                        )
-                    }
+            // 探测是**优化**不是事实源：它一发请求、零重试，把它的一次性失败（换票瞬失败 /
+            // 网关瞬断）直接甩给用户当「同步失败」，而手动重试走 force=true 跳过探测又必成
+            // （2026-10-27 Windows 实测「切号后首刷必败、重试必成」的静态结论）。
+            // ⇒ 探测失败不再终局本轮，降级为强制全量：runOnce 自带 L1 退避重试 + L2 token 自愈，
+            //   瞬失败会被吸收；持续性故障由 runOnce 的失败归档如实上报，语义不劣化。
+            // 探测失败时 current 保持 null ⇒ 不写探测缓存（空快照会毒化 90s 缓存）。
+            var current: ProbeSnapshot? = null
+            if (cachedProbe != null &&
+                startedMs - cachedProbe.probedAtMs < ArcoConstants.PROBE_MIN_INTERVAL_MS
+            ) {
+                // 90s 内不重复发探测请求（防前后台切来切去）；
+                // SEASON_GAP / FORCED_12H 等强制条件仍会被本地判据抓到。
+                current = cachedProbe.toSnapshot()
+            } else {
+                try {
+                    val probeEntry = records.playTime(listOf(levelId.toLong()))
+                        .find { it.levelId.toString() == levelId }
                     local.upsertPlayProbe(
                         PlayProbeEntity(
                             gameUid = gameUid,
@@ -236,34 +270,48 @@ class SyncOrchestrator internal constructor(
                             probedAtMs = startedMs,
                         )
                     )
-                    ProbeSnapshot(
+                    current = ProbeSnapshot(
                         probeEntry?.lastPlayAtUnixSec,
                         probeEntry?.totalPlaySeconds,
                         startedMs,
                     )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: GatewayClient.GatewayException) {
+                    ArcoLog.w(TAG, "探测失败 ⇒ 降级全量：${e.message ?: "probe gateway failure"}")
+                } catch (e: IOException) {
+                    ArcoLog.w(TAG, "探测失败 ⇒ 降级全量：${e.message ?: "probe network failure"}")
                 }
-
-            val decision = decideFullSync(
-                current,
-                cachedProbe?.toSnapshot(),
-                syncState?.lastSuccessAt,
-                startedMs,
-                covered,
-                ArcoConstants.SYNC_MIN_INTERVAL_MS,
-            )
-            if (!decision.runFull) {
-                // 🔴 2026-10-22（T22，用户实测「切账号这行字就会出现」）：本路径**提前 return**，
-                //    到不了 [runOnce] 里「清陈旧失败」的那段代码 —— 于是一次瞬时上行失败会被
-                //    **永久**钉在 UI 上：切号只负责 reveal 它，手动强制刷新（force=true 才会进
-                //    runOnce + flushNow）才清得掉。这正是用户说的「刷新后才会正常」的机械解释。
-                //    修法：无变化也照样清，但**先证明云通道是通的**再清 —— [cloudChannelAvailable]
-                //    复用切号时那次探测（JWT 命中缓存时零请求）；证不明就不清，
-                //    绝不把真故障抹成正常。
-                clearStaleCloudFailureIfChannelOk(gameUid)
-                return SyncOutcome.UpToDate
             }
-            ArcoLog.i(TAG, "probe requests full sync: ${decision.reason}")
+            if (current == null) forceNow = true
+
+            if (current != null) {
+                val decision = decideFullSync(
+                    current,
+                    cachedProbe?.toSnapshot(),
+                    syncState?.lastSuccessAt,
+                    startedMs,
+                    covered,
+                    ArcoConstants.SYNC_MIN_INTERVAL_MS,
+                )
+                if (!decision.runFull) {
+                    // 🔴 2026-10-22（T22，用户实测「切账号这行字就会出现」）：本路径**提前 return**，
+                    //    旧实现到不了 runOnce 里「清陈旧失败」的那段代码 —— 于是一次瞬时上行失败会被
+                    //    **永久**钉在 UI 上。现在清除动作已前移到 [syncInternal] 入口
+                    //    （[clearStaleCloudFailureIfChannelOk]，按本账号校验），本分支不再重复调用。
+                    // 返回延迟到好友上报之后，避免社交上报再次被 UpToDate 连带跳过。
+                    probeUpToDate = true
+                } else {
+                    ArcoLog.i(TAG, "probe requests full sync: ${decision.reason}")
+                }
+            }
         }
+
+        // 🔴 好友上报必须独立于 runOnce：探测判 UpToDate 的提前返回路径也要经过这里。
+        if (settings.cloudBackupEnabled(gameUid).first()) {
+            reportFriendLevelData(gameUid, levelId)
+        }
+        if (probeUpToDate) return SyncOutcome.UpToDate
 
         var l1Attempt = 0
         var l2RetryUsed = false
@@ -279,13 +327,31 @@ class SyncOrchestrator internal constructor(
                             "UGC token still invalid after one renewal")
                     }
                     l2RetryUsed = true
-                    auth.invalidateUgcToken()
-                    val freshToken = auth.ensureFreshToken()
-                    if (freshToken == null) {
-                        return recordAuthFailure(gameUid, levelId, mapping, startedMs, nowSec,
-                            "Token renewal failed after invalidation")
+                    // 🔴 2026-10-25 审计 D2：自愈必须打在**本轮同步的账号**上。
+                    //    旧实现 invalidateUgcToken/ensureFreshToken 作用于「此刻活跃账号」——
+                    //    在飞同步期间切号 ⇒ 把健康账号 B 的 token 作废/续期，B 换票再失败还会被
+                    //    ReloginRequired 甩回扫码墙（违背「单次网络失败不得踢下线」红线）。
+                    //    现按 gameUid 反查账户键，作废与续期全部定向。
+                    val healKey = auth.accountKeyForGameUid(gameUid)
+                        ?: return recordAuthFailure(gameUid, levelId, mapping, startedMs, nowSec,
+                            "account missing during token heal")
+                    auth.invalidateUgcTokenFor(healKey)
+                    when (val renewal = auth.ensureFreshTokenFor(healKey)) {
+                        is UgcRenewal.Ok -> continue
+                        is UgcRenewal.Failed -> {
+                            // 显式拒绝（官方明确不认这条凭据）才允许走「引导重扫」档；
+                            // 网络/落盘失败一律按可重试处理，且不写 -1000433 污染留痕。
+                            if (renewal.explicitRejection ||
+                                renewal.reason == UgcCredentialFailure.NoCredential
+                            ) {
+                                return recordAuthFailure(gameUid, levelId, mapping, startedMs, nowSec,
+                                    "token renewal rejected: ${renewal.reason}")
+                            }
+                            return SyncOutcome.RetryableFailure(
+                                "token renewal failed: ${renewal.reason}", null,
+                            )
+                        }
                     }
-                    continue
                 }
                 if (l1Attempt < 2) {
                     l1Attempt++
@@ -325,25 +391,39 @@ class SyncOrchestrator internal constructor(
 
     /**
      * F1 串号副本自愈（检测 + 清理同判据收敛，幂等可重入）：
-     * 本账号逐局行**全部**按 (playAt, rawKv) 命中另一「本机有凭据账号」的行集，
-     * 且本账号最早 syncedAt 更晚 ⇒ 判定为串号写入的副本，整账号清除，等待重拉。
-     * 混有真数据（存在不冲突自有行）时**不修**——宁可留待人工，绝不误删真局。
+     * 1. 整账号副本：本账号逐局行**全部**与另一「本机有凭据账号」的行孪生
+     *    （[ReplicaMatchRepairPolicy.isTwin]），且本账号最早 syncedAt 更晚 ⇒ 整账号清除，等待重拉。
+     * 2. 混合集精确剪枝：整账号判定不成立（混有真局）时，仍删「与另一登录账号行孪生」的具体行。
+     *    🔴 2026-10-27 串味事故的 A 账号正是这种形态：359 真局 + 176 串号副本，旧逻辑
+     *    「混有真数据不修」导致副本永远留在本地（下拉刷新无效的根因之一）。真实同玩行的
+     *    rawKv 是不同玩家的原始 JSON，即便 K/D/A 巧合全同也不孪生 ⇒ 剪枝不误删。
      */
     private suspend fun repairReplicaMatches(gameUid: String): Boolean {
-        val selfRows = local.listMatchesForGame(gameUid)
+        var selfRows = local.listMatchesForGame(gameUid)
         if (selfRows.isEmpty()) return false
+        var pruned = false
         for (other in otherLoggedInUids(gameUid)) {
             val otherRows = local.listMatchesForGame(other)
             if (ReplicaMatchRepairPolicy.isReplicaCopy(selfRows, otherRows)) {
                 val deleted = local.deleteMatches(gameUid)
                 ArcoLog.w(
                     TAG,
-                    "串号副本自愈：当前账号 $deleted 行全部命中另一登录账号指纹且写入更晚 ⇒ 已清除，本轮强制重拉",
+                    "串号副本自愈：当前账号 $deleted 行全部命中另一登录账号内容孪生且写入更晚 ⇒ 已清除，本轮强制重拉",
                 )
                 return true
             }
+            val twinAts = ReplicaMatchRepairPolicy.twinPlayAts(selfRows, otherRows)
+            if (twinAts.isNotEmpty()) {
+                val deleted = local.deleteMatchesByPlayAts(gameUid, twinAts)
+                selfRows = selfRows.filterNot { it.playAt in twinAts }
+                pruned = true
+                ArcoLog.w(
+                    TAG,
+                    "串号副本剪枝：当前账号 $deleted 行与另一登录账号内容孪生 ⇒ 已删除（保留其余真局）",
+                )
+            }
         }
-        return false
+        return pruned
     }
 
     /** 除 [exclude] 外、本机有凭据的账号 gameUid；peer（从未在本机登录）一律排除，防误删真实同玩数据。 */
@@ -353,8 +433,8 @@ class SyncOrchestrator internal constructor(
             .filter { it != exclude }
             .distinct()
 
-    /** 当前活跃凭据对应的 gameUid；无凭据 / 解密失败返回 null。串号护栏专用。 */
-    private suspend fun activeGameUidOrNull(): String? =
+    /** 当前活跃凭据对应的 gameUid；无凭据 / 解密失败返回 null。 */
+    suspend fun activeGameUidOrNull(): String? =
         auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid }
 
     private suspend fun runOnce(
@@ -398,10 +478,11 @@ class SyncOrchestrator internal constructor(
             throw IOException("Token refresh failed")
         }
         if (callCredential.uid != gameUid) {
+            // 2026-10-31 用户裁决：UID 非隐私，护栏日志明文（便于直接对出串号的两端账号）。
             ArcoLog.e(
                 TAG,
-                "串号护栏拦截：凭据 uid=${StoredCredential.maskUid(callCredential.uid)} " +
-                    "落库 uid=${StoredCredential.maskUid(gameUid)} 不一致，本轮拒写",
+                "串号护栏拦截：凭据 uid=${callCredential.uid} " +
+                    "落库 uid=$gameUid 不一致，本轮拒写",
             )
             return SyncOutcome.RetryableFailure("credential identity mismatch; write refused", null)
         }
@@ -501,6 +582,9 @@ class SyncOrchestrator internal constructor(
             return SyncOutcome.RetryableFailure("account switched during fetch; data discarded", null)
         }
         // IGNORE 冲突行返回 rowId=-1；增量用 count 前后差值（inserted），上行改由 cloudSynced 标记驱动。
+        // 🔴 先清同键的 peer 占位行：selfUids 曾漏掉本账号时，同秒行可能先被当 peer 落成 rawKv=''
+        //    的占位行（KDA 全 null）；主键冲突会让这里的真实行被 IGNORE，自己反而显示为无数据。
+        local.deletePeerPlaceholders(gameUid, entities.map { it.playAt })
         local.appendMatches(entities)
         val after = local.countMatches(gameUid)
         val inserted = after - before
@@ -559,18 +643,29 @@ class SyncOrchestrator internal constructor(
             //    （实测事故：本地清理后该账号数据为 0，而恢复计时刚被写过 ⇒ 12h 内都不会补回来，
             //      游玩页/段位页一直显示「—」。）
             val localEmpty = restoreWatermarkBeforeFetch == null
-            if (localEmpty || shouldRestoreFromCloud(true, lastRestoreAtMs, startedMs)) {
+            // 🔴 2026-10-25 审计 C2：全量恢复失败过 ⇒ 持久标记，下一轮**强制再走全量**。
+            //    否则官方抓取已把本地水位顶高 ⇒ 之后的恢复恒为「max−1 天」增量，云端更早历史永久漏拉
+            //    （重装一次分数掉一截的同族事故）。成功即清；失败且本轮本就是全量 ⇒ 置位。
+            val fullRestorePending = settings.cloudFullRestorePending(gameUid).first()
+            if (fullRestoreDue(localEmpty, fullRestorePending, shouldRestoreFromCloud(true, lastRestoreAtMs, startedMs))) {
+                val fullMode = localEmpty || fullRestorePending
                 // 🔴 水位用「抓取前的快照」算，不用当下的 local.maxPlayAt（见方法开头注释）。
-                //    快照为 null ⇒ 本次同步开始时本机一局都没有（重装/换机/新账号）⇒ 全量恢复。
-                val restoreSince = restoreSinceOf(restoreWatermarkBeforeFetch, CLOUD_RESTORE_OVERLAP_SEC)
+                //    全量模式（本机为空 或 上次全量失败待重试）⇒ since=null 拉全量。
+                val restoreSince = if (fullMode) null else restoreSinceOf(restoreWatermarkBeforeFetch, CLOUD_RESTORE_OVERLAP_SEC)
                 ArcoLog.i(
                     TAG,
-                    "Cloud restore mode=" + if (restoreSince == null) "FULL(本机无数据)" else "INCREMENTAL",
+                    "Cloud restore mode=" + if (restoreSince == null) "FULL" else "INCREMENTAL",
                 )
                 val outcome = restoreFromCloud(gameUid, startedMs, onCloudRestore, restoreSince)
-                // 只在真跑通（或本就无可恢复）时推进恢复计时；失败不推进 ⇒ 下轮尽快重试。
                 if (outcome !is CloudRestoreOutcome.Failed) {
+                    // 只在真跑通（或本就无可恢复）时推进恢复计时；失败不推进 ⇒ 下轮尽快重试。
                     settings.setLastCloudRestoreAtMs(gameUid, startedMs)
+                    if (fullMode) settings.setCloudFullRestorePending(gameUid, false)
+                } else {
+                    if (fullMode) settings.setCloudFullRestorePending(gameUid, true)
+                    // 🔴 失败可见化（短文案，用户 2026-10-26 免审口径）：restore 失败原本 UI 零感知。
+                    //    后续上行若成功会按既有「陈旧失败覆盖」逻辑清掉它；恢复标记会驱动下轮重试再报。
+                    cloudResults.record(gameUid, ok = false, 0, MSG_RESTORE_FAILED)
                 }
                 outcome
             } else {
@@ -599,29 +694,41 @@ class SyncOrchestrator internal constructor(
         //   ② 绝不抛异常、不改变本轮 SyncOutcome（榜单是社交功能，不该搅浑备份判定）；
         //   ③ 全部有分赛季逐行报，服务端 arco_submit_ladder_score 是幂等 upsert。
         if (cloudBackupEnabled) {
-            reportLadderScores(gameUid)        }
+            reportLadderScores(gameUid)
+        }
 
         // 上行：所有 cloudSynced=0 的局（本次新增 + PG 通道上线前的存量回填，不只推 newEntities）。
+        // ⚠️ 已知取舍（2026-10-25 审计 B1，用户裁决接受）：上行整批 all-or-nothing——任一行触发
+        //    服务端非 401 的 4xx（如 schema 演进后的未知键）会让整批永不置位，该账号存量被同一颗
+        //    「毒丸」卡在云外（本地不丢、失败有留痕、10min 窗口节流重试）。行级隔离/二分熔断不在本期。
         // 🔴 spec §1.2：上行不再内联在同步里，而是排进 10min 合并窗口——本机跑完立刻返回，
         //    窗口内后续产生的新数据会不断把窗口往后推，最终只发一次批量上行。
         if (cloudBackupEnabled) {
-            UploadMerger.schedule {
+            // 🔴 2026-11-14（P0-3）：UploadMerger 槽按账号分区——必须传 key，否则 A 的待上行
+            //    会被 B 的 schedule 取消推迟（多账号来回切「分数迟迟不上榜」的机械原因之一）。
+            UploadMerger.schedule(key = gameUid) {
                 val pendingMatches = try {
                     local.pendingCloudMatches(gameUid)
                 } catch (e: Exception) {
                     ArcoLog.w(TAG, "pendingCloud query failed", e)
                     emptyList()
                 }
-                val seasons = try {
-                    local.listSeasons()
-                } catch (e: Exception) {
-                    ArcoLog.w(TAG, "listSeasons failed", e)
-                    emptyList()
+                // 🔴 2026-10-31（加固 B3b 客户端配套）：服务端 arco_matches 的 INSERT 策略已加
+                //    `play_at ≤ now+24h`（只拦未来、不拦历史），而一批 insert 是整批成败 ⇒ 一条未来行
+                //    就能把这个账号的全部待传存量永久钉在云外。这里先按同一口径滤一道，
+                //    被滤的行**只出批次、不写任何本地状态**（保持 cloudSynced=false，24h 后自然补传）。
+                val (uploadable, droppedFuture) = partitionUploadableMatches(pendingMatches, System.currentTimeMillis() / 1000)
+                if (droppedFuture > 0) {
+                    ArcoLog.w(TAG, "上行剔除 $droppedFuture 条未来时刻对局（>24h，服务端会整批拒收）")
                 }
-                val cloudResult = cloud.uploadNew(pendingMatches, levelStat, profile, seasons)
+                // 🔴 2026-10-31（加固 B2）：赛季不再上行——服务端已把 arco_seasons 的客户端写入静默丢弃，
+                //    这里也不再读本地赛季。赛季由运维种子，客户端只读。
+                val cloudResult = cloud.uploadNew(uploadable, levelStat, profile)
                 if (cloudResult.ok) {
                     // R6 上行口径：确认落云后回写本地标记，避免下次同步重复推送。
-                    for (chunk in pendingMatches.map { it.playAt }.chunked(500)) {
+                    //    标记集合必须是**实际发出去的那批**（uploadable），用全量 pendingMatches 会把
+                    //    被滤掉的未来行谎标成已同步 ⇒ 永久丢失。
+                    for (chunk in uploadable.map { it.playAt }.chunked(500)) {
                         local.markMatchesCloudSynced(gameUid, chunk)
                     }
                     // 🔴 2026-10-20 多账号事故：失败留痕是**持久化**的（SharedPreferences），而这里原本
@@ -645,27 +752,43 @@ class SyncOrchestrator internal constructor(
                         settings.setLastCloudSyncAtMs(gameUid, System.currentTimeMillis())
                     }
                     // 🔴 2026-10-24（Task 1-B）：战绩落云后**补报一次**天梯分。
-                    //    根因：服务端 `arco_submit_ladder_score` 会把分数钳到
-                    //    `v_base + 80 * greatest(服务端已知该赛季局数, 天数*60)`，
+                    //    根因：服务端 `arco_submit_ladder_score` 会把分数钳到「云端该赛季已有局数」决定的窗口
+                    //    （2026-10-31 加固 B3a 后的现行口径：`base ± 80 × 云端该赛季局数`，下界再夹 0；
+                    //      旧口径 `greatest(局数, 天数×60)` 已作废），
                     //    而主链路那次上报发生在**本闭包之前**（战绩还没传）⇒ 服务端局数偏旧
                     //    ⇒ 上限偏低 ⇒ 云端分被压低 ⇒ 段位页（本地现算）与排行榜（读云）不一致。
                     //    用户实测场景：先刷排行榜再刷主页，分数就对不上。
                     //    战绩落地后服务端局数已更新 ⇒ 再报一次即消除钳位（RPC 是幂等 upsert）。
+                    //    🔴 前提是「云端认识这个赛季且窗口种对」：`arco_seasons` 缺行 ⇒ 上报被 `ladder:
+                    //       unknown season` 拒；行在但窗口没覆盖真实对局时刻 ⇒ 局数恒 0、窗口塌成 base ⇒
+                    //       云端分静默钉在 base（发新赛季必须由运维先播种，见待办 T29）。
                     //    🔴 主链路那次照发不误——2026-10-18 事故纪律「分数必须能在同步主链路报上去」
                     //       （当时把它挪进本闭包，因 UploadMerger 是 debounce、进程一死即静默丢弃，
                     //        导致 arco_ladder_scores 恒为 0 行）。这里只是**补报**，不是替代。
                     reportLadderScores(gameUid)
                 } else if (cloudResult.message != CloudBaseGateway.MESSAGE_DISABLED) {
-                    // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
-                    // T11-a：回执照旧落 CloudResultStore；原因分类不另存字段——message 即固定文案，
-                    // 读取侧用 CloudResultStore.classifyFailure 反推（单一事实源，见 LastUpload.failReason）。
-                    ArcoLog.w(
-                        TAG,
-                        "Cloud upload failed: reason=" +
-                            CloudResultStore.classifyFailure(cloudResult.message) +
-                            " msg=${cloudResult.message}",
-                    )
-                    cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message, code = cloudResult.code)
+                    // 🔴 冷却重放 ≠ 新失败：本轮一个请求都没发，若已有失败回执则**原样保留**。
+                    //    旧实现会在这里重写 atMs=now ⇒ 每次切号/刷新都得到一条「刚刚/1 分钟前」的
+                    //    幽灵失败，还能绕过 T23 的会话闸弹 Snackbar —— 正是用户客诉的形状。
+                    val hasFailureReceipt = cloudResults.snapshot(gameUid)?.let { last ->
+                        !last.ok &&
+                            last.message != CloudResultStore.MSG_SKIPPED_NEVER &&
+                            last.message != CloudResultStore.MSG_SKIPPED_NOT_DUE
+                    } == true
+                    if (cloudResult.replayed && hasFailureReceipt) {
+                        ArcoLog.i(TAG, "Cloud upload skipped: cached failure replay; keep original receipt")
+                    } else {
+                        // 🔴 云失败独立留痕：UI 不得只显「同步成功」（best-effort 保留，但绝不谎报）。
+                        // T11-a：回执照旧落 CloudResultStore；原因分类不另存字段——message 即固定文案，
+                        // 读取侧用 CloudResultStore.classifyFailure 反推（单一事实源，见 LastUpload.failReason）。
+                        ArcoLog.w(
+                            TAG,
+                            "Cloud upload failed: reason=" +
+                                CloudResultStore.classifyFailure(cloudResult.message) +
+                                " msg=${cloudResult.message}",
+                        )
+                        cloudResults.record(gameUid, ok = false, cloudResult.uploadedMatches, cloudResult.message, code = cloudResult.code)
+                    }
                 } else {
                     // 🔴 Disabled（未登录/未启用）**不算失败**：不写回执、不分类，维持原样。
                     ArcoLog.w(TAG, "Cloud upload disabled")
@@ -737,6 +860,135 @@ class SyncOrchestrator internal constructor(
     }
 
     /**
+     * 天梯页轻量补报入口（2026-11-14 P0-1，用户批准「放宽限流」）：
+     * 拉榜后发现「本地分领先云端 / 本人行缺失」时由 [reportLadderScoresNow] 的调用方
+     * （[com.gimw.arco.ui.screens.ladder.LadderViewModel]）当场补报，**不等下一次同步轮**。
+     *
+     * 与主链路挂点（`runOnce` 内 [reportLadderScores]）的关系：**补强不是替代**——同步轮那次
+     * 照发不误（2026-10-18 事故纪律「分数必须能在同步主链路报上去」）；本入口只是给
+     * 「打开天梯页却看不到最新分」一条不依赖同步时机的收敛路径。
+     *
+     * 🔴 双闸：`cloudBackupEnabled`（总闸，「不出端就不出榜」）+ `ladderVisible`（上榜开关）
+     *    任一为关 ⇒ 直接 `true`（无事可做，调用方无需重试）。
+     * 🔴 返回值语义：`true` = 全部提交成功 / 无事可做；`false` = 尝试过但有失败（调用方可重试）。
+     *    天梯页据此做「同一 (赛季,分值) 成功过就不再重发」的记忆，防止被钳位卡住的账号
+     *    每次拉榜都白发一次注定徒劳的 RPC。
+     * 🔴 纪律与 [reportLadderScores] 完全一致：失败只 [ArcoLog.w]，不写 cloudResults、
+     *    绝不改变 SyncOutcome；服务端 `arco_submit_ladder_score` 是幂等 upsert ⇒ 重复调用只覆盖同值。
+     * 🔴 逐行独立 try：一行失败不拖累其余赛季（与主链路「任一行抛出中断整轮」不同，
+     *    本入口的调用方会按结果决定是否重试，尽量收敛）。
+     */
+    suspend fun reportLadderScoresNow(gameUid: String): Boolean {
+        return try {
+            if (!settings.cloudBackupEnabled(gameUid).first()) return true
+            if (!settings.ladderVisible(gameUid).first()) return true
+            val rows = local.observeTierScores(gameUid).first()
+            if (rows.isEmpty()) return true
+            var allOk = true
+            rows.forEach { row ->
+                val ok = try {
+                    cloud.submitLadderScore(gameUid, row.seasonKey, row.endScore)
+                    true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    ArcoLog.w(TAG, "ladder submit failed (reportNow)", e)
+                    false
+                }
+                if (!ok) allOk = false
+            }
+            allOk
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "ladder reportNow failed", e)
+            false
+        }
+    }
+
+    /**
+     * 好友数据静默上报（好友关系拓扑，ARCO-好友关系拓扑-可行性报告 §4；
+     * 🔴 PII 口径变更 2026-10-28 用户批准：云端持久化好友 uid，不含昵称/头像）。
+     *
+     * 无快照走覆盖式 bootstrap；有快照只提交 added/removed。best-effort 纪律与
+     * [reportLadderScores] 一致：失败只 [ArcoLog.w]，不写 cloudResults、绝不改变 SyncOutcome。
+     * 日志只打条数，**绝不打 uid 本身**（PII）。
+     */
+    private suspend fun reportFriendLevelData(gameUid: String, levelId: String) {
+        try {
+            val last = settings.friendReportAtMs(gameUid).first()
+            val now = System.currentTimeMillis()
+            if (last != null && now - last < FRIEND_REPORT_INTERVAL_MS) return
+            if (activeGameUidOrNull() != gameUid) {
+                ArcoLog.i(TAG, "friend reports skipped: account switched before fetch")
+                return
+            }
+            val uids = try {
+                records.friendRate(levelId.toLong(), expectedUid = gameUid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ArcoLog.w(TAG, "friend_rate fetch failed: ${e.javaClass.simpleName}")
+                return
+            }
+            if (activeGameUidOrNull() != gameUid) {
+                ArcoLog.i(TAG, "friend reports skipped: account switched during fetch")
+                return
+            }
+            val currentUids = uids.map { it.toString() }.distinct().sorted()
+            val snapshot = settings.friendReportSnapshot(gameUid).first()
+                ?.takeIf { it.levelId == levelId }
+            val delta = friendReportDelta(snapshot?.uids, currentUids)
+            // 🔴 2026-11-01 护栏（修「表被清空」事故）：官方 friend_rate 列表按时段波动，
+            //    空列表/整表消失的差分会把云端拓扑行如实删光。可疑形状一律 no-op（不提交、
+            //    不推进节流、不改快照），下轮重试——个别好友的正常增删不受影响。
+            when (val guard = friendReportGuard(snapshot?.uids, currentUids, delta)) {
+                is FriendReportDecision.Suspect -> {
+                    ArcoLog.w(TAG, "friend reports skipped: ${guard.reason}（云端行保留,下轮重试）")
+                    return
+                }
+                is FriendReportDecision.Submit -> {}
+            }
+            val hasDelta = delta.added.isNotEmpty() || delta.removed.isNotEmpty()
+            // 🔴 2026-11-01 用户裁决：上报**不带 levelId**（云端该列是冗余列，已删）。
+            //    levelId 仍留在本地用：friend_rate 按关卡查、快照按关卡比对。
+            val ok = when {
+                delta.needsBootstrap -> cloud.submitFriendReports(gameUid, currentUids)
+                !hasDelta -> true
+                else -> cloud.submitFriendReportDelta(
+                    gameUid,
+                    added = delta.added,
+                    removed = delta.removed,
+                )
+            }
+            if (!ok) {
+                ArcoLog.w(TAG, "friend reports submit failed（下轮重试）")
+                return
+            }
+            // 🔴 快照是云端现状镜像：只在真实提交成功后更新；空差分没有提交，不改快照。
+            if (delta.needsBootstrap || hasDelta) {
+                settings.setFriendReportSnapshot(
+                    gameUid,
+                    FriendReportSnapshot(levelId = levelId, pushedAtMs = now, uids = currentUids),
+                )
+            }
+            // 🔴 空列表不推进节流：保留解析器故障后的下轮自愈能力；失败同样不推进。
+            if (currentUids.isNotEmpty()) {
+                settings.setFriendReportAtMs(gameUid, now)
+            }
+            ArcoLog.i(
+                TAG,
+                "friend reports reconciled: uids=${currentUids.size} " +
+                    "added=${delta.added.size} removed=${delta.removed.size} bootstrap=${delta.needsBootstrap}",
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ArcoLog.w(TAG, "friend reports reconcile failed", e)
+        }
+    }
+
+    /**
      * 上榜开关的云侧落点（方案 §2.5 可见性专线）：直调 RPC，**不受同步门控**——
      * 可见性与分数上报是两段式，用户拨开关时必须立刻生效，不等 10min 合并窗口。
      *
@@ -753,6 +1005,7 @@ class SyncOrchestrator internal constructor(
         //    （切号是异步的：UI 侧的 flow 可能比 `auth` 慢一拍，这个窗口是真实存在的。）
         val activeUid = auth.activeAccountKey()?.let { auth.loadCredential(it)?.gameUid } ?: return
         if (activeUid != gameUid) {
+            // 2026-10-31 用户裁决：UID 非隐私，日志明文。
             ArcoLog.i(TAG, "setLadderVisibility 丢弃：发布方 uid=$gameUid 已不是活跃账号")
             return
         }
@@ -821,12 +1074,20 @@ class SyncOrchestrator internal constructor(
      * 🔴 UpToDate 路径不进 runOnce，天然不重算；任一步异常只 ArcoLog.w，不改 Outcome。
      */
     /**
-     * 按需补齐段位分：本地 `tier_scores` 为空但已有战绩时，立即重算一次。
+     * 按需补齐段位分：本地 `tier_scores` 缺「最新赛季」那一行时，立即重算一次。
      *
      * 🔴 为什么需要：`recomputeRanks` 原先**只挂在同步链路上**，而同步有 10 分钟事件冷却、
      *    云端恢复还有 12h 节流 ⇒ 冷却期内打开 App，`tier_scores` 可能是空的，
      *    表现为「游玩页顶部段位显示 —、段位页当前赛季空白」。段位是**本地战绩的确定性派生值**，
      *    不该依赖「同步恰好跑过」。页面初始化时调一次即可（纯本地计算，几百行量级，开销可忽略）。
+     *
+     * 🔴 2026-11-04（零对局赛季产继承行）：早退条件从「表非空」改为「**最新赛季有行**」。
+     *    旧规则下老用户表里只有 7.1 行、没有 7.2 ⇒ 只按「非空」早退会让升级后**永远等不到重算**，
+     *    7.2 的继承行不出现，段位页仍是「—」。改为「最新赛季缺行就重算」后，升级首开即自愈。
+     *
+     * 🔴 重算确实补出了新行 ⇒ **立即补报一次**：否则本地有了 7.2 分、云端没有，
+     *    段位页与排行榜又回到「口径不一致」（`reportLadderScores` 只挂在 `runOnce`，
+     *    而 UpToDate 路径不进 runOnce）。上报仍是 best-effort，失败只记日志、不影响本函数。
      */
     suspend fun ensureRanksComputed(gameUid: String) {
         try {
@@ -836,8 +1097,17 @@ class SyncOrchestrator internal constructor(
             //    ⇒ 旧键行永远清不掉，段位页「历届赛季」出现两行查不到名字的「—」。
             //    修法：存在含 `-` 的旧键行时**强制重算一次**（重算开头会先删旧键再按新键重建）。
             val hasLegacyKey = rows.any { it.seasonKey.contains('-') }
-            if (rows.isNotEmpty() && !hasLegacyKey) return
+            val latestSeasonKey = local.listSeasons()
+                .maxByOrNull { it.wholeStart ?: it.playStart ?: Long.MIN_VALUE }
+                ?.seasonKey
+            val missingLatest = latestSeasonKey != null && rows.none { it.seasonKey == latestSeasonKey }
+            if (rows.isNotEmpty() && !hasLegacyKey && !missingLatest) return
+
+            val before = rows.map { it.seasonKey }.toSet()
             recomputeRanks(gameUid, System.currentTimeMillis())
+            val after = local.listTierScores(gameUid).map { it.seasonKey }.toSet()
+            // 只有「真的补出了新行」才补报：避免每次进页面都打一轮 upsert。
+            if (after != before) reportLadderScores(gameUid)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -924,11 +1194,14 @@ class SyncOrchestrator internal constructor(
             }
 
             val restoredRaw = CloudDataMapper.matches(snap, gameUid, nowMs)
-            // F1 防回灌：与「另一登录账号本地行」同 (playAt,rawKv) 的云行是串号上行的产物，
-            // 直接丢弃（本账号真数据照常米哈游拉取 + 上行）；同玩队友同秒不同 kv 的行指纹不同，不受影响。
+            // F1 防回灌：与「另一登录账号本地行」内容全同（playAt+K/D/A+resultRaw）的云行是串号
+            // 上行的产物，直接丢弃（本账号真数据照常米哈游拉取 + 上行）；真实同玩同秒行 K/D 不同，
+            // 不受影响。🔴 必须用 [ReplicaMatchRepairPolicy.contentKey] 而非 (playAt,rawKv) 指纹：
+            // 云行 rawKv 恒为 "[]"（raw_kv 不上云），旧指纹对本地真行恒失配 ⇒ 过滤形同虚设
+            // （2026-10-27 串味事故实证：污染云行被恢复回本地、再随上行固化为永久污染）。
             val pollutedFingerprints = otherLoggedInUids(gameUid)
                 .flatMap { local.listMatchesForGame(it) }
-                .map(ReplicaMatchRepairPolicy::fingerprint)
+                .map(ReplicaMatchRepairPolicy::contentKey)
                 .toSet()
             val typedMatches = ReplicaMatchRepairPolicy.filterPolluted(restoredRaw, pollutedFingerprints)
             if (typedMatches.size < restoredRaw.size) {
@@ -943,6 +1216,8 @@ class SyncOrchestrator internal constructor(
             var restoredMatches = 0
             val totalMatches = snap.matches.size
             for (batch in typedMatches.chunked(100)) {
+                // 云恢复写入的也是本人真实行：同键占位行（曾被误判为 peer）必须先清，否则被 IGNORE。
+                local.deletePeerPlaceholders(gameUid, batch.map { it.playAt })
                 val rowIds = local.appendMatches(batch)
                 restoredMatches += rowIds.count { it >= 0L }
                 onProgress?.invoke(restoredMatches, totalMatches)
@@ -1087,7 +1362,14 @@ class SyncOrchestrator internal constructor(
                 schemaVersion = mapping.schemaVersion,
             )
         )
-        return SyncOutcome.ReloginRequired
+        // 🔴 2026-10-25 审计 D2：失败留痕记在出事账号名下（上方 sync_state/sync_log 照写），
+        //    但「甩回扫码墙」只允许发生在**该账号仍是活跃账号**时——否则健康的活跃账号会被
+        //    另一个账号的凭据失败拖回登录墙（效应面违背「单次网络失败不得踢下线」红线）。
+        return if (activeGameUidOrNull() == gameUid) {
+            SyncOutcome.ReloginRequired
+        } else {
+            SyncOutcome.RetryableFailure("account switched after auth failure", null)
+        }
     }
 }
 
@@ -1098,3 +1380,34 @@ class SyncOrchestrator internal constructor(
  *  • desktopMain actual = 最小可编译占位（W7 才实装桌面同步编排器）。
  */
 expect fun createSyncOrchestrator(context: Any?): SyncOrchestrator
+
+/**
+ * 上行批次前的行级筛选：把 `play_at` 越过服务端 B3b 时间闸（`now + [ArcoConstants.CLOUD_PLAY_AT_FUTURE_TOLERANCE_SEC]`）
+ * 的对局剔出本批，返回 `Pair(可上传行, 被剔除条数)`。
+ *
+ * 为什么要客户端自己先滤一道：服务端 RLS 的 WITH CHECK 是**逐行**判定，而 PostgREST 的一批 insert
+ * 是**整批**成败——一条未来行会把该账号全部待传存量永久卡在云外（本地不丢、每轮重试都同样失败）。
+ * 这类行的现实来源只有「用户手工导入的备份」与调试注入，正常抓取不会产生。
+ *
+ * 剔除**不写任何本地状态**：被滤掉的行保持 `cloudSynced=false`，等真实时间走过 24h 自然回到窗口内补传，
+ * 所以这里既不会丢数据，也不能顺手把它们标成已同步。
+ *
+ * 🔴 派单审查（2026-10-31）指出的反向风险，本函数用「全剔 ⇒ 不剔」兜住：
+ *    `playAt` 来自**官方服务端**时刻，而这里的 `nowSec` 是**本机时钟** ⇒ 本机慢 24h 以上时
+ *    整个待传集合都会被判成未来行。若照剔，`uploadNew` 仍会带着 level_stats/profile 上行并返回
+ *    `ok=true` ⇒ 写成功回执、推进 `lastCloudSyncAtMs`、21 天陈旧提醒永不触发 ⇒ 账号被**静默**钉在云外，
+ *    比 B3b 要防的那个事故更糟。而"全部行都在未来"恰恰只有两种解释：本机时钟坏了，或整份数据是伪造的
+ *    ——前者必须照常上行（服务端按真实时间放行），后者交给服务端拒收并留下失败回执。两种情况下
+ *    客户端都没有资格替服务端放行/拒收，所以这里直接不滤。
+ *    只有「滤完还剩好行」时过滤才有意义（保住好行不被毒丸拖死），那也正是它唯一的设计目的。
+ */
+internal fun partitionUploadableMatches(
+    pending: List<MatchEntity>,
+    nowSec: Long,
+): Pair<List<MatchEntity>, Int> {
+    if (pending.isEmpty()) return emptyList<MatchEntity>() to 0
+    val ceiling = nowSec + ArcoConstants.CLOUD_PLAY_AT_FUTURE_TOLERANCE_SEC
+    val keep = pending.filter { it.playAt <= ceiling }
+    if (keep.isEmpty()) return pending to 0
+    return keep to (pending.size - keep.size)
+}

@@ -19,13 +19,17 @@ package com.gimw.arco.domain.sync
  *
  * 🔴 **只挡事件路径**：启动（AppGate `LaunchedEffect(Unit)`）与账号激活走 `autoSync(fromEvent = false)`，
  * 不受本常量约束——这是 2026-10-17 修掉的体感问题（切回来被节流挡回 ⇒ 用户以为没同步）。
+ * 🔴 冷却时间戳 **按账号独立**（2026-11-14 P0-2，per-uid DataStore 键）：A 账号的事件
+ * 不再吞掉 B 账号 10min 内的回前台同步（旧全局单键的跨账号互吞已废）。
  */
 const val EVENT_SYNC_COOLDOWN_MS = 10L * 60L * 1000L
 
 /**
  * 合并上行窗口（10 分钟，spec 允许 5–10）。
  *
- * 窗口内产生的新数据合并成**一次**上行：上限 ≤6 次/小时，且只在真有 pending 数据时发出。
+ * 窗口内产生的新数据合并成**一次**上行：每账号上限 ≤6 次/小时，且只在真有 pending 数据时发出。
+ * 🔴 槽按账号分区（2026-11-14 P0-3）：同账号互相合并，跨账号互不取消；
+ *    手动刷新（`syncNow`）走 `flushNow()` 立即冲刷全部账号的待上行。
  * 🔴 只做合并与串行，不做重试——失败由调用方 best-effort 处理并记 `CloudResultStore`。
  */
 const val MERGE_UPLOAD_WINDOW_MS = 10L * 60L * 1000L
@@ -114,3 +118,17 @@ fun restoreSinceOf(watermarkBeforeFetch: Long?, overlapSec: Long): Long? {
     if (watermarkBeforeFetch == null) return null
     return watermarkBeforeFetch - overlapSec
 }
+
+/**
+ * 本轮是否应该走**全量**云恢复（2026-10-25 审计 C2 的判定纯函数，回归闸见 `CloudSyncPolicyTest`）。
+ *
+ * 三个来源任一成立即全量：
+ * 1. [localEmpty] —— 抓取前水位为 null（重装 / 换机 / 新账号），2026-10-19 既有裁决；
+ * 2. [fullRestorePending] —— **上次全量恢复失败过**（持久标记）。没有这条，官方抓取会把本地水位
+ *    顶高 ⇒ 之后每轮都只是「max−1 天」增量 ⇒ 云端更早历史**永久漏拉**（重装一次分数掉一截的同族事故）；
+ * 3. [throttleDue] —— 12h 节流到期（`shouldRestoreFromCloud` 的结论）。
+ *
+ * 全量与增量的分工见 `SyncOrchestrator` 恢复分支：全量 ⇒ `since=null`。
+ */
+fun fullRestoreDue(localEmpty: Boolean, fullRestorePending: Boolean, throttleDue: Boolean): Boolean =
+    localEmpty || fullRestorePending || throttleDue
