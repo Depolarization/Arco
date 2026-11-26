@@ -39,3 +39,12 @@ data class AccountActions(
 
 val LocalAccounts = compositionLocalOf<List<ArcoAccount>> { error("LocalAccounts not provided") }
 val LocalAccountActions = compositionLocalOf<AccountActions> { error("LocalAccountActions not provided") }
+
+/**
+ * **账号池** uid（本机曾登录过的账号，含已主动登出的账号）；`null` = 池尚未加载。
+ *
+ * 🔴 只用于第一人称私人数据口径：peer 占位行落库排除、「忽略完成对局」隐藏 FINISHED 行、
+ *    「永不」档清洗白名单。**同玩者判定不读它**——同玩只看 play_at 同秒这一公开事实，
+ *    账号池内（含已登出）账号的同秒真实行照常是同玩者。
+ */
+val LocalAccountPoolUids = compositionLocalOf<Set<String>?> { null }

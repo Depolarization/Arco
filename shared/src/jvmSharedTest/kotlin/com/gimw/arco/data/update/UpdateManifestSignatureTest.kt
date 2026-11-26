@@ -21,7 +21,7 @@ import org.junit.Test
  * 更新清单签名校验（WIN-SECURITY §6.1 补洞）。
  *
  * 🔴 全部用**测试现生成的密钥对**（`ECGenParameterSpec("secp256r1")`），不碰生产公钥、无网络。
- * 🔴 用 `Dispatcher`（按路径应答）而不是 `enqueue` 队列：`fetchUpdateInfo` 一个镜像要发**两次**
+ * 🔴 用 `Dispatcher`（按路径应答）而不是 `enqueue` 队列：`fetchVerifiedManifests` 一个镜像要发**两次**
  *   请求（清单 + `.sig`），四个镜像失败时请求次数不定，队列会耗尽并阻塞。
  */
 class UpdateManifestSignatureTest {
@@ -76,7 +76,7 @@ class UpdateManifestSignatureTest {
 
     private fun runFailingFetch(server: MockWebServer, pubKeys: Map<String, String>) {
         try {
-            runTest { UpdateApi(clientFor(server), json, pubKeys).fetchUpdateInfo() }
+            runTest { UpdateApi(clientFor(server), json, pubKeys).fetchVerifiedManifests() }
             fail("验签未通过却返回了清单")
         } catch (expected: Exception) {
             assertTrue(
@@ -94,8 +94,11 @@ class UpdateManifestSignatureTest {
         server.dispatcher = mirrorDispatcher(manifest, sign(manifest.toByteArray(Charsets.UTF_8), keyPair))
         server.start()
 
-        val (info, source) = UpdateApi(clientFor(server), json, mapOf("tk1" to publicKeyBase64(keyPair)))
-            .fetchUpdateInfo()
+        val manifests = UpdateApi(clientFor(server), json, mapOf("tk1" to publicKeyBase64(keyPair)))
+            .fetchVerifiedManifests()
+        assertEquals("四镜像同源同批应全部验签成功", 4, manifests.size)
+        // 竞速结果按候选顺序返回（awaitAll 保序）：jsDelivr 在前，与旧「顺序首个成功」一致。
+        val (info, source) = manifests.first()
 
         assertEquals("2.0.0", info.versionName)
         assertEquals(20, info.versionCode)
@@ -153,7 +156,7 @@ class UpdateManifestSignatureTest {
 
         val api = UpdateApi(clientFor(server), json, mapOf("k9" to publicKeyBase64(keyPair)))
         try {
-            api.fetchUpdateInfo()
+            api.fetchVerifiedManifests()
             fail("keyId 与实际验签公钥不一致却接受了清单")
         } catch (expected: java.io.IOException) {
             assertTrue(expected.message.orEmpty().contains("keyId"))

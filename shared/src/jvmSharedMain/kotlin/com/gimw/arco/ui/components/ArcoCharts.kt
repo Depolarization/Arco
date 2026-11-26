@@ -94,6 +94,12 @@ private fun yAxisOf(
     val ticks = when {
         yTicks != null -> yTicks
         present.isEmpty() -> listOf(0.0, 1.0)
+        // 🔴 2026-11-03：**固定域优先于数据域**生成刻度。
+        //    事故：推荐率实测只有 67.9~68.0，调用方传 fixedMin/Max 把显示域拉到 67~69，
+        //    但 ticks 仍按数据范围生成（67.90 / 67.95 / 68.00）⇒ 五个标签全挤在 y=68 附近重叠成一坨。
+        //    固定域下刻度必须按固定域算，否则「画在哪」和「标在哪」两套坐标。
+        //    注：显式传 yTicks 的调用点（胜率 / KDA）走第一条分支，不受影响。
+        fixedMin != null && fixedMax != null -> niceTicks(fixedMin, fixedMax)
         else -> niceTicks(present.min(), present.max())
     }
     var lo = fixedMin ?: ticks.first()
@@ -181,7 +187,9 @@ fun BarChart(
         val scheme = MaterialTheme.colorScheme
         val labelStyle = MaterialTheme.typography.labelSmall.tabularNumbers()
         val measurer = rememberTextMeasurer()
-        val ticks = niceTicks(0.0, data.maxOf { it.second }.coerceAtLeast(1.0))
+        // 🔴 2026-11-18：场次是整数计数，刻度步长强制 ≥1——max=1 时 niceTicks 默认给 0.5 步长，
+        //    中轴冒出「0.500000」浮点刻度（真机 UID277195128 近七天复现）。KDA 等分数域不受影响。
+        val ticks = niceTicks(0.0, data.maxOf { it.second }.coerceAtLeast(1.0), minStep = 1.0)
         val yAxis = YAxis(0.0, ticks.last(), ticks)
 
         Canvas(Modifier.height(160.dp).fillMaxWidth()) {
@@ -254,6 +262,11 @@ fun LineChart(
     yLabel: (Double) -> String = { String.format(Locale.US, "%.2f", it) },
     confidence: List<ClosedFloatingPointRange<Double>?> = List(data.size) { null },
     baseline: Double? = null,
+    /**
+     * 第一个**有效数据点**的下标（null = 不标）。> 0 时在该位置画一条垂直虚线，
+     * 表示「这之前没有记录」——用于序列左侧存在整段空白窗口的场景（见 [com.gimw.arco.domain.heat.HeatView]）。
+     */
+    dataStartIndex: Int? = null,
     contentDescription: String? = null,
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
@@ -285,6 +298,10 @@ fun LineChart(
             val plotRpx = size.width - edgePx
             // R3 零 inset + R4 桶心锚点：折线顶点/置信带/标签全部走 x_i = plotL + plotW·(i+0.5)/n，
             // 与 BarChart 柱心公式完全同构（旧端点式 i/(n-1) 使换指标时首元素位置跳 ~半槽）。
+            // 🔴 2026-11-03 回滚：为修「末位标签间距偏小」加过的「左右各预留半标签宽 + Y 标签锚点分离」
+            //    整套已撤销，恢复 2026-10-13 的原始几何。原因：那套修法会压缩绘图区（43 个点下每侧约 24dp），
+            //    且首个 X 标签与 Y 轴最低刻度仍会挤在同一块左下角，收益不抵代价 —— 用户裁决回滚。
+            //    末位标签被 clamp 左移的观感问题**保留现状**，不再处理。
             val maxLabels = ((plotRpx - plotLpx) / with(density) { 40.dp.toPx() }).toInt().coerceAtLeast(1)
             val sampled = sampleLabelIndices(data.size, maxLabels)
             val frame = ChartFrame(
@@ -328,6 +345,21 @@ fun LineChart(
                     color = scheme.outlineVariant,
                     start = Offset(frame.plotL, by),
                     end = Offset(frame.plotR, by),
+                    strokeWidth = with(density) { 1.dp.toPx() },
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+                )
+            }
+
+            // 🔴 数据起点虚线（2026-11-03）：序列左侧可能有一整段「窗口早于数据起点」的空白
+            //    （热度卡片选「本赛季」时前 23 天无记录）。不标的话那片空容易被读成「图没加载完」。
+            //    只在 idx > 0 时画 —— idx == 0 说明起点就是窗口左缘，虚线会和 Y 轴重叠成一条脏线。
+            //    样式与基准线同源（1dp / 6-6 虚线 / outlineVariant），不引入新视觉语言。
+            dataStartIndex?.takeIf { it > 0 && it in data.indices }?.let { idx ->
+                val x = xAt(idx)
+                drawLine(
+                    color = scheme.outlineVariant,
+                    start = Offset(x, frame.plotT),
+                    end = Offset(x, frame.plotB),
                     strokeWidth = with(density) { 1.dp.toPx() },
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
                 )
@@ -493,5 +525,12 @@ fun resultColor(
     else -> hairline.copy(alpha = 0.5f) // 理论上不再有 null（D9 归完成），仅防御底色
 }
 
-private fun fmtTick(v: Double): String =
-    if (v == floor(v) && abs(v) < 1e7) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%g", v)
+// 🔴 2026-11-18：Java 的 %g 默认 6 位有效数字且**保留尾零**——0.5 会渲染成「0.500000」（真机截图事故）。
+//    含小数点时剥掉尾零与裸小数点（"0.500000"→"0.5"、"123.400"→"123.4"）；无小数点的整数形态
+//    （如 "100000"）与科学计数法形态原样保留。internal：ChartGeometryTest 断言。
+internal fun fmtTick(v: Double): String {
+    if (v == floor(v) && abs(v) < 1e7) return String.format(Locale.US, "%.0f", v)
+    val g = String.format(Locale.US, "%g", v)
+    if ('e' in g || '.' !in g) return g
+    return g.trimEnd('0').trimEnd('.')
+}

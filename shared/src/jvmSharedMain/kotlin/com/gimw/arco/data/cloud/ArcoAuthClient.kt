@@ -1,13 +1,13 @@
 package com.gimw.arco.data.cloud
 
 import com.gimw.arco.data.auth.AuthManager
-import com.gimw.arco.data.auth.StoredCredential
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.platform.ArcoRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -47,17 +47,18 @@ data class ScanCredential(
     fun isValid(): Boolean =
         cookieToken.length in COOKIE_TOKEN_MIN..COOKIE_TOKEN_MAX &&
             accountId.matches(ACCOUNT_ID_PATTERN) &&
-            gameUid.matches(GAME_UID_PATTERN)
+            gameUid.matches(ArcoConstants.GAME_UID_PATTERN)
 
+    // 2026-10-31 用户裁决：UID / accountId 非隐私，日志面明文；cookieToken 凭据仍长度化（红线不变）。
     override fun toString(): String =
         "ScanCredential(cookieToken=${if (cookieToken.isEmpty()) "未设置" else "已设置(${cookieToken.length}位)"}, " +
-            "accountId=${StoredCredential.maskUid(accountId)}, gameUid=${StoredCredential.maskUid(gameUid)})"
+            "accountId=$accountId, gameUid=$gameUid)"
 
     companion object {
         private const val COOKIE_TOKEN_MIN = 8
         private const val COOKIE_TOKEN_MAX = 256
         private val ACCOUNT_ID_PATTERN = Regex("\\d{6,20}")
-        private val GAME_UID_PATTERN = Regex("\\d{6,12}")
+        // gameUid 的形状闸已上收到 ArcoConstants.GAME_UID_PATTERN（三处同源，见该处注释）。
 
         /**
          * 从创作者中心 Cookie 头 `cookie_token=…; account_id=…` 解析三元组。
@@ -85,6 +86,10 @@ data class CloudToken(
     val uid: String,
     val expiresAtSec: Long,
 ) {
+    /**
+     * `sub` 形如 `u<gameUid>`。2026-10-31 用户裁决：UID 非隐私，日志面明文；
+     * jwt 凭据仍长度化（凭据明文红线不变）。
+     */
     override fun toString(): String =
         "CloudToken(jwt=已设置(${jwt.length}位), uid=$uid, expiresAtSec=$expiresAtSec)"
 }
@@ -96,11 +101,23 @@ interface CloudTokens {
 
     /** 主动作废（401 后强制重取一次用）。 */
     fun invalidate(gameUid: String)
+
+    /**
+     * 此刻调用 [token] 是否会**直接重放**冷却中的旧失败（一个请求都不发）。
+     *
+     * 网关用它在失败结果上标注 `replayed`：那是一次「没有真实尝试」的失败，
+     * 调用方不得把它当成新失败刷新时间戳/弹 Snackbar。默认 false = 无冷却概念。
+     */
+    fun isCoolingDown(gameUid: String): Boolean = false
 }
 
 /** Edge Function 调用抽象。🔴 单测一律注入 fake，不碰外网。 */
 interface ArcoAuthHttp {
-    suspend fun fetchJwt(credential: ScanCredential): CloudToken
+    /**
+     * [evidence]（v10）：预检响应摘要；非 null 时随票上报，服务端未绑定凭据据此零上游签发 attested 票。
+     * null = 预检网络失败（不拦换票）——服务端对未绑定凭据回 verify_unavailable，与「上游不可达」同分类。
+     */
+    suspend fun fetchJwt(credential: ScanCredential, evidence: AttestEvidence? = null): CloudToken
 }
 
 /** 云端身份主体：`u<gameUid>`，与 JWT `sub`、RLS `cloud_uid` 同一口径（§4.2）。 */
@@ -110,11 +127,12 @@ class ArcoAuthClient(
     private val baseUrl: String = ArcoConstants.SUPABASE_URL,
     private val client: OkHttpClient = CloudBaseHttpImpl.defaultClient(),
     private val version: String? = null,
+    private val build: Int? = null,
 ) : ArcoAuthHttp {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    override suspend fun fetchJwt(credential: ScanCredential): CloudToken {
+    override suspend fun fetchJwt(credential: ScanCredential, evidence: AttestEvidence?): CloudToken {
         if (!credential.isValid()) throw CloudException.InvalidCredentials(null)
         val body = buildJsonObject {
             put("cookieToken", credential.cookieToken)
@@ -122,6 +140,22 @@ class ArcoAuthClient(
             put("gameUid", credential.gameUid)
             put("version", version ?: ArcoRuntime.platform.versionName)   // 形如 "1.0.0"；服务端白名单化 [A-Za-z0-9._-]，超长截断
             put("platform", PLATFORM_NAME)             // "android"（桌面端移植时改 "windows"）
+            // v9：build=versionCode——服务端 build 闸（ARCO_MIN_BUILD，未设置=关）的判据；
+            // 旧版无此字段 ⇒ 将来开闸后天然被拒（503 update_required）。
+            put("build", build ?: ArcoRuntime.platform.versionCode)
+            // v10：预检证据摘要（retcode + roles[{game_uid, game_biz?}]）——服务端未绑定凭据据此
+            // 零上游签发 attested 票（PG 天梯咽喉闸拒绝其提交榜分）。预检网络失败时缺省 = 不发送。
+            evidence?.let { ev ->
+                put("evidence", buildJsonObject {
+                    put("retcode", ev.retcode)
+                    put("roles", JsonArray(ev.roles.map { role ->
+                        buildJsonObject {
+                            put("game_uid", role.gameUid)
+                            role.gameBiz?.let { put("game_biz", it) }
+                        }
+                    }))
+                })
+            }
         }
         val request = Request.Builder()
             .url(baseUrl + ArcoConstants.ARCO_AUTH_FN)
@@ -151,6 +185,10 @@ class ArcoAuthClient(
             // 但「上游没答话」本质是通道问题，将来若被中间层改写成 4xx，也绝不能报成凭据失效——
             // 那会引导用户重扫码，而真正该做的是重试。响应原文绝不进消息。
             val errorCode = root?.stringOf("error")
+            if (errorCode == ERROR_UPDATE_REQUIRED) {
+                // v9 build 闸（服务端 503）：唯一出路是更新版本，绝不报成凭据/瞬时类。
+                throw CloudException.UpdateRequired(status)
+            }
             throw if (
                 status in 500..599 ||
                 (errorCode != null && errorCode in UPSTREAM_FAULT_CODES) ||
@@ -191,6 +229,9 @@ class ArcoAuthClient(
         /** Edge Function 的服务端故障码：换票失败但**不是**用户凭据的问题。 */
         private const val ERROR_CONFIG_MISSING = "server_config_missing"
         private const val ERROR_INTERNAL = "internal_error"
+
+        /** v9 build 闸短码：旧版客户端被拒（服务端 503 承载，旧版会误报成 Transport——无法自救是既定语义）。 */
+        private const val ERROR_UPDATE_REQUIRED = "update_required"
 
         /**
          * v6 服务端的**上游米哈游故障**短码（线上现状一律配 503）：换票失败发生在服务端与

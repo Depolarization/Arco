@@ -168,12 +168,17 @@ class GatewayClient(
     /**
      * POST protobuf 请求并返回响应字节。仅允许 [gatewayPath] 形式的官方只读路径。
      * 失败即抛出脱敏异常并进入退避冷却；成功一次即清零失败计数。
+     * [expectedUid] 非空时，每次取凭据（含 token 自愈重试）都必须仍属于该账号，否则拒绝发请求。
      */
-    suspend fun postProto(gatewayPath: String, requestBody: ByteArray): ByteArray {
+    suspend fun postProto(
+        gatewayPath: String,
+        requestBody: ByteArray,
+        expectedUid: String? = null,
+    ): ByteArray {
         return mutex.withLock {
             try {
                 validatePath(gatewayPath)
-                val bytes = requestWithTokenSelfHeal(gatewayPath, requestBody)
+                val bytes = requestWithTokenSelfHeal(gatewayPath, requestBody, expectedUid)
                 consecutiveFailures = 0
                 cooldownUntilNs = 0L
                 consecutiveTokenInvalidations.set(0)
@@ -193,11 +198,18 @@ class GatewayClient(
     /**
      * 一发请求 + 「token 失效 → 作废 → 重发」的一次性自愈。
      */
-    private suspend fun requestWithTokenSelfHeal(gatewayPath: String, requestBody: ByteArray): ByteArray {
+    private suspend fun requestWithTokenSelfHeal(
+        gatewayPath: String,
+        requestBody: ByteArray,
+        expectedUid: String?,
+    ): ByteArray {
         var tokenRetries = 0
         while (true) {
             awaitPacing()
             val credential = issueCredential()
+            if (expectedUid != null && credential.uid != expectedUid) {
+                throw GatewayException("账号已切换，本次请求已取消")
+            }
             val deviceId = deviceIdProvider()
             val bytes = try {
                 val request = buildRequest(gatewayPath, requestBody, credential, deviceId)

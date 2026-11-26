@@ -17,6 +17,15 @@ object ArcoConstants {
     // ── 时间 ──
     val ZONE: ZoneId = ZoneId.of("Asia/Shanghai")     // 🔴 全工程唯一时区（§6）
     const val SYNC_MIN_INTERVAL_MS = 12 * 60 * 60 * 1000L   // 全量兜底间隔 12h（D-05）
+    /**
+     * `matches.syncedAt` 的**唯一口径**：epoch **毫秒**。
+     *
+     * 2026-11-16（T25）统一：历史上 peer 占位行曾写秒，`ReplicaMatchRepairPolicy.isReplicaCopy`
+     * 用它判「谁先落库」⇒ 毫秒行与秒行同框时判据必然失真（可整账号误删）。
+     * 本常量 = 「秒/毫秒」分界：epoch 秒在可预见未来恒 < 1e11，epoch 毫秒恒 ≥ 1e11。
+     * 只用于**混口径防御**（迁移已把存量行 ×1000），不得用于业务时间比较。
+     */
+    const val EPOCH_SECONDS_CEILING = 100_000_000_000L
     // 探测自身最小间隔（数据文档 §10.2）：防前后台切来切去造成探测风暴；只挡探测，
     // 不挡 force=true 的手动同步，也不挡本地判据（90s 内强制条件仍由缓存快照抓到）。
     const val PROBE_MIN_INTERVAL_MS = 90_000L
@@ -34,6 +43,22 @@ object ArcoConstants {
     const val SUPABASE_REST_PREFIX = "/rest/v1"                   // PostgREST：{SUPABASE_URL}{prefix}/{table}
     const val ARCO_AUTH_FN = "/functions/v1/arco-auth"            // Edge Function：换 ES256 JWT
     const val CLOUD_USERNAME_PREFIX = "u"                   // u<gameUid>（§4.2）
+    /**
+     * 🔴 gameUid 的**唯一**形状口径：6–12 位纯数字。三处硬校验一律从这里取，不许各写各的——
+     * 换票请求体（`ScanCredential.isValid`）、公开行落库闸（`isPlausiblePublicRow`）、
+     * 服务端天梯入口（`arco_submit_ladder_score` 的 `v_uid !~ '^[0-9]{6,12}$'`，2026-10-31 加固 B1.5）。
+     * 曾因「客户端写死 9 位」差点在号段变化时把整页合法同玩行静默丢掉（且日志按纪律只打条数、不打 uid）。
+     */
+    val GAME_UID_PATTERN = Regex("\\d{6,12}")
+
+    /**
+     * 🔴 对局时刻允许领先本地时钟的秒数——**与服务端 RLS 同口径**（2026-10-31 加固 B3b：
+     * `arco_matches_insert_own` 的 WITH CHECK 加了 `play_at <= now() + 86400`，只拦未来、不拦历史）。
+     * 客户端必须在**组装上行批次时**先把越界行剔出去：上行按批 all-or-nothing，
+     * 一条未来行会让该账号整批存量永久卡在云外（毒丸），而它的来源恰恰是「用户手工导入的备份」。
+     * 剔除不等于丢弃：这些行保持 `cloudSynced=false`，真实时间过去 24h 后自然回到窗口内、照常补传。
+     */
+    const val CLOUD_PLAY_AT_FUTURE_TOLERANCE_SEC = 86400L
 
     // ── 更新清单签名 ──
     // 🔴 **可公开材料**：这里只有公钥（DER SPKI 的 base64），公钥本来就是发出去的、可进 APK 的；

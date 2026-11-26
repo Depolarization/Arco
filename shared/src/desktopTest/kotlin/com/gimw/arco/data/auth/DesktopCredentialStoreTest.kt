@@ -134,4 +134,85 @@ class DesktopCredentialStoreTest {
             dir.deleteRecursively()
         }
     }
+
+    /** 2026-10-25 审计 A1/A2：刷新路径专用写入的存储层闸（判定与写入原子，桌面端可直接跑真容器）。 */
+    private fun sampleAt(key: String, updatedAt: Long) = sample(key).copy(updatedAt = updatedAt)
+
+    @Test
+    fun saveForRefreshRejectsAbsentKeySoLoggedOutAccountCannotResurrect() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "arco-a1-cred-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val file = File(dir, "credential.bin")
+        try {
+            val store = DesktopCredentialStore(file)
+            val key = "c".repeat(64)
+            // 盘上无此键（从未登录 / 已被 clear）⇒ 在飞续期不得复活凭据（A1）。
+            assertFalse(runBlocking { store.saveForRefresh(sampleAt(key, updatedAt = 100L)) })
+            assertTrue(runBlocking { store.savedAccountKeys().isEmpty() })
+
+            runBlocking { store.save(sampleAt(key, updatedAt = 100L)) }
+            runBlocking { store.clear(key) }
+            assertFalse(runBlocking { store.saveForRefresh(sampleAt(key, updatedAt = 200L)) })
+            assertTrue("登出后的账号不得被在飞续期写回盘上", runBlocking { store.savedAccountKeys().isEmpty() })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun saveForRefreshRejectsStaleSnapshotSoReloginIsNotRolledBack() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "arco-a2-cred-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val file = File(dir, "credential.bin")
+        try {
+            val store = DesktopCredentialStore(file)
+            val key = "d".repeat(64)
+            // 重登先写（updatedAt=200）；在飞旧续期随后带着旧快照（updatedAt=100）回来 ⇒ 拒绝（A2）。
+            assertTrue(runBlocking { store.save(sampleAt(key, updatedAt = 200L)) })
+            assertFalse(runBlocking { store.saveForRefresh(sampleAt(key, updatedAt = 100L)) })
+            assertEquals(200L, runBlocking { store.load(key) }?.updatedAt)
+
+            // 反向时序：旧快照在盘（100）→ 续期新值（200）⇒ 放行。
+            runBlocking { store.save(sampleAt(key, updatedAt = 100L)) }
+            assertTrue(runBlocking { store.saveForRefresh(sampleAt(key, updatedAt = 200L)) })
+            assertEquals(200L, runBlocking { store.load(key) }?.updatedAt)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun saveForRefreshAcceptsNewerSnapshotOfExistingAccount() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "arco-a2b-cred-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val file = File(dir, "credential.bin")
+        try {
+            val store = DesktopCredentialStore(file)
+            val key = "e".repeat(64)
+            runBlocking { store.save(sampleAt(key, updatedAt = 100L)) }
+            val renewed = sampleAt(key, updatedAt = 200L).copy(ugcToken = "UGC_NEW")
+            assertTrue(runBlocking { store.saveForRefresh(renewed) })
+            assertEquals("UGC_NEW", runBlocking { store.load(key) }?.ugcToken)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun saveForRefreshExplicitBaseRefusesWhenDiskIsNewerThanSnapshot() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "arco-a2c-cred-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val file = File(dir, "credential.bin")
+        try {
+            val store = DesktopCredentialStore(file)
+            val key = "f".repeat(64)
+            // 复审阻断项的调用方形态：盘上已在 t=200 被重登写入；在飞续期带的是**读快照时刻**的
+            // 基准 base=100（快照 updatedAt），哪怕待写记录自己盖了 updatedAt=300 的新戳，也必须拒绝。
+            runBlocking { store.save(sampleAt(key, updatedAt = 200L)) }
+            assertFalse(runBlocking { store.saveForRefresh(sampleAt(key, updatedAt = 300L), baseUpdatedAt = 100L) })
+            assertEquals(200L, runBlocking { store.load(key) }?.updatedAt)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

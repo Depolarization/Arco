@@ -112,7 +112,6 @@ class CloudBaseGatewayTest {
         assist = 2,
         result = "WIN",
         resultRaw = 1,
-        rawKv = "[]",
         schemaVersion = 2,
         syncedAt = 1_730_000_500L,
         cloudSynced = false,
@@ -294,7 +293,7 @@ class CloudBaseGatewayTest {
         val result = CloudBaseGateway(FakeHttp(), failing).uploadNew(listOf(match()), null, null)
         assertFalse(result.ok)
         assertTrue("负缓存重放不得被当成新失败", result.replayed)
-        assertEquals("云请求失败（HTTP 503）", result.message)
+        assertEquals(CloudException.Transport(503).message, result.message)
     }
 
     /** 真实请求失败（非冷却重放）仍必须如实上报，不能被误标成 replayed 而丢掉 T5 可见性。 */
@@ -308,7 +307,7 @@ class CloudBaseGatewayTest {
         val result = CloudBaseGateway(FakeHttp(), failing).uploadNew(listOf(match()), null, null)
         assertFalse(result.ok)
         assertFalse(result.replayed)
-        assertEquals("云请求失败（HTTP 503）", result.message)
+        assertEquals(CloudException.Transport(503).message, result.message)
     }
 
     @Test
@@ -457,7 +456,7 @@ class CloudBaseGatewayTest {
         val fake = FakeHttp().apply { selectFailsWith = CloudException.Transport(500) }
         val result = CloudBaseGateway(fake, FakeTokens()).fetchPublicGames(GAME_UID, 0L, 10L)
         assertFalse(result.ok)
-        assertEquals("云请求失败（HTTP 500）", result.message)
+        assertEquals(CloudException.Transport(500).message, result.message)
     }
 
     // ------------------------------------------------------------------ 定向自愈（P0-4，2026-11-14）

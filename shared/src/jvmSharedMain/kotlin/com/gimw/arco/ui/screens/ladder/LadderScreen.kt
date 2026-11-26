@@ -294,7 +294,12 @@ private fun LadderContent(vm: LadderViewModel) {
                         // 拉取中且台面为空 ⇒ 整页 loading（还没到本地赛季时同样落这里）
                         loading && rows.isEmpty() -> item(key = "loading") { LoadingBody() }
 
-                        error -> item(key = "error") { ErrorBody(onRetry = vm::refresh) }
+                        error -> item(key = "error") {
+                            // v9 失败可见化：把异常的动作导向文案（如「云端繁忙，无需重扫」/
+                            // 「游戏登录态已失效，请重新扫码」）放进错误态，不再只有一句「稍后重试」。
+                            val errorDetail by vm.errorDetail.collectAsStateWithLifecycle()
+                            ErrorBody(onRetry = vm::refresh, detail = errorDetail)
+                        }
 
                         rows.isEmpty() -> item(key = "empty") { EmptyBody(emptyReason) }
 
@@ -788,7 +793,7 @@ private fun EmptyBody(reason: EmptyReason) {
 }
 
 @Composable
-private fun ErrorBody(onRetry: () -> Unit) {
+private fun ErrorBody(onRetry: () -> Unit, detail: String? = null) {
     Card(
         shape = RoundedCornerShape(ArcoShapes.card),
         modifier = Modifier.fillMaxWidth().padding(horizontal = LADDER_ROW_H_PADDING),
@@ -801,6 +806,14 @@ private fun ErrorBody(onRetry: () -> Unit) {
                 text = stringResource(Res.string.sync_failed_retry),
                 style = MaterialTheme.typography.bodyMedium,
             )
+            // v9 失败可见化：具体原因（动作导向文案）紧跟其后；无 detail 时保持原样。
+            if (!detail.isNullOrBlank()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(Res.string.home_action_retry))
             }

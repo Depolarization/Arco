@@ -1,5 +1,61 @@
 {
-  "last_run_ts": 1791907200,
-  "week_index": 1,
-  "note": "last_run_ts 为 UTC 秒，初始 = 2026-10-14 00:00 +08（首期窗口起点）。每次出报后更新为本次运行时刻，week_index +1。"
+  "last_run_ts": 1795968000,
+  "week_index": 7,
+  "note": "last_run_ts 为 UTC 秒。2026-10-25 用户裁决「按自然周出报」：last_run_ts 改为存【下一个自然周起点（周一 00:00 +08）】；下次运行窗口 = last_run_ts → 运行时刻（即自然周 周一→周日）。week_index 为期号，连续计数（周二试发第 1 周，本周末第 2 周），每期 +1。",
+  "history": [
+    {
+      "run_at_utc": 1792936928,
+      "window": "1791907200 - 1792936928",
+      "week_index_used": 1,
+      "matches_distinct": 673,
+      "coverage": "need=9 hit=8 gap=1 (282381192)",
+      "output": "C:/Users/oscur/Desktop/Arco-Windows/周报/周报-2026W43-端外天梯.png",
+      "note": "首期增量锚点试跑；22:35 补名重出（gap=0）"
+    },
+    {
+      "run_at_utc": 1792939238,
+      "window": "1792339200 - 1792939238",
+      "week_index_used": 2,
+      "matches_distinct": 259,
+      "coverage": "need=8 hit=8 gap=0",
+      "output": "C:/Users/oscur/Desktop/Arco-Windows/周报/周报-2026W43-端外天梯.png",
+      "note": "改按自然周（2026-10-19 00:00 +08 起）；build.py 顶部时间改 +08 渲染；第 2 周"
+    },
+    {
+      "run_at_utc": 1793541906,
+      "window": "1792944000 - 1793541906",
+      "week_index_used": 3,
+      "matches_distinct": 181,
+      "coverage": "need=11 hit=11 gap=0",
+      "output": "C:/Users/oscur/Desktop/Arco-Windows/周报/周报-2026W44-端外天梯.png",
+      "note": "2026-10-26~11-01 自然周；封面原文件 Downloads/3.0封面.jpg 已丢失，从上周 report.html 内嵌 base64 恢复到 D:/Agent/tmp/3.0封面.jpg（build 临时用补丁副本 D:/Agent/tmp/build_patch.py）。22:11 用户报数据有误重出：kill board 排序曾写反（kill ASC 取成最差一场），修正为 kill DESC 后重出，对局数/KD/天梯复核无误"
+    },
+    {
+      "run_at_utc": 1794146596,
+      "window": "1793548800 - 1794146596",
+      "week_index_used": 4,
+      "matches_distinct": 144,
+      "coverage": "need=7 hit=7 gap=0",
+      "output": "C:/Users/oscur/Desktop/Arco-Windows/周报/周报-2026W45-端外天梯.png",
+      "note": "2026-11-02~11-08 自然周，第 4 周。窗口跨 7.1→7.2 赛季交替，按出报时刻生效赛季取 7.2 覆音赛季；天梯榜按 season_key=7.2 AND visible=1 过滤，避免混入 7.1 的历史高分。顶部日期由 build.py 按 +08 渲染。封面原文件仍缺失，沿用 D:/Agent/tmp/3.0封面.jpg 与 build_patch.py（仅 COVER 路径不同，版式文案零改动）。桌面库 35 条资料，本期 need=7 全覆盖，UID 回退 0。自检清单全过（1080 宽、四榜各 3 行、无 null/NaN、KD 两位小数、段位换算一致）。按本次指令输出到 Arco-Windows 根，同时归档一份到 周报/ 子目录。未连真机、未编译、未 git 操作。"
+    },
+    {
+      "run_at_utc": 1794748291,
+      "window": "1794153600 - 1794748291",
+      "week_index_used": 5,
+      "matches_distinct": 126,
+      "coverage": "need=7 hit=7 gap=0",
+      "output": "C:/Users/oscur/Desktop/Arco-Windows/周报-2026W46-端外天梯.png",
+      "note": "2026-11-09~11-15 自然周，第 5 周，ISO 2026W46。窗口起点由 date 现算（本周一 00:00 +08），不依赖 state.json。Supabase 四榜口径用上期数据在 arco_added_at<上期出报时刻 的快照上回放校验一致（上期与现值之差为后到补传）。赛季 7.2 覆音赛季，天梯按 season_key=7.2 AND visible=1 取前 3。桌面库 35 条资料，need=7 全覆盖，UID 回退 0；明细缺失行 3/312（0.96%，未超 30% 阈值）。封面原文件仍缺失，沿用 D:/Agent/tmp/3.0封面.jpg 与 build_patch.py（仅 COVER 路径不同，版式文案零改动）。自检清单全过（1080 宽、四榜各 3 行、无 null/NaN、KD 两位小数、段位换算一致、无 UID 前缀、日志无昵称）。按本次指令输出到 Arco-Windows 根，同时归档一份到 周报/ 子目录。未连真机、未编译、未 git 操作。"
+    },
+    {
+      "run_at_utc": 1795364268,
+      "window": "1794758400 - 1795364268",
+      "week_index_used": 6,
+      "matches_distinct": 81,
+      "coverage": "need=7 hit=7 gap=0",
+      "output": "C:/Users/oscur/Desktop/Arco-Windows/周报-2026W47-端外天梯.png",
+      "note": "2026-11-16~11-23 自然周，第 6 周，ISO 2026W47。本次实际触发为 11-23 00:17（较周日 22:00 晚约 2h17m），窗口按规则用本周一 00:00 +08 → 运行时刻，顶部时间初显 2026.11.16 - 2026.11.23；用户 00:22 要求对齐自然周，已将 week.json 的 now 改为 2026-11-22 23:59:59 +08 重出，顶部显示 2026.11.16 - 2026.11.22。经查 11-22 22:00 后零新增对局，数据口径不变（81 场），版式文案零改动，桌面根与 周报/ 归档两处图片均已替换。Supabase 只读四榜；明细缺失行 0/130（0%）。赛季 7.2 覆音赛季，天梯按 season_key=7.2 AND visible=1 取前 3；kill 榜按 kill DESC, death ASC 取每人最好一场（榜一 K21/D5、榜二 K21/D7）。Oscuro(261958214) 本期无占位对局数据、天梯列第 4，无需剔除。桌面库 36 条资料 need=7 全覆盖，UID 回退 0。封面原文件仍缺失，沿用 D:/Agent/tmp/3.0封面.jpg 与 build_patch.py（仅 COVER 路径不同，版式文案零改动）。自检清单全过（1080×2208、四榜各 3 行、无 null/NaN、KD 两位小数、段位换算按 locate() 一致、无 UID 前缀、日志无昵称）。按指令输出到 Arco-Windows 根，同时归档一份到 周报/ 子目录。未连真机、未编译、未 git 操作。"
+    }
+  ]
 }

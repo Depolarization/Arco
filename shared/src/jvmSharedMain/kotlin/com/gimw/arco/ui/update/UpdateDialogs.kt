@@ -43,7 +43,11 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (available != null) {
-            val openDownload: () -> Unit = {
+            // 🔴 2026-11-04：跳浏览器**不等于**已完成更新。
+            //    `closeAfter` 由调用方决定：非强制 = 点完就关（用户已看到链接，体验顺）；
+            //    强制 = **不关**——否则「点立即更新 → 跳浏览器 → 返回」就能回到旧版继续用，
+            //    强制更新形同虚设（用户实测反馈的缺陷）。
+            val openDownload: (closeAfter: Boolean) -> Unit = { closeAfter ->
                 if (!ArcoRuntime.platform.openUrl(downloadUrlFor(available.links))) {
                     scope.launch {
                         snackbarHostState.showSnackbar(
@@ -54,17 +58,20 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                         )
                     }
                 }
-                onClose()
+                if (closeAfter) onClose()
             }
             if (available.force) {
                 // R11 强制态（计划 §二）：单按钮、无「稍后」、onDismissRequest 空实现——
                 // 返回键/遮罩都关不掉，是有意阻断，不是遗漏。
+                // 🔴 2026-11-04：正文改为与普通弹窗**同一份 changelog**。旧实现只有一句固定文案
+                //    「当前版本已停止服务」，用户既不知道改了什么、也无法判断影响（本次是段位口径变更，
+                //    最需要说明），且该文案跨版本复用、信息量恒为零。
                 AlertDialog(
                     onDismissRequest = {},
                     title = { Text(stringResource(Res.string.update_force_title)) },
-                    text = { Text(stringResource(Res.string.update_force_body)) },
+                    text = { UpdateNotes(available) },
                     confirmButton = {
-                        TextButton(onClick = openDownload) {
+                        TextButton(onClick = { openDownload(false) }) {
                             Text(stringResource(Res.string.update_force_action))
                         }
                     },
@@ -73,29 +80,9 @@ fun UpdateDialogHost(state: UpdateUiState, onClose: () -> Unit) {
                 AlertDialog(
                     onDismissRequest = onClose,
                     title = { Text(stringResource(Res.string.update_dialog_title)) },
-                    text = {
-                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                            Text(
-                                text = stringResource(
-                                    Res.string.update_dialog_versions,
-                                    ArcoRuntime.platform.versionName,
-                                    available.versionName,
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            val notes = available.releaseNotes
-                            if (!notes.isNullOrBlank()) {
-                                Spacer(Modifier.size(8.dp))
-                                Text(
-                                    text = notes,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                            // 来源（jsDelivr / gh-proxy 等）不对用户展示（用户裁决 2026-10-13）——多源是内部实现细节。
-                        }
-                    },
+                    text = { UpdateNotes(available) },
                     confirmButton = {
-                        TextButton(onClick = openDownload) {
+                        TextButton(onClick = { openDownload(true) }) {
                             Text(stringResource(Res.string.update_dialog_download))
                         }
                     },
@@ -151,5 +138,36 @@ fun UpdateResultDialog(state: UpdateUiState, onClose: () -> Unit) {
             },
         )
         else -> Unit
+    }
+}
+
+/**
+ * 更新说明：版本号 + 更新日志（changelog）。
+ *
+ * 🔴 强制 / 非强制**共用同一份**（2026-11-04 修复）：强制态曾只有一句固定文案
+ *    「当前版本已停止服务，请更新至最新版本继续使用」，用户既不知道改了什么、也无法判断影响
+ *    （本次 1.0.4 是段位口径变更，恰恰最需要说明）；且该文案跨版本复用、信息量恒为零。
+ *    强制与否只应决定「能不能稍后」，不决定「给不给说明」。
+ */
+@Composable
+private fun UpdateNotes(available: UpdateUiState.Available) {
+    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        Text(
+            text = stringResource(
+                Res.string.update_dialog_versions,
+                ArcoRuntime.platform.versionName,
+                available.versionName,
+            ),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        val notes = available.releaseNotes
+        if (!notes.isNullOrBlank()) {
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = notes,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        // 来源（jsDelivr / gh-proxy 等）不对用户展示（用户裁决 2026-10-13）——多源是内部实现细节。
     }
 }

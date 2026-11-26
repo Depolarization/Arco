@@ -80,6 +80,7 @@ import com.gimw.arco.domain.util.niceTicks
 import com.gimw.arco.domain.util.wilsonBounds
 import com.gimw.arco.ui.components.ActivityHoursChart
 import com.gimw.arco.ui.components.ArcoAvatar
+import com.gimw.arco.ui.components.ArcoSectionCard
 import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.BarChart
@@ -158,6 +159,9 @@ private fun HomeContent(vm: HomeViewModel, onOpenDetail: () -> Unit) {
         state = rememberPullToRefreshState(),
         modifier = Modifier.fillMaxSize(),
     ) {
+        // 🔴 必须在进入 LazyColumn 之前读槽：`LazyListScope` 不是 @Composable 上下文，
+        //    在 item 里读 CompositionLocal 会直接编译失败（@Composable invocations can only happen…）。
+        val heatCard = LocalHeatCard.current
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(ArcoSpacing.lg),
@@ -226,6 +230,24 @@ private fun HomeContent(vm: HomeViewModel, onOpenDetail: () -> Unit) {
                     item(key = "section_b") { TrendSection(state.buckets) }
                     item(key = "section_c") {
                         RhythmSection(summary, state.currentHour, state.timelineResults, ignoreFinished)
+                    }
+                    // 🔴 两张官方指标卡（2026-11-03 从「我的」页迁入并拆分）：页面最下方。
+                    //    ① 只在「窗口内有数据」这一分支渲染 —— 空态（从未同步 / 窗口内无战绩）
+                    //       不显示，保持空态页的引导性。
+                    //    ② 顺序：热度趋势在上（主指标）、推荐率在下。
+                    //    ③ 卡片本体在 :app，经注入槽进来；未注入（Windows 版）则整项不存在。
+                    heatCard?.let { content ->
+                        item(key = "heat") {
+                            content(HeatCardKind.TREND, state.selection, state.window)
+                        }
+                        // 🔴 2026-11-03 用户裁决：推荐率卡片**暂时隐藏**（不在当版展示）。
+                        //    实现全部保留、一行未删 —— 恢复只需取消下面两行注释：
+                        //      · RateCard / HeatCardKind.RATE / MainActivity 的 when 分支
+                        //      · strings 的 rate_* 文案
+                        //      · domain/heat/RateSummary.kt 及其 8 条单测
+                        // item(key = "rate") {
+                        //     content(HeatCardKind.RATE, state.selection, state.window)
+                        // }
                     }
                 }
             }
@@ -589,7 +611,13 @@ private fun WindowSheet(
                     modifier = Modifier.padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.sm),
                 )
                 // T9 §2.2：每赛季只一行（全程/游玩期两口径已合并），副文本 = 全程区间按游戏天取端点
-                seasons.forEach { season ->
+                // 🔴 2026-11-03 用户裁决：赛季按时间**倒序**，越新的越靠上。
+                //    不能直接吃 DAO 的 `ORDER BY capturedAt DESC` —— capturedAt 是**采集时间**，
+                //    补录（manual_seed）与自动采集混在一起时顺序会乱；排序键必须是赛季自身的起点。
+                //    边界全缺（null）的沉到最后：不猜它属于哪一年。
+                seasons
+                    .sortedWith(compareByDescending(nullsLast()) { it.wholeStart ?: it.playStart })
+                    .forEach { season ->
                     val start = season.wholeStart
                     val end = season.wholeEnd
                     val subtitle = if (start != null && end != null) {
@@ -678,31 +706,25 @@ private fun StaleSyncCard(days: Int, onSyncNow: () -> Unit, onDismiss: () -> Uni
 
 @Composable
 private fun OverviewSection(summary: MatchStatsSummary, ignoreFinished: Boolean) {
-    SectionCard(Res.string.home_section_overview) {
+    ArcoSectionCard(Res.string.home_section_overview) {
         Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-            // T9 §3：8 格 2 列；最长连胜/连败、当前连胜由节奏区迁入
-            // W2 移植：MatchStatsSummary 迁入 :shared 后成「跨模块 public 属性」，原对
-            // summary.currentStreak 的 smart-cast 失效 ⇒ 提取本地量（语义零变更）。
-            val currentStreak = summary.currentStreak
-            val currentStreakLabel = when {
-                currentStreak == null -> Res.string.home_streak_current_none
-                currentStreak > 0 -> Res.string.home_streak_current_win
-                else -> Res.string.home_streak_current_lose
-            }
+            // T9 §3：8 格 2 列；最长连胜/连败由节奏区迁入。
+            // 🔴 2026-10-26：胜负拆成两格（原来一格里放「胜/负」两个数字），并把「当前连胜/连败」
+            //    移出网格（改挂在「对局走势」卡脚注）。格数仍为 8 ⇒ 总高度不变。
+            //    原因：半宽瓦片在 320dp 窄屏 + 大字体下（三位数已成问题，四位数必然）装不下组合串，
+            //    Text 无 overflow 策略时会被截断——数字绝不允许被截断。
+            // 🔴 2026-10-26 二次调整（用户裁决）：净胜挪到最长连败之后、KDA 之前 ⇒ 最长连胜与
+            //    最长连败位于同一行；「当前连胜/连败」脚注一并移除（无需此文）。
             val kpis = listOf(
                 stringResource(Res.string.home_kpi_matches) to summary.matchCount.toString(),
                 stringResource(Res.string.home_kpi_win_rate) to formatWinRate(summary.winRate),
-                stringResource(Res.string.home_kpi_win_lose) to "${summary.win}/${summary.lose}",
-                stringResource(Res.string.home_kpi_net_wins) to formatSigned(summary.netWins),
+                stringResource(Res.string.home_kpi_wins) to summary.win.toString(),
+                stringResource(Res.string.home_kpi_losses) to summary.lose.toString(),
                 stringResource(Res.string.home_streak_longest_win) to
                     (summary.longestWinStreak?.toString() ?: EM_DASH),
                 stringResource(Res.string.home_streak_longest_lose) to
                     (summary.longestLoseStreak?.toString() ?: EM_DASH),
-                // 🔴 2026-10-19 用户裁决：连胜/连败的**方向已由标签承载**（「当前连胜」/「当前连败」），
-                //    数值再带正负号 = 同一个语义表达两次（曾出现「当前连败 -3」）。故此处取绝对值。
-                //    ⚠️ 与上一格「净胜」不同：净胜是真·有符号量（输多赢少就是负），必须保留负号。
-                stringResource(currentStreakLabel) to
-                    (currentStreak?.let { kotlin.math.abs(it).toString() } ?: EM_DASH),
+                stringResource(Res.string.home_kpi_net_wins) to formatSigned(summary.netWins),
                 stringResource(Res.string.home_kpi_kda) to formatTwoDecimal(summary.kda),
             )
             kpis.chunked(2).forEach { row ->
@@ -792,7 +814,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
     // KDA（"15"）与场次（"40"）同档，胜率（"100%"）最宽。域/刻度/置信带/基准线参数逐字保留。
     val empty: @Composable () -> Unit = ChartEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-        SectionCard(Res.string.home_metric_counts) {
+        ArcoSectionCard(Res.string.home_metric_counts) {
             BarChart(
                 data = buckets.map { it.label to it.matchCount.toDouble() },
                 contentDescription = stringResource(Res.string.home_metric_counts),
@@ -801,7 +823,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
         }
 
         // 胜率：固定 0–100% 域 + 95% Wilson 置信带（D6），50% 基准虚线
-        SectionCard(Res.string.home_metric_win_rate) {
+        ArcoSectionCard(Res.string.home_metric_win_rate) {
             LineChart(
                 data = buckets.map { it.winRate },
                 xLabels = buckets.map { it.label },
@@ -819,7 +841,7 @@ private fun TrendSection(buckets: List<TrendBucket>) {
         }
 
         // KDA：0 基 + niceTicks 定域，步长 <1 时标签走 1 位小数
-        SectionCard(Res.string.home_metric_kda) {
+        ArcoSectionCard(Res.string.home_metric_kda) {
             val kmax = buckets.mapNotNull { it.kda }.maxOrNull()
             val kt = if (kmax != null) niceTicks(0.0, kmax) else listOf(0.0)
             LineChart(
@@ -849,7 +871,7 @@ private fun RhythmSection(
 ) {
     val hourAnchors = intArrayOf(0, 4, 8, 12, 16, 20)
     Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.md)) {
-        SectionCard(Res.string.home_active_hours) {
+        ArcoSectionCard(Res.string.home_active_hours) {
             ActivityHoursChart(
                 counts = summary.hourCounts.toIntArray(),
                 currentHour = currentHour,
@@ -858,7 +880,7 @@ private fun RhythmSection(
                 emptyContent = ChartEmpty(),
             )
         }
-        SectionCard(Res.string.home_result_flow) {
+        ArcoSectionCard(Res.string.home_result_flow) {
             ResultFlow(
                 results = timelineResults,
                 contentDescription = stringResource(Res.string.home_timeline_desc, summary.matchCount),
@@ -871,12 +893,8 @@ private fun RhythmSection(
                 if (!ignoreFinished) FlowLegend(Res.string.result_finished, "FINISHED")
                 FlowLegend(Res.string.result_unfinished, "UNFINISHED")
             }
-            Spacer(Modifier.height(ArcoSpacing.sm))
-            Text(
-                stringResource(Res.string.home_timeline_desc, summary.matchCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // 🔴 2026-11-03 用户裁决：移除「共 N 局」文本 —— 与总览区块的总局数语义重复。
+            //    无障碍描述（上面的 contentDescription）仍带局数，不影响读屏。
         }
     }
 }
@@ -986,17 +1004,6 @@ private fun EmptyStateBody(
 }
 
 // ── 壳件 ─────────────────────────────────────────────────────────
-@Composable
-private fun SectionCard(titleRes: StringResource, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(ArcoShapes.card)) {
-        Column(Modifier.padding(ArcoSpacing.lg)) {
-            Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(ArcoSpacing.md))
-            content()
-        }
-    }
-}
-
 @Composable
 private fun ChartEmpty(): @Composable () -> Unit = {
     Text(

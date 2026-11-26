@@ -2,8 +2,6 @@ package com.gimw.arco.data.gateway
 
 import com.gimw.arco.data.auth.UgcCallCredential
 import com.gimw.arco.platform.ArcoLog
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * 本人游戏数据只读查询：收藏清单 / 收藏明细、关卡累计时长、逐局流水、E6 创作者主页。
@@ -27,6 +25,9 @@ class OwnRecordsClient(
         private const val PATH_GAME_RECORDS = "levels/game_records"
         private const val PATH_COLLECTION_TINY_INFO = "levels/collection/tiny_info"
         private const val PATH_CREATOR_HOME_INFO = "creator/home_info"
+
+        /** ① 「我的好友中玩过该关卡」（好友端点调研 §2.1，2026-10-10 实测可用）。 */
+        private const val PATH_FRIEND_RATE = "levels/friend_rate"
 
         // ---- play_time ----
         private const val PLAY_TIME_REQUEST_LEVEL_IDS_FIELD = 1
@@ -148,7 +149,7 @@ class OwnRecordsClient(
      *   Writer().varint(1, levelId.toLong()).varint(2, 2L).string(3, "zh-cn").string(5, "1/$levelId")
      * 🔴 网关失败一律 throw GatewayException（不在本层吞成空页）。
      * 结构解析（f4 容器 → f1 条目 → f3 kv）委托给纯 JVM 的 [GameRecordsDecoder]；
-     * 本层只保留 Android Log 信号（container_absent / entry_malformed）与 rawKv 原样 JSON 序列化。
+     * 本层只保留 Android Log 信号（container_absent / entry_malformed）与 kv 语义映射。
      * hasMore 恒 null；page 固定 1。
      */
     suspend fun gameRecords(levelId: String): GameRecordPage {
@@ -173,16 +174,11 @@ class OwnRecordsClient(
         if (decoded.containerAbsent) {
             ArcoLog.w(TAG, "container_absent endpoint=$PATH_GAME_RECORDS field=$GR_BODY_FIELD ⇒ 按 0 条处理")
         }
-        val records = decoded.entries.map { entry ->
-            val rawKvArray = JSONArray()
-            for (kvFields in entry.rawKvFields) {
-                rawKvArray.put(fieldsToJson(kvFields))
-            }
+        val records = decoded.records.map { record ->
             GameRecord(
-                playAtUnixSec = entry.record.playAt,
-                resultRaw = entry.record.resultRaw,
-                kv = entry.record.kv.map { (key, value) -> RawKvEntry(key = key, value = value) },
-                rawKvJson = rawKvArray.toString(),
+                playAtUnixSec = record.playAt,
+                resultRaw = record.resultRaw,
+                kv = record.kv.map { (key, value) -> KvEntry(key = key, value = value) },
             )
         }
         return GameRecordPage(
@@ -236,6 +232,45 @@ class OwnRecordsClient(
             avatarType = avatarType,
             avatarFullKey = avatarFullKey,
             avatarThumbKey = avatarThumbKey,
+        )
+    }
+
+    /**
+     * ① friend_rate：「**我的好友中玩过该关卡**」的 uid 列表（好友端点调研 2026-10-10 首测；
+     * 2026-10-29 双账号交叉复测，参数与结构见该文档 §2.0）。
+     *
+     * 请求（protobuf，POST；2026-10-29 请求矩阵实测）：
+     * - `f1 = level_id`（varint）——**唯一真正选择关卡的字段**；只发 f1 与完整三字段结果逐字节一致。
+     * - `f2 = "zh-cn"`（string）——可选，省略不影响好友列表。
+     * - `f4 = level_id`（varint）——可选且**被服务端忽略**：省略、或填别的关卡 id，列表都只随 f1 变化。
+     * - 无翻页参数（f4=1/2、仿 ② 的 f5/f7 全部无效，返回同一组 uid）。
+     *
+     * 响应（2026-10-29 双账号实测，结构与首测一致）：
+     * - 顶层 `f2 = "success"` 状态串 + 顶层 `f4(len)` 好友容器；**无好友时 f4 长度 = 0**（11 字节响应）。
+     * - 容器内每条 = `f1(msg){ f1(msg){ f1(varint)=uid }, f2(varint)=标记 }`；标记语义未定，不消费。
+     * - 🔴 条目**顺序每次请求都可能不同**（同一关卡连续 3 次拉取：字节 sha 三次不同，uid 集合与
+     *   每个 uid 的标记完全一致）⇒ 解析结果必须与顺序无关，不得对响应字节做缓存/哈希比较。
+     * - 失败信封：HTTP 200 + `f1=负 retcode` + `f2=中文消息` + `f6="UGC_ERROR_*"`；缺 f1 时实测
+     *   `UGC_ERROR_INVALID_PARAM`（由 [ensureNoErrorSignal] 拦截）。
+     *
+     * 用途：好友关系拓扑上报（ARCO-好友关系拓扑-可行性报告 §4，PII 口径变更 2026-10-28 获批）。
+     * 解析失败 / 顶层无 f4 容器 ⇒ 抛 [GatewayClient.GatewayException]（调用方按 best-effort 静默降级，
+     * **绝不上报空列表**——云侧 RPC 是覆盖式刷新，空列表会清空该关卡已有行）。
+     * [expectedUid] 把官方请求绑定到本轮同步账号，防止切号后拿新账号好友写入旧账号快照。
+     */
+    suspend fun friendRate(levelId: Long, expectedUid: String): List<Long> {
+        val request = ProtoCodec.Writer()
+            .varint(1, levelId)
+            .string(2, "zh-cn")
+            .varint(4, levelId)
+            .toByteArray()
+        val response = gateway.postProto(PATH_FRIEND_RATE, request, expectedUid)
+        // 🔴 与本类其余端点同纪律：网关失败回 HTTP 200 + 顶层 UGC_ERROR_* 可打印串，
+        //    不查就会把错误响应解析成空列表 ⇒ 覆盖式上报会把云端好友行静默清空（复审阻断项）。
+        val top = parseResponse(response)
+        ensureNoErrorSignal(top)
+        return parseFriendRate(response) ?: throw GatewayClient.GatewayException(
+            "friend_rate 响应缺少顶层 f4 容器（结构不可识别 ⇒ 按失败处理，不上报空列表）"
         )
     }
 
@@ -313,32 +348,143 @@ class OwnRecordsClient(
         return printableStrOf(safeParseEntry(cover), COVER_URL_FIELD)
     }
 
-    /**
-     * 把一个 Field 列表序列化成 JSON 对象 {"f<n>": <string|number>}。
-     * 字符串字段按 UTF-8，varint 按数值；f3="3" 与未知字段都保留。
-     */
-    private fun fieldsToJson(fields: List<ProtoCodec.Field>): JSONObject {
-        val obj = JSONObject()
-        for (f in fields) {
-            val key = "f${f.number}"
-            when (f.wireType) {
-                ProtoCodec.WIRE_VARINT -> obj.put(key, f.varintValue)
-                ProtoCodec.WIRE_LENGTH_DELIMITED -> {
-                    val s = printableStringOf(f.bytesValue)
-                    if (s != null) {
-                        obj.put(key, s)
-                    } else {
-                        // 未知二进制字段也不许丢：Base64 原样保留（前缀 b64: 以便识别）
-                        obj.put(
-                            key,
-                            "b64:" + java.util.Base64.getEncoder().encodeToString(f.bytesValue),
-                        )
-                    }
-                }
-                ProtoCodec.WIRE_FIXED64 -> obj.put(key, f.fixedValue)
-                ProtoCodec.WIRE_FIXED32 -> obj.put(key, f.fixedValue)
+}
+
+/**
+ * ① friend_rate 响应解析（纯函数，供单测）。
+ *
+ * 真实结构（2026-10-10 首测、2026-10-29 账号 261/277 双端交叉复测完全一致）：
+ * ```
+ * 顶层 f2 = "success"（状态消息，忽略）
+ * 顶层 f4(len) = 好友列表容器（无好友时长度 = 0；**缺失 = 结构不可识别**）
+ *   容器内每条好友 = f1(msg){ f1(msg){ f1(varint)=uid }, f2(varint)=标记 }   // 标记语义未定，不消费
+ * ```
+ *
+ * 不变式（双账号 × 多关卡 × 连续拉取实证）：
+ * - 顶层必有 f4 容器（11 字节空响应 = `f2="success"` + `f4` 长度 0）；
+ * - 容器内条目是 f1(len)；uid 是条目内 f1(len) 下的 f1 varint；
+ * - 其它字段一律按 wire 类型跳过，未知字段不得中断解析。
+ *
+ * 易变项（不得当成「格式变化」）：
+ * - **条目顺序每次请求随机**：同一关卡连续 3 次拉取字节 sha 三次不同，uid 集合与每个 uid 的标记
+ *   完全一致（2026-10-29 261 实证）；
+ * - 条目数随好友关系变化（10-10 19 人 → 10-29 18 人，仅少 1 人，标记无变化）；
+ * - 每个 uid 的 f2 标记跨请求/跨周稳定，但语义仍未定。
+ *
+ * 🔴 2026-10-29 更正留痕：此前「响应格式已变更 / f14 SGROUP / 每个好友一条顶层消息 / 形态 B」
+ * 的诊断**作废**——那是截断 hex 打印的手工对齐错误 + 临时探针 `fields()` 不推进 wire-2 body 的假象。
+ * 不得再按该假象放宽解析（旧的「任意顶层 f1 varint 也算 uid」分支已随之删除）。
+ *
+ * @return 好友 uid（wire 顺序，调用方不得依赖顺序）；**找不到顶层 f4 容器返回 null**
+ *         （结构不可识别 ⇒ 调用方按失败处理，不得当成空列表上报）；容器存在但为空 ⇒ 空列表。
+ */
+private const val FRIEND_RATE_BODY_FIELD = 4
+private const val FRIEND_RATE_MAX_DEPTH = 6
+
+internal fun parseFriendRate(bytes: ByteArray): List<Long>? {
+    val body = topLevelFieldRange(bytes, FRIEND_RATE_BODY_FIELD) ?: return null
+    val uids = ArrayList<Long>()
+    walkFriendStream(bytes, body.first, body.second, 1, uids)
+    return uids
+}
+
+/**
+ * 顶层字段遍历，返回指定编号的 length-delimited 字段 body 区间 `[start, end)`。
+ * 结构坏（坏 tag / 非法 wire / 长度越界）或没有该字段 ⇒ null。
+ */
+private fun topLevelFieldRange(bytes: ByteArray, number: Int): Pair<Int, Int>? {
+    var i = 0
+    while (i < bytes.size) {
+        val tag = readVarintAt(bytes, i, bytes.size) ?: return null
+        val field = (tag.first ushr 3).toInt()
+        val wire = (tag.first and 0x7L).toInt()
+        when (wire) {
+            0 -> {
+                val v = readVarintAt(bytes, tag.second, bytes.size) ?: return null
+                i = v.second
             }
+            1 -> i = tag.second + 8
+            5 -> i = tag.second + 4
+            2 -> {
+                val len = readVarintAt(bytes, tag.second, bytes.size) ?: return null
+                if (len.first < 0L || len.first > bytes.size - len.second) return null
+                val end = len.second + len.first.toInt()
+                if (field == number) return len.second to end
+                i = end
+            }
+            else -> return null
         }
-        return obj
     }
+    return null
+}
+
+private fun walkFriendStream(bytes: ByteArray, start: Int, end: Int, depth: Int, uids: MutableList<Long>) {
+    if (depth > FRIEND_RATE_MAX_DEPTH) return
+    var i = start
+    while (i < end) {
+        val tag = readVarintAt(bytes, i, end)
+        if (tag == null) {
+            i += 1  // 坏 tag（截断）：跳 1 字节重同步
+            continue
+        }
+        val number = (tag.first ushr 3).toInt()
+        val wire = (tag.first and 0x7L).toInt()
+        if (wire > 5) {
+            i += 1  // 非法 wire（消息边界标记）：跳 1 字节重同步
+            continue
+        }
+        when {
+            // uid：条目链上的 f1 varint（>0 守卫防把填充字节当 uid）。
+            number == 1 && wire == 0 -> {
+                val v = readVarintAt(bytes, tag.second, end)
+                if (v == null) {
+                    i = tag.second + 1
+                    continue
+                }
+                if (v.first > 0) uids.add(v.first)
+                i = v.second
+            }
+            number == 1 && wire == 2 -> {
+                // f1(len)：好友条目 + 条目内的 f1 消息 —— 下潜收 uid。
+                val len = readVarintAt(bytes, tag.second, end)
+                if (len == null || len.first <= 0L || len.first > end - len.second) {
+                    i = tag.second + 1
+                    continue
+                }
+                walkFriendStream(bytes, len.second, len.second + len.first.toInt(), depth + 1, uids)
+                i = len.second + len.first.toInt()
+            }
+            wire == 2 -> {
+                // 其余 length-delimited 字段：按长度跳过，不得截断遍历。
+                val len = readVarintAt(bytes, tag.second, end)
+                i = if (len == null || len.first < 0L || len.first > end - len.second) {
+                    tag.second + 1
+                } else {
+                    len.second + len.first.toInt()
+                }
+            }
+            wire == 0 -> {
+                val v = readVarintAt(bytes, tag.second, end)
+                i = if (v == null) tag.second + 1 else v.second
+            }
+            wire == 1 -> i = tag.second + 8
+            wire == 5 -> i = tag.second + 4
+            else -> i = tag.second + 1  // wire 3/4 等：跳过 tag 字节重同步
+        }
+    }
+}
+
+private fun readVarintAt(bytes: ByteArray, i: Int, end: Int): Pair<Long, Int>? {
+    var v = 0L
+    var shift = 0
+    var j = i
+    while (j < end) {
+        val b = bytes[j].toInt() and 0xFF
+        j++
+        v = v or ((b and 0x7F).toLong() shl shift)
+        if (b and 0x80 == 0) return v to j
+        shift += 7
+        if (shift > 63) return null
+    }
+    return null
 }

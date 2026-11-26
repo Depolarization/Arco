@@ -9,10 +9,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gimw.arco.data.auth.AuthHttp
@@ -24,15 +28,20 @@ import com.gimw.arco.data.keepalive.AutostartPreference
 import com.gimw.arco.data.keepalive.cancelKeepAlive
 import com.gimw.arco.data.keepalive.scheduleKeepAlive
 import com.gimw.arco.data.local.LocalRepository
+import com.gimw.arco.data.peers.PeerDataCoordinator
 import com.gimw.arco.data.settings.SettingsPreferences
+import com.gimw.arco.data.settings.poolUids
 import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudResultStore
+import com.gimw.arco.data.cloud.CloudTelemetry
+import com.gimw.arco.data.cloud.RestTelemetrySink
 import com.gimw.arco.data.sync.CloudRestoreOutcome
 import com.gimw.arco.data.sync.EventSyncTrigger
 import com.gimw.arco.data.sync.SyncOrchestrator
 import com.gimw.arco.data.sync.SyncOutcome
 import com.gimw.arco.data.update.AppVersionRepository
 import com.gimw.arco.data.update.UpdateChecker
+import com.gimw.arco.data.update.UpdateCheckPolicy
 import com.gimw.arco.data.update.UpdateResult
 import com.gimw.arco.platform.ArcoLog
 import com.gimw.arco.platform.ArcoRuntime
@@ -52,9 +61,16 @@ import com.gimw.arco.ui.update.LocalUpdateState
 import com.gimw.arco.ui.update.UpdateDialogHost
 import com.gimw.arco.ui.update.UpdateUiActions
 import com.gimw.arco.ui.update.UpdateUiState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -73,9 +89,18 @@ class GateViewModel : ViewModel() {
     )
     private val local = LocalRepository()
     private val orchestrator = SyncOrchestrator.get()
+    private val settings = SettingsPreferences()
 
     private val _accounts = MutableStateFlow<List<ArcoAccount>>(emptyList())
     val accounts: StateFlow<List<ArcoAccount>> = _accounts.asStateFlow()
+
+    /**
+     * **账号池** uid（含已主动登出的账号）；`null` = 尚未加载。
+     * 🔴 只作第一人称私人数据白名单（peer 占位行排除 / 忽略完成对局 / 「永不」清洗）；
+     *    同玩者展示不读它（只看 play_at 同秒）。
+     */
+    private val _accountPoolUids = MutableStateFlow<Set<String>?>(null)
+    val accountPoolUids: StateFlow<Set<String>?> = _accountPoolUids.asStateFlow()
 
     sealed interface GateState {
         data object Login : GateState
@@ -102,6 +127,11 @@ class GateViewModel : ViewModel() {
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
 
+    // 🔴 T36 §5.6：冷启动自动检查失败的「回前台补查」节流状态（进程内记忆，不落盘——
+    //   跨进程下次冷启动本来就会重新检查）。只补网络类/无源失败；验签失败不补（攻击信号）。
+    private var lastAutoCheckFailAtMs: Long = 0L
+    private var autoCheckRetryCount: Int = 0
+
     /**
      * 云通道判据（换库后的运行期判据，取代原先的编译期常量）：Edge Function 可达 ∧ JWT 获取成功。
      * 判定缓存住在 [CloudAccess]（进程内共享），本 VM 只在登录态变化时触发探测。
@@ -110,7 +140,19 @@ class GateViewModel : ViewModel() {
 
     private var reactivateUid: String? = null
 
+    /** 同玩者数据的账号级绑定 / 全史补拉任务（换账号时取消重来）。 */
+    private val peerCoordinator = PeerDataCoordinator.shared
+    private var peerBootstrapJob: Job? = null
+
     init {
+        // v9 加固接线（加固报告 §5.2）：客户端遥测（anon RPC，fire-and-forget，覆盖①③类失败归因）
+        // + Transport 短退避自动重试作用域（15s 后重试一次，作用域随本 VM 生命周期）。
+        CloudTelemetry.install(RestTelemetrySink())
+        CloudAccess.Shared.useRetryScope(viewModelScope)
+        viewModelScope.launch {
+            // 账号池是**持久登记表**：登录/登出只改 flag，不删条目（私人数据保留）。
+            settings.accountPool.collect { pool -> _accountPoolUids.value = pool?.let(::poolUids) }
+        }
         viewModelScope.launch {
             refreshAccounts()
             if (authManager.activeAccountKey() != null) {
@@ -133,17 +175,52 @@ class GateViewModel : ViewModel() {
         //    🔴 必须覆盖全部账号：非活跃账号同样可能只有全局键，只搬活跃账号会把它们的
         //    设置从「继承全局值」打落成「默认值」= 引入新回归（实测踩到过）。
         viewModelScope.launch {
+            // 🔴 2026-10-25 审计 D3：三态收集 uid——`loadCredential`（Ok）会漏掉「密文在盘上但
+            //    Keystore 瞬时读不出」的账号，而 Unreadable 的 gameUid 就在**明文索引**里。
+            //    漏掉的账号会被一次性消费标记跳过迁移，恢复可读后其「全局不上榜」被静默翻成
+            //    默认上榜（隐私回归）。Absent（索引也没有）才跳过。
             val uids = authManager.savedAccountKeys().mapNotNull { key ->
-                authManager.loadCredential(key)?.gameUid
+                when (val state = authManager.loadCredentialState(key)) {
+                    is CredentialState.Ok -> state.credential.gameUid
+                    is CredentialState.Unreadable -> state.gameUid
+                    CredentialState.Absent -> null
+                }
             }
-            SettingsPreferences().claimLegacyGlobalForAll(uids)
+            settings.claimLegacyGlobalForAll(uids)
+        }
+        // 🔴 2026-10-25 审计 D1：事件/保活路径不写 `_syncState`（EventSyncTrigger 直调 orchestrator），
+        //    旧版 launchSync 只认 `_syncState` ⇒ 切号/手动刷新撞上事件同步在飞时被 Throttled 静默丢弃。
+        //    以 orchestrator.inFlight 为第二并闸（见 launchSync），在飞结束的下降沿触发补跑（幂等）。
+        viewModelScope.launch {
+            orchestrator.inFlight.drop(1).filter { !it }.collect { drainPendingSync() }
         }
         viewModelScope.launch {
             autostartPref.enabled.collect { _autostart.value = it }
         }
+        // 🔴 同玩者数据 = **账号级**（2026-10-28 用户裁决方案 A）：账号会话建立（当前 uid + 账号池就绪）后
+        //    绑定协调器，本人数据可用再补拉全史——页面不再拥有拉取调度。
+        //    池未就绪（null）不绑：否则会用「只有当前 uid」的残缺集合落 peer 占位行。
+        viewModelScope.launch {
+            combine(_accounts, _accountPoolUids) { accounts, pool ->
+                accounts.firstOrNull { it.isCurrent }?.gameUid to pool
+            }.distinctUntilChanged().collect { (uid, pool) ->
+                if (uid == null || pool == null) return@collect
+                peerBootstrapJob?.cancel()
+                peerBootstrapJob = viewModelScope.launch {
+                    peerCoordinator.bind(uid, pool)
+                    // 🔴 本地尚无本人对局（新装/首登、同步未落库）⇒ 等它出现再补拉；没有自己的局就没有同玩可算。
+                    local.observeEarliest(uid).filterNotNull().first()
+                    peerCoordinator.ensureFullHistory()
+                }
+            }
+        }
     }
 
     private suspend fun refreshAccounts() {
+        // 🔴 账号池升级迁移（2026-10-28 用户裁决）：键缺失时用「本机真实战绩 uid」补建
+        //    （一律先标 loggedOut，随后由在册账号覆盖）——否则升级用户此前主动登出的账号
+        //    会从池里缺席 ⇒ 其战绩可能被「永不」清洗误删、也可能被当同玩者落占位行。
+        runCatching { settings.ensureAccountPoolInitialized(local.distinctOwnLikeUids()) }
         val keys = authManager.savedAccountKeys()
         val activeKey = authManager.activeAccountKey()
         // 🔴 T1-b：账号列表 = savedAccountKeys() **全集**，而不是「这次能解密的那部分」。
@@ -179,6 +256,9 @@ class GateViewModel : ViewModel() {
                 lastSyncedAt = local.getSyncState(uid)?.lastSuccessAt,
             )
         }
+        // 🔴 登录态同步：在册账号一律入池/清 loggedOut；主动登出的账号已不在凭据索引里
+        //    （logout 时先置 flag）⇒ 留在池中且保持 loggedOut。幂等（无变化不写盘）。
+        runCatching { settings.markAccountsLoggedIn(entries.mapNotNull { it.gameUid }) }
     }
 
     /** 列表刷新的中间事实：accountKey + 可读出的 UID + 凭据当前是否可用（T1-b）。 */
@@ -226,6 +306,10 @@ class GateViewModel : ViewModel() {
             val credKey = creds.firstOrNull { it.second.gameUid == gameUid }?.first
             val wasActive = credKey != null && credKey == authManager.activeAccountKey()
             if (credKey != null) {
+                // 🔴 先置登出 flag 再刷新账号列表：refreshAccounts 只把「在册账号」标为登录中，
+                //    本账号已不在索引 ⇒ 停在 loggedOut（账号池保留条目 = 私人数据保留）。
+                //    登出只改多账户系统可见性，同玩者展示不受影响（公开数据）。
+                runCatching { settings.markAccountLoggedOut(gameUid) }
                 // 🔴 必须用 removeAccount 而非 logout：前者含「删除的是当前账号 ⇒ 切到剩余列表第一个」语义
                 // （见 AuthManager.removeAccount KDoc），后者只清凭据、把 UI 直接甩回登录页
                 // —— 用户实测 bug：登出当前账号时其余已登录账号被一并"丢失"。
@@ -283,13 +367,18 @@ class GateViewModel : ViewModel() {
     }
 
     /**
-     * R11：「永不」档同玩者残留清洗。切到「永不」时由组合层 [AppGate] 调用；
-     * 幂等（已清过 ⇒ 删 0 行）。selfUids = 本机全部凭据账号 uid（缺当前账号时兜底加入）。
+     * R11：「永不」档同玩者残留清洗。切到「永不」时由组合层 [AppGate] 调用；幂等（已清过 ⇒ 删 0 行）。
+     * 🔴 [keepUids] = **账号池** uid（含已主动登出）+ 当前 uid —— 池内账号的本地战绩/资料是私人数据，
+     *    永不被清洗（登出 ≠ 删除）。
+     * 🔴 调用方必须等账号池加载完成再调（`poolUids != null`）；空集合直接返回，绝不在未加载时删。
      */
-    fun purgePeerRows(selfUids: Set<String>) {
-        val uids = selfUids.filter { it.isNotBlank() }
+    fun purgePeerRows(keepUids: Set<String>) {
+        val uids = keepUids.filter { it.isNotBlank() }
         if (uids.isEmpty()) return
-        viewModelScope.launch { local.deletePeerMatches(uids) }
+        viewModelScope.launch {
+            local.deletePeerMatches(uids)
+            local.deletePeerProfiles(uids)
+        }
     }
 
     /**
@@ -338,7 +427,10 @@ class GateViewModel : ViewModel() {
 
     private fun launchSync(force: Boolean, restore: Boolean = false) {
         viewModelScope.launch {
-            if (_syncState.value is SyncUiState.Running) {
+            // 🔴 2026-10-25 审计 D1：`orchestrator.inFlight` 覆盖**未 tracked** 的在飞同步
+            //    （事件/保活路径直调 orchestrator、不经 `_syncState`）。撞上它们时不再丢弃用户意图，
+            //    改为排队，由 inFlight 的下降沿收集器触发 drainPendingSync 补跑（幂等）。
+            if (_syncState.value is SyncUiState.Running || orchestrator.inFlight.value) {
                 pendingSyncRequested = true
                 pendingSyncForce = pendingSyncForce || force
                 if (restore) pendingRestoreRequested = true
@@ -392,7 +484,14 @@ class GateViewModel : ViewModel() {
                     }
                     ArcoLog.i("AppGate", "launchSync outcome=${outcome.javaClass.simpleName}")
                     when (outcome) {
-                        is SyncOutcome.Throttled -> reloadSyncIdle()
+                        is SyncOutcome.Throttled -> {
+                            // 🔴 2026-10-25 审计 D1 加固（复审建议3）：inFlight 判定与 orchestrator
+                            //    tryLock 之间存在指令级窗口，落进窗口的请求仍会拿到 Throttled——
+                            //    不再静默丢弃，转入 pending 队列，由下方 finally 的 drainPendingSync 补跑。
+                            pendingSyncRequested = true
+                            pendingSyncForce = pendingSyncForce || force
+                            reloadSyncIdle()
+                        }
                         // 探测判「已是最新」：正常空闲，不报错、不踢登录（数据文档 §10.2）。
                         is SyncOutcome.UpToDate -> reloadSyncIdle()
                         is SyncOutcome.Success -> {
@@ -460,16 +559,28 @@ class GateViewModel : ViewModel() {
         viewModelScope.launch { runUpdateCheck(manual = true) }
     }
 
+    /**
+     * 回前台补查（T36 §5.6）：上次自动检查失败（网络/无源）后，回前台且距失败 ≥60s 才补，
+     * 同进程 ≤3 次（[UpdateCheckPolicy]）。手动检查不受此节流。
+     */
+    fun onHostResumed() {
+        if (!UpdateCheckPolicy.shouldAutoRetry(lastAutoCheckFailAtMs, System.currentTimeMillis(), autoCheckRetryCount)) return
+        autoCheckRetryCount += 1
+        viewModelScope.launch { runUpdateCheck(manual = false) }
+    }
+
     private suspend fun runUpdateCheck(manual: Boolean) {
         if (_updateState.value is UpdateUiState.Checking) return
         _updateState.value = UpdateUiState.Checking
         when (val result = updateChecker.check()) {
             is UpdateResult.UpToDate -> {
+                lastAutoCheckFailAtMs = 0L
                 versionRepository.markUpToDate(System.currentTimeMillis())
                 // 自动检查完全静默回 Idle；手动检查交给 AboutScreen 的结果对话框。
                 _updateState.value = if (manual) UpdateUiState.UpToDate(result.versionName) else UpdateUiState.Idle
             }
             is UpdateResult.Available -> {
+                lastAutoCheckFailAtMs = 0L
                 versionRepository.recordLatest(result.info, System.currentTimeMillis())
                 _updateState.value = UpdateUiState.Available(
                     result.info.versionName, result.info.body, result.info.links, result.source,
@@ -484,6 +595,14 @@ class GateViewModel : ViewModel() {
                     is UpdateResult.NetworkFailure -> com.gimw.arco.ui.update.UpdateFailReason.Network
                     UpdateResult.SignatureFailure -> com.gimw.arco.ui.update.UpdateFailReason.Signature
                     else -> com.gimw.arco.ui.update.UpdateFailReason.NoSource
+                }
+                if (!manual) {
+                    // 补查节流只认「网络类/无源」；验签失败（攻击信号）清零时刻=不补。
+                    lastAutoCheckFailAtMs = if (result is UpdateResult.NetworkFailure || result is UpdateResult.NoSource) {
+                        System.currentTimeMillis()
+                    } else {
+                        0L
+                    }
                 }
                 _updateState.value = if (manual) UpdateUiState.Failed(reason) else UpdateUiState.Idle
             }
@@ -512,6 +631,17 @@ fun AppGate() {
     val autostart by vm.autostart.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
 
+    // 🔴 T36 §5.6：ON_RESUME 补查挂点。宿主不派发生命周期（部分桌面宿主）⇒ 特性静默不生效，
+    //   退化为仅冷启动检查（与旧行为一致）；派发者（Android 活动/桌面窗口激活）获得补查。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.onHostResumed()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // 云是否启用 = **运行期**用户选择（「云端备份」开关，默认开）∧ 云端通道可用。
     // 第二个操作数 = 换库后的判据「Edge Function 可达 ∧ JWT 获取成功」，读 [CloudAccess] 的缓存判定
     // （探测在 VM 触发，这里不发请求）。第一个操作数是根本判据：关「云端备份」⇒ 云端入口整体消失（用户裁决：等同解绑）。
@@ -530,26 +660,47 @@ fun AppGate() {
     // R11：关「云端备份」⇒ 清洗本地同玩者残留行（与关于页「关备份 = 同玩者查询一并关闭」文案对齐）。
     // 🔴 语义平移：旧版判据是「间隔 = 永不（0 天）」，新总闸等价于它（关 = 永不）。
     // 幂等：每次开关/账号变化都跑一次 DELETE（百行级，<10ms；已清过删 0 行）。
-    val selfUidsAll = remember(accounts, currentUid) {
-        (accounts.map { it.gameUid } + listOfNotNull(currentUid)).toSet()
-    }
-    LaunchedEffect(cloudBackupEnabled, selfUidsAll) {
-        if (!cloudBackupEnabled) vm.purgePeerRows(selfUidsAll)
+    // 🔴 白名单 = **账号池** uid（含已主动登出，私人数据永不误删）+ 当前 uid；
+    //    池未加载（null）时**不许删** —— 旧实现用「在册账号」当白名单，登出的账号会被连带清洗。
+    val poolUids by vm.accountPoolUids.collectAsStateWithLifecycle()
+    LaunchedEffect(cloudBackupEnabled, poolUids, currentUid) {
+        if (!cloudBackupEnabled) {
+            // 🔴 池未加载（null）或**空池**都绝不删：坏 JSON 解码成空池时，
+            //    若按「池外全删」执行会把本机所有战绩/资料清掉。空池只可能是未初始化或损坏。
+            val keep = poolUids?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+            vm.purgePeerRows(keep + listOfNotNull(currentUid))
+        }
     }
     val cloudResultStore = remember { CloudResultStore() }
-    val lastUpload = currentUid?.let { uid ->
-        cloudResultStore.snapshot(uid)?.let {
+    // 🔴 回执必须**可观察**：旧实现在组合时 snapshot 一次，后台上行结果（成功/失败）不会刷新 UI，
+    //    失败留痕会一直挂到下一次 AppGate 偶然重组；反向地，清除后也不会立刻消失。
+    // 🔴 且切号时**第一帧就必须是新账号的值**：collectAsStateWithLifecycle 的 state 跨 flow 更换被保留，
+    //    新 flow 在 LaunchedEffect 里才起收集 ⇒ 中间会有一帧仍显示旧账号回执（可触发 T23 Snackbar）。
+    //    故状态对象按 uid 重建（初值同步读 snapshot），收集只负责后续刷新。
+    fun cloudLastUploadOf(uid: String?): CloudLastUpload? = uid?.let { u ->
+        cloudResultStore.snapshot(u)?.let {
             CloudLastUpload(it.ok, it.atMs, it.uploadedMatches, it.message, code = it.code)
+        }
+    }
+    val cloudLastUploadState = remember(currentUid) { mutableStateOf(cloudLastUploadOf(currentUid)) }
+    val cloudLastUpload by cloudLastUploadState
+    LaunchedEffect(currentUid) {
+        val uid = currentUid ?: return@LaunchedEffect
+        cloudResultStore.observe(uid).collect { last ->
+            cloudLastUploadState.value = last?.let {
+                CloudLastUpload(it.ok, it.atMs, it.uploadedMatches, it.message, code = it.code)
+            }
         }
     }
     val cloudStatus = CloudStatus(
         enabled = cloudEnabled,
         account = if (cloudEnabled) currentUid?.let { "u$it" } else null,
-        lastUpload = lastUpload,
+        lastUpload = cloudLastUpload,
     )
 
     CompositionLocalProvider(
         LocalAccounts provides accounts,
+        LocalAccountPoolUids provides poolUids,
         LocalAccountActions provides AccountActions(
             switchAccount = vm::switchAccount,
             addAccount = vm::addAccount,

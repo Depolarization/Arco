@@ -80,4 +80,25 @@ class ChartGeometryTest {
         assertClose(10f, frame.yOf(50.0), "yOf(hi)=plotT")
         assertClose(55f, frame.yOf(25.0), "yOf(mid)")
     }
+
+    // 🔴 2026-11-18 场次图「0.500000」事故防回归：Java %g 保留 6 位有效数字的尾零。
+    @Test
+    fun `fmtTick 整数走零位 分数剥尾零`() {
+        assertEquals("0", fmtTick(0.0))
+        assertEquals("1", fmtTick(1.0))
+        assertEquals("40", fmtTick(40.0))
+        assertEquals("0.5", fmtTick(0.5))
+        assertEquals("-0.5", fmtTick(-0.5))
+        assertEquals("0.25", fmtTick(0.25))
+        assertEquals("12.5", fmtTick(12.5))
+        assertEquals("123.4", fmtTick(123.4))
+    }
+
+    @Test
+    fun `fmtTick 无小数点与科学计数法形态不被剥尾零`() {
+        // "123450" 无小数点：trimEnd('0') 不得误伤成 "12345"
+        assertEquals("123450", fmtTick(123450.4))
+        // 科学计数法形态原样保留
+        assertEquals("1.23457e+07", fmtTick(12345678.9))
+    }
 }

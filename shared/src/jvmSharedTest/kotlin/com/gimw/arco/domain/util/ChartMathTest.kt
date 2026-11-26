@@ -24,6 +24,25 @@ class ChartMathTest {
     }
 
     @Test
+    fun niceTicksMinStepForcesIntegerDomain() {
+        // 🔴 2026-11-18 场次图浮点刻度事故（真机 UID277195128 近七天复现）：
+        //    计数域 [0,1]/[0,2] 默认给出 0.5 步长 ⇒ 中轴「0.500000」。minStep=1 强制整数刻度。
+        assertEquals(listOf(0.0, 1.0), niceTicks(0.0, 1.0, minStep = 1.0))
+        assertEquals(listOf(0.0, 1.0, 2.0), niceTicks(0.0, 2.0, minStep = 1.0))
+        assertEquals(listOf(0.0, 1.0, 2.0, 3.0), niceTicks(0.0, 3.0, minStep = 1.0))
+        // 已是整数步长的域不受 minStep 影响
+        assertEquals(listOf(0.0, 1.0, 2.0, 3.0, 4.0), niceTicks(0.0, 4.0, minStep = 1.0))
+        assertEquals(listOf(0.0, 2.0, 4.0, 6.0, 8.0), niceTicks(0.0, 7.0, minStep = 1.0))
+    }
+
+    @Test
+    fun niceTicksDefaultMinStepZeroKeepsSubUnitContract() {
+        // minStep 默认 0 = 不干预：亚步长行为仍是 KDA 等分数域的既有契约
+        assertEquals(listOf(0.0, 0.5, 1.0), niceTicks(0.0, 1.0))
+        assertEquals(listOf(0.0, 0.5, 1.0, 1.5), niceTicks(0.0, 1.5))
+    }
+
+    @Test
     fun niceTicksDegenerateRangeReturnsSingleValue() {
         assertEquals(listOf(3.0), niceTicks(3.0, 3.0))
     }

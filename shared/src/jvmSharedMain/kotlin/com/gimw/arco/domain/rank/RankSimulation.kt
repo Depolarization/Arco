@@ -85,24 +85,29 @@ fun matchDelta(result: String?, currentScore: Long): Long = when (result) {
 /**
  * 分赛季逐局模拟（§4.3 / §4.4）：
  * 1. 赛季按 [SeasonInput.windowStartSec] 升序（null 排最前）；
- * 2. 「参与赛季」= 窗口两端齐全且该赛季内**至少有一局**
- *    （`windowStartSec <= playAt <= windowEndSec` 闭区间）；
+ * 2. **产出赛季** = 窗口两端齐全，且满足任一条：
+ *    ① 该赛季内**至少有一局**（`windowStartSec <= playAt <= windowEndSec` 闭区间）；
+ *    ② 它排在**首个有对局赛季之后**（此时零对局也产出一行 `delta = 0` 的继承行）；
  *    🔴 窗口 = **whole（准备期起 + 展示期止）**，不是游玩期，见 [SeasonInput]；
- *    🔴 **零对局赛季既不产出行、也不推进继承链**（理由见下）；
- * 3. 第一个参与赛季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（**初程 0 星 = 0 分**，见其 KDoc）；
- *    后续参与赛季 startScore = inheritedStartScore(locate(上一个参与赛季 endScore))；
+ * 3. 首个产出赛季 startScore = [FIRST_TRACKED_SEASON_START_SCORE]（**初程 0 星 = 0 分**，见其 KDoc）；
+ *    后续产出赛季 startScore = inheritedStartScore(locate(上一产出赛季 endScore))；
  * 4. 每赛季按 playAt 升序**逐局模拟**：score += matchDelta(result, score)（禁止计数求和）；
- * 5. endScore = startScore + delta；结果顺序与赛季排序一致，**只含有对局的赛季**。
+ * 5. endScore = startScore + delta；结果顺序与赛季排序一致。
  *
- * 🔴 **零对局赛季必须整季跳过（2026-10-18 裁决，不可回退）**：
- *    旧实现「每季无条件产出一行」会引起两处系统性错误：
- *    ① **起点被污染**：赛季 0 局仍产出一行 endScore，该分被下一季继承，凭空抬高或压低本季起点；
- *    ② **虚构出榜记录**：那一行会被 [reportLadderScores] 当作真分数上报，
- *       天梯上出现「一场没打却有分」的条目；新赛季刚开启时全体老用户都会中招。
- *    与第一条裁决合起来的完整语义 = **没玩就是没玩**：
- *    上赛季零对局 ⇒ 不参与继承，本季从初程 0 星起步；上赛季打过 ⇒ 用残缺数据如实折算。
- *    ⚠️ 赛季切换一致性依赖本规则：新赛季第一局打完之前，旧赛季分数保持不变；
- *       第一局打完后自动按继承规则开新行，无需任何手工干预。
+ * 🔴 **零对局赛季产继承行（2026-11-04 用户裁决，取代 2026-10-18 的「整季跳过」）**：
+ *    用户口径：段位页与排行榜的段位口径必须相同，且「本赛季没打」不应显示成「无段位」——
+ *    那与「理论上从上赛季继承的段位」矛盾，会造成困惑。
+ *    ⇒ 首个有对局赛季之后的每个赛季都产出一行；零对局的那行 `delta = 0`、
+ *      `endScore = inheritedStartScore(上一季末分)`，并被 [reportLadderScores] 正常上报。
+ *    ⚠️ **旧裁决的两条理由如何被处置**（不要再按旧注释理解）：
+ *      ① 「起点被污染」：新口径下这不是污染，而是**官方的逐季继承**——空季也按继承表降一档
+ *         （传奇 5000 → 1100 → 500 → 200 → 0），符合「长期不玩会掉段」的官方语义；
+ *      ② 「虚构出榜记录」：用户明确要求这条记录存在；服务端 `arco_submit_ladder_score` 在零对局时
+ *         `hi = lo = base`，会把它钳成同一个继承起点，不会出现凭空的假高分。
+ *
+ * 🔴 **边界：首个有对局赛季之前一行都不产出**（`started` 守卫）：
+ *    保护 T11「0 场账号」空态——全生命周期零对局的账号必须保持「尚无游玩记录」，
+ *    不能被预支一个「初程 0 星」的段位身份。
  */
 fun simulate(
     seasons: List<SeasonInput>,
@@ -113,14 +118,18 @@ fun simulate(
 
     val results = ArrayList<SeasonRankResult>(orderedSeasons.size)
     var previousEndScore: Long? = null
+    // 🔴 2026-11-04：是否已出现过「有对局的赛季」。
+    //    首个有对局赛季**之前**一行都不产出（保护 T11「0 场账号」空态）；
+    //    之后零对局赛季产出 delta=0 的继承行，并**推进**继承链（空季也按继承表降一档）。
+    var started = false
     for (season in orderedSeasons) {
         val start = season.windowStartSec
         val end = season.windowEndSec
         if (start == null || end == null) continue
 
-        // 先收齐本季对局；一局都没有 ⇒ 整季跳过（不产出、不推进继承链）。
         val seasonMatches = orderedMatches.filter { it.playAtSec in start..end }
-        if (seasonMatches.isEmpty()) continue
+        // 首个有对局赛季之前：不产出（不是「跳过空季」，而是「还没开始玩」）。
+        if (!started && seasonMatches.isEmpty()) continue
 
         val startScore = if (previousEndScore == null) {
             FIRST_TRACKED_SEASON_START_SCORE.toLong()
@@ -140,6 +149,7 @@ fun simulate(
             )
         )
         previousEndScore = score
+        started = true
     }
     return results
 }

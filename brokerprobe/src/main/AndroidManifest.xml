@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- signature 权限：与中枢同 keystore 签名 ⇒ 系统安装时自动授予，无用户确认。 -->
+    <uses-permission android:name="com.gimw.arco.permission.BROKER_ACCESS" />
+
+    <!-- Android 11+ 包可见性：显式 Intent 拉起中枢授权页需要能看到 com.gimw.arco。
+         🔴 不许用 QUERY_ALL_PACKAGES（越权收集面，逆向加固轮的口径延续）。 -->
+    <queries>
+        <package android:name="com.gimw.arco" />
+    </queries>
+
+    <application
+        android:label="Arco Probe"
+        android:theme="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 取景变换可视化验证台（诊断用，不参与业务）。 -->
+        <activity
+            android:name=".TextureProbeActivity"
+            android:exported="true" />
+    </application>
+
+</manifest>

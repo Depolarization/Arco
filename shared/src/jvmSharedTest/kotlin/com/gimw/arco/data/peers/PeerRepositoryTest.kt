@@ -10,6 +10,7 @@ import com.gimw.arco.data.cloud.PublicGamesResult
 import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.MatchSource
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.domain.ArcoConstants
 import kotlinx.coroutines.test.runTest
@@ -402,9 +403,10 @@ class PeerRepositoryTest {
     }
 
     @Test
-    fun fetchAndStore_fetchedAtIsMilliseconds_whileSyncedAtStaysSeconds() = runTest {
-        // 🔴 单位事故（2026-10-19 修）：fetchedAt 曾混用秒/毫秒 —— 本仓写秒、同步链与天梯页写毫秒。
-        //    任何 TTL 比较都会被秒值骗成「一千倍以前」。断言两条线的口径各自成立。
+    fun fetchAndStore_fetchedAtAndSyncedAt_areBothMilliseconds() = runTest {
+        // 🔴 单位事故（2026-10-19 修 fetchedAt；2026-11-16 T25 修 syncedAt）：
+        //    syncedAt 曾在本仓写秒、在同步链/云恢复写毫秒 ⇒ 副本判据跨账号比较必然失真。
+        //    现两条线统一毫秒口径，本断言同时钉住。
         val gateway = FakeGateway(PublicGamesResult(ok = true, rows = listOf(bareRow(PEER_A))))
         val store = RecordingStore()
         val beforeMs = System.currentTimeMillis()
@@ -420,8 +422,8 @@ class PeerRepositoryTest {
         )
         val match = store.matches.single()
         assertTrue(
-            "match.syncedAt 保持秒口径（~1.7e9），实际 ${match.syncedAt}",
-            match.syncedAt < 100_000_000_000L && match.syncedAt > 1_700_000_000L,
+            "match.syncedAt 必须是毫秒（$beforeMs..$afterMs），实际 ${match.syncedAt}",
+            match.syncedAt in beforeMs..afterMs,
         )
     }
 
@@ -527,10 +529,10 @@ class PeerRepositoryTest {
     // ------------------------------------------------------------------ 行 → 实体
 
     @Test
-    fun matchEntity_hasNullKda_emptyRawKv_andIsAlreadyCloudSynced() {
-        val before = System.currentTimeMillis() / 1000L
+    fun matchEntity_hasNullKda_peerSource_andIsAlreadyCloudSynced() {
+        val before = System.currentTimeMillis()
         val entity = publicRowToMatchEntity(row("peer-a", playAt = 1_730_000_005L, resultRaw = 2), before)
-        val after = System.currentTimeMillis() / 1000L
+        val after = System.currentTimeMillis()
 
         assertEquals("peer-a", entity.gameUid)
         assertEquals(1_730_000_005L, entity.playAt)
@@ -539,10 +541,11 @@ class PeerRepositoryTest {
         assertNull(entity.assist)
         assertEquals("LOSE", entity.result)
         assertEquals(2, entity.resultRaw)
-        assertEquals("", entity.rawKv)
+        assertEquals(MatchSource.PEER, entity.source)
+        assertNull(entity.fetchedByUid)
         assertEquals(ArcoConstants.MAPPING_SCHEMA_VERSION, entity.schemaVersion)
         assertTrue(entity.cloudSynced)
-        assertTrue("syncedAt 取当前秒", entity.syncedAt in before..after)
+        assertTrue("syncedAt 取当前毫秒（T25 统一口径）", entity.syncedAt in before..after)
     }
 
     @Test

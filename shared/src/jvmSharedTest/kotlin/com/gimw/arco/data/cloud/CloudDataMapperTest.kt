@@ -1,6 +1,7 @@
 package com.gimw.arco.data.cloud
 
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.MatchSource
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
 import org.junit.Assert.assertEquals
@@ -19,7 +20,7 @@ class CloudDataMapperTest {
     fun `matches maps all fields correctly`() {
         val snap = CloudSnapshot(
             matches = listOf(
-                // 🔴 2026-10-14 云侧精简（R10）：云端行只有 result_raw 数字态，无 result/raw_kv 键
+                // 🔴 2026-10-14 云侧精简（R10）：云端行只有 result_raw 数字态，无 result/原始 kv 键
                 mapOf(
                     "game_uid" to "999",
                     "play_at" to 1_700_000_000L,
@@ -41,7 +42,8 @@ class CloudDataMapperTest {
         assertEquals(2, m.assist)
         assertEquals("WIN", m.result)
         assertEquals(1, m.resultRaw)
-        assertEquals("[]", m.rawKv)
+        assertEquals(MatchSource.CLOUD, m.source)
+        assertNull(m.fetchedByUid)
         assertEquals(2, m.schemaVersion)
         assertEquals(nowMs, m.syncedAt)
         assertEquals(true, m.cloudSynced)
@@ -72,7 +74,7 @@ class CloudDataMapperTest {
         assertEquals(1, result.size)
         assertNull(result[0].result)
         assertNull(result[0].resultRaw)
-        assertEquals("[]", result[0].rawKv)
+        assertEquals(MatchSource.CLOUD, result[0].source)
     }
 
     @Test
@@ -123,10 +125,11 @@ class CloudDataMapperTest {
     }
 
     @Test
-    fun `matches raw_kv defaults to empty array when missing`() {
+    fun `matches source is cloud when raw kv absent`() {
         val snap = CloudSnapshot(matches = listOf(mapOf("play_at" to 1L)))
         val result = CloudDataMapper.matches(snap, fallbackUid, nowMs)
-        assertEquals("[]", result[0].rawKv)
+        assertEquals(MatchSource.CLOUD, result[0].source)
+        assertNull(result[0].fetchedByUid)
     }
 
     @Test
@@ -301,7 +304,7 @@ class CloudDataMapperTest {
         assist = null,
         result = null,
         resultRaw = null,
-        rawKv = "[]",
+        source = MatchSource.CLOUD,
         schemaVersion = 2,
         syncedAt = nowMs,
         cloudSynced = true,

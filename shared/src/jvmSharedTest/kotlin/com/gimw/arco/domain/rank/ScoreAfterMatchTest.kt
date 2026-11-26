@@ -73,6 +73,24 @@ class ScoreAfterMatchTest {
         assertEquals(880L, scores[1001L])  // s2 继承 800 起 + 80
     }
 
+    /**
+     * 🔴 2026-11-04：空季也推进继承链 —— 其后赛季的逐局分必须按「降档后的起点」算，
+     * 否则逐局记录页的分数会与段位页的赛季分分叉。
+     */
+    @Test
+    fun emptyMiddleSeasonAdvancesChainForLaterSeasons() {
+        val seasons = listOf(
+            SeasonInput("s1", 0L, 1000L),
+            SeasonInput("s2", 1001L, 2000L),   // 空
+            SeasonInput("s3", 2001L, 3000L),
+        )
+        // s1：20 胜 → 1600（菁英3星）→ 空季继承 800 → s3 再继承 400
+        val matches = (1L..20L).map { MatchInput(it, "WIN") } + MatchInput(2500L, "WIN")
+        val scores = scoreAfterEachMatch(seasons, matches)
+        assertEquals(1600L, scores[20L])
+        assertEquals(480L, scores[2500L])   // 400 + 80
+    }
+
     // ── 边界局 / 赛季外 ──────────────────────────────────────────
 
     /** 落在任何赛季 [playStart,playEnd] 闭区间外的局 ⇒ 不进 map（不猜值）。 */

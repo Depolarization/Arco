@@ -45,6 +45,27 @@
     <string name="login_qr_expired">二维码已过期</string>
     <string name="login_failed_generic">登录失败，请重试</string>
 
+    <!-- ── 头像下载工具 ·「我的」页「工具」卡片（文案已获用户 2026-10-25 批准，逐字使用；
+         审批记录 ARCO-文案审批记录-2026-10-25.md；复用 action_cancel / toast_save_failed /
+         my_open_folder / my_open_folder_failed，不重复定义）── -->
+    <string name="my_section_tools">工具</string>
+    <string name="my_tools_avatar_title">头像下载</string>
+    <string name="my_tools_avatar_subtitle">输入 UID，下载千星奇域或大世界头像</string>
+    <string name="avatar_dialog_title">下载头像</string>
+    <string name="avatar_dialog_uid_hint">9 位 UID</string>
+    <string name="avatar_dialog_uid_invalid">UID 不符合格式</string>
+    <string name="avatar_dialog_action_download">下载</string>
+    <string name="avatar_tab_qixing">千星奇域</string>
+    <string name="avatar_tab_world">大世界</string>
+    <string name="avatar_action_save">保存图片</string>
+    <string name="avatar_need_login">请先登录后再使用</string>
+    <string name="avatar_not_found_qixing">未找到该玩家的千星头像</string>
+    <string name="avatar_not_found_world">未找到该玩家的大世界头像</string>
+    <string name="avatar_loading">加载中…</string>
+    <string name="avatar_title_fallback">头像</string>
+    <string name="avatar_saved_album">已保存到相册</string>
+    <string name="avatar_saved_folder">已保存到图片文件夹</string>
+
     <!-- ── T3c · 首页「游玩」（规格 §8.3 / §7.2 / §8.0.4）── -->
     <string name="home_preset_today">今天</string>
     <string name="home_preset_yesterday">昨天</string>
@@ -110,6 +131,8 @@
     <string name="update_dialog_download">前往下载</string>
     <string name="update_dialog_later">稍后</string>
     <string name="update_force_title">必须更新</string>
+    <!-- 🔴 2026-11-04 停用：强制弹窗正文已改为与普通弹窗**同一份 changelog**
+         （见 UpdateDialogs.UpdateNotes）。保留条目只为不打断生成类与历史引用，**勿再引用**。 -->
     <string name="update_force_body">当前版本已停止服务，请更新至最新版本继续使用</string>
     <string name="update_force_action">立即更新</string>
 
@@ -129,7 +152,9 @@
 
     <string name="home_kpi_matches">场次</string>
     <string name="home_kpi_win_rate">胜率</string>
-    <string name="home_kpi_win_lose">胜 / 负</string>
+    <!-- 2026-10-26：胜负拆成两格——组合串「胜/负」在半宽瓦片 + 大字体下装不下四位数，会被截断。 -->
+    <string name="home_kpi_wins">胜场</string>
+    <string name="home_kpi_losses">败场</string>
     <string name="home_kpi_net_wins">净胜</string>
     <string name="home_kpi_total_kda">总 K/D/A</string>
     <string name="home_kpi_avg_kda">场均 K/D/A</string>
@@ -155,9 +180,6 @@
     <string name="home_hour_label">%1$d 时</string>
     <string name="home_streak_longest_win">最长连胜</string>
     <string name="home_streak_longest_lose">最长连败</string>
-    <string name="home_streak_current_win">当前连胜</string>
-    <string name="home_streak_current_lose">当前连败</string>
-    <string name="home_streak_current_none">当前连胜 / 连败</string>
 
 
     <string name="home_loading_local">正在读取本地数据…</string>
@@ -187,6 +209,17 @@
     <string name="records_match_kda">K %1$s / D %2$s / A %3$s</string>
     <string name="records_detail_title">%1$d月%2$d日 %3$s</string>
     <string name="records_close">关闭</string>
+    <!-- 玩家信息对话框：对局详情与端外天梯共用；段位整行单串 = 「段位名 N 星 · X 分」
+         （2026-10-29 v4 用户裁决 A 案：数字两侧、`·` 两侧一律加空格，与「与该玩家同玩 N 局」同拍） -->
+    <string name="player_info_title">玩家信息</string>
+    <string name="player_info_tier_compact">%1$s %2$d 星 · %3$s 分</string>
+    <!-- 最近战绩（路线 C，2026-10-29 只读报告 §7.2）：取本地该玩家 max(playAt)。
+         🔴 措辞是「最近战绩」而非「最后同步」——云端只证明「他的数据至少覆盖到这一场」，不证明他之后没同步。
+         %1$s = 按本地日界换算的时刻（今天 HH:mm / 昨天 / N 天前 / M/d / yyyy/M/d），无本地行 ⇒ 整行不渲染。 -->
+    <string name="player_info_last_play">最近战绩 %1$s</string>
+    <!-- 队友/对手（用户 2026-10-28 逐字指定）；逐局详情对话框按此分组标注 -->
+    <string name="records_detail_teammates">队友</string>
+    <string name="records_detail_opponents">对手</string>
 
     <!-- ── 逐局记录「排序视图」(方案 B;用户 2026-10-17 批准)── -->
     <string name="records_view_time">时间视图</string>
@@ -239,7 +272,8 @@
     <string name="rank_delta_down">−%1$d</string>
     <string name="rank_delta_flat">%1$d</string>
     <string name="rank_history_title">历届赛季</string>
-    <string name="rank_history_score">· %1$d 分</string>
+    <!-- 2026-11-01：历届赛季行改为上下两列后，分数独占一行，不再需要「·」分隔符 -->
+    <string name="rank_history_score">%1$d 分</string>
 
     <!-- ── 端外天梯（设计 §2.2 展示页 / §2.5 参与端外天梯开关与披露）──
          ⚠️ 底栏第 5 项标签 `nav_ladder` 与页内标题 `ladder_title` 同文案；两处共用同一个「端外天梯」口径。 -->
@@ -267,6 +301,9 @@
     <!-- 天梯页加载态副文案（榜单拉取中，标题之外的说明行） -->
     <string name="ladder_loading">正在拉取榜单…</string>
     <string name="ladder_my_row">我</string>
+    <!-- 玩家详情对话框（用户 2026-10-28：positive=复制UID，negative=关闭；同玩局数=本地已同步范围口径） -->
+    <string name="ladder_player_copy_uid">复制UID</string>
+    <string name="ladder_player_coplay">与该玩家同玩 %1$d 局</string>
     <string name="my_ladder_visible_title">参与端外天梯</string>
     <string name="my_ladder_visible_summary">关闭后你的段位分数不会出现在端外天梯</string>
     <string name="my_ladder_blocked_summary">云端备份关闭时无法参与</string>
@@ -286,6 +323,12 @@
     <string name="home_profile_hours">%1$d 小时</string>
     <string name="home_profile_minutes">%1$d 分钟</string>
 
+    <!-- ── 关于页 · 战绩记录范围（2026-11-04 用户要求）──
+         game_records 的真实上限 = 300 条/关卡，30 天窗口只是外层约束。
+         🔴 对用户只讲「能取到多少」，不写请求/接口/分页等技术细节。 -->
+    <string name="about_records_note_title">战绩记录范围</string>
+    <string name="about_records_note_body">App 能读取的官方逐局记录有上限：每关最多约 300 条，并且只覆盖最近约 30 天。\n\n对局越多，越会先达到 300 条的上限；此后更早的对局即使仍在 30 天内，也已无法读取。\n\n已同步到本机的记录会一直保留，不会因官方清理而丢失；段位与统计均基于已记录的对局推算。</string>
+
     <!-- ── 关于页 · 段位推算说明 ── -->
     <string name="about_rank_note_title">段位说明</string>
     <!-- 🔴 2026-10-20 用户反馈「一点进去密密麻麻，信息过载」⇒ 精简为四段短句。
@@ -297,7 +340,7 @@
 
 赛季：每个赛季从初程 0 星起算，新赛季按上赛季末段位折算；上赛季一场未打则从 0 星开始。
 
-局限：官方逐局记录只保留约 30 天，更早的对局无法找回，历史赛季分数是下界，可能低于实际段位。除总时长与总局数外，其余数据均来自已有记录。</string>
+局限：官方逐局记录有上限（见下方「战绩记录范围」），更早的对局无法找回，历史赛季分数是下界，可能低于实际段位。除总时长与总局数外，其余数据均来自已有记录。</string>
 
     <!-- ── 关于页 · 云端数据说明 ── -->
     <string name="about_cloud_note_title">云端数据说明</string>
@@ -314,7 +357,9 @@
     <string name="about_cloud_note_network_title">网络要求</string>
     <string name="about_cloud_note_network_body">云同步需要访问米哈游官方接口与本应用的云端服务。若网络无法访问，后台自动同步会失败，且不会打断你使用本应用。
 
-若长时间看不到新战绩、端外天梯榜上也没有你，请先确认网络可用（部分网络环境需要开启代理），再在首页下拉刷新手动同步一次。</string>
+若长时间看不到新战绩、端外天梯榜上也没有你，请先确认网络可用（部分网络环境需要开启代理），再在首页下拉刷新手动同步一次。
+
+部分安卓设备可在系统「设置 → 连接与共享 → 私密 DNS」中填入 dns.alidns.com，可显著改善云端服务的可达性（Android 9 及以上支持）。</string>
 
     <!-- ── F4-c · 数据管理（导出/导入）── -->
     <string name="my_section_data">数据管理</string>
@@ -323,14 +368,27 @@
     <string name="my_export_success">已导出 %1$d 个账号 · %2$d 局</string>
     <string name="my_export_failed">导出失败：%1$s</string>
     <string name="my_import_confirm_title">确认导入</string>
-    <string name="my_import_summary_body">共 %1$d 个账号 · %2$d 局\n时间范围：%3$s ~ %4$s\n将与本机数据合并，已有记录不会重复</string>
+    <!-- 🔴 2026-10-31 工单 F2（导入侧）：摘要改为「点名 uid + 局数 + 时间跨度」——账号闸已收窄到
+         只认当前登录账号，"共 N 个账号"不再是有信息量的字段，改成把 uid 摆在第一行。 -->
+    <string name="my_import_summary_body">账号 UID：%1$s\n共 %2$d 局\n时间范围：%3$s ~ %4$s\n将与本机数据合并，已有记录不会重复</string>
+    <!-- 🔴 2026-10-31 工单 F2（导入侧）：导入会把 cloudSynced 归零 ⇒ 下次同步真的把这批数据推上云，
+         确认框必须让用户看见这一步。 -->
+    <string name="my_import_upload_notice">下次同步会把这批数据上传到该账号云端</string>
     <string name="my_import_confirm">导入</string>
     <string name="my_import_cancel">取消</string>
     <string name="my_import_success">已导入：新增 %1$d 局（%2$d 个账号）</string>
     <string name="my_import_failed">导入失败：%1$s</string>
     <!-- 2026-10-23 用户裁决：未登录的 uid 一律拒绝导入（账号列表只来自凭据，
          未登录账号的数据落库后 UI 无入口 ⇒ 用户会以为导入丢了）。%1$s = 未登录的 UID 列表。 -->
-    <string name="my_import_need_login">备份包含未登录的账号（%1$s），请先扫码登录该账号后再导入</string>
+    <!-- 🔴 2026-10-31 派单审查 A3：列表可能有多于一个 uid，措辞从「该账号」改为「其中任一账号」，
+         与「窄化导入」的新口径一致（登录/切到任一个，那一片就能导回来）。 -->
+    <string name="my_import_need_login">备份包含未登录的账号（%1$s），请先扫码登录其中任一账号后再导入</string>
+    <!-- 🔴 2026-10-31 工单 B6：账号闸改为「只认当前登录账号」后多出的新形态——该号本机有凭据、
+         只是不是当前账号，正确指引是「切号」而不是「重新扫码登录」。%1$s = 需要切到的 UID 列表。 -->
+    <string name="my_import_need_switch">备份账号（%1$s）不是当前登录账号，请先切换到其中任一账号后再导入</string>
+    <!-- 🔴 2026-10-31 工单 B6 收口：导出恒把全部已登录账号打进同一份文件，导入只认当前账号，
+         其余条目被丢弃 ⇒ 必须在确认框点名，否则用户会以为另一个号的数据丢了。%1$s = 被跳过的 UID 列表。 -->
+    <string name="my_import_ignored_notice">该文件另含 %1$s 的数据，本次不会导入（切到那个账号后可再导一次）</string>
     <string name="my_share">分享</string>
     <!-- W7c 桌面壳：桌面没有 FileProvider+ACTION_SEND 对等语义 ⇒ 导出成功后的动作以「打开所在文件夹」替代「分享」
          （主代理归属裁定）。Android 侧仍用 my_share，行为不变。 -->
@@ -339,7 +397,8 @@
     <string name="my_export_no_data">本机暂无数据可导出</string>
 
     <!-- ── T4-HEAT-UI · 奇域热度（文案已获用户审批，逐字使用）── -->
-    <string name="my_section_heat">奇域热度</string>
+    <!-- 🔴 2026-11-03：卡片标题改用 heat_trend_title（「热度趋势」），与上方「对局走势」同款；
+         原 `my_section_heat`（「奇域热度」）已删除（全工程无引用）。 -->
     <string name="heat_current_label">当前热度</string>
     <string name="heat_good_rate_label">推荐率</string>
     <string name="heat_trend_title">热度趋势</string>
@@ -347,6 +406,53 @@
     <string name="heat_note_no_data">官方暂未提供该数据</string>
     <string name="heat_empty">暂无热度数据。数据每日自动更新。</string>
     <string name="heat_load_failed">读取失败，请稍后重试</string>
+
+    <!-- ── 热度摘要（2026-11-03）：卡片内**唯一**文案，全部为动态内容；常量说明已移入「关于」页 ── -->
+    <!-- 区间措辞：与游玩页时间预设一一对应 -->
+    <string name="heat_range_today">今天</string>
+    <string name="heat_range_yesterday">昨天</string>
+    <string name="heat_range_last7">近 7 天</string>
+    <string name="heat_range_last30">近 30 天</string>
+    <string name="heat_range_season">本赛季</string>
+    <string name="heat_range_all">记录以来</string>
+    <!-- 主句三段拼装：head + （变化率，加粗） + join -->
+    <string name="heat_summary_up">%1$s热度从 %2$d 升至 %3$d</string>
+    <string name="heat_summary_down">%1$s热度从 %2$d 降至 %3$d</string>
+    <string name="heat_summary_flat">%1$s热度维持在 %2$d 附近</string>
+    <string name="heat_summary_paren">（%1$s）</string>
+    <string name="heat_summary_join">，%1$s。</string>
+    <!-- 五档分析句 -->
+    <string name="heat_analysis_strong_up">关注度明显走高</string>
+    <string name="heat_analysis_mild_up">关注度小幅上升</string>
+    <string name="heat_analysis_flat">热度保持平稳</string>
+    <string name="heat_analysis_mild_down">热度缓慢回落</string>
+    <string name="heat_analysis_strong_down">关注度明显下滑</string>
+    <!-- 边界：今天档未采样 / 仅 1 点 / 无变化 / 全空 / 数据不完整 / 记录起点提示 -->
+    <string name="heat_summary_today_pending">今天的热度尚未更新，通常在每日 13:00 后采集。</string>
+    <string name="heat_summary_single_day">%1$s热度 %2$d。仅 1 天记录，暂无法对比变化。</string>
+    <string name="heat_summary_no_change">%1$s热度维持在 %2$d，无变化。</string>
+    <string name="heat_summary_empty">该区间官方未提供热度数据。</string>
+    <string name="heat_summary_incomplete">该区间数据不完整，暂不计算变化。</string>
+
+    <!-- ── 推荐率卡片（2026-11-03）：从热度卡片拆出独立成卡；变化用**百分点**，不是相对百分比 ── -->
+    <string name="rate_trend_title">推荐率</string>
+    <string name="rate_summary_up">%1$s推荐率从 %2$s%% 升至 %3$s%%</string>
+    <string name="rate_summary_down">%1$s推荐率从 %2$s%% 降至 %3$s%%</string>
+    <string name="rate_summary_flat">%1$s推荐率维持在 %2$s%% 附近</string>
+    <string name="rate_summary_paren_pp">（%1$s 个百分点）</string>
+    <string name="rate_summary_no_change">%1$s推荐率维持在 %2$s%%，推荐意愿保持稳定。</string>
+    <string name="rate_summary_single_day">%1$s推荐率 %2$s%%。仅 1 天记录，暂无法对比变化。</string>
+    <string name="rate_summary_today_pending">今天的推荐率尚未更新，通常在每日 13:00 后采集。</string>
+    <string name="rate_summary_empty">该区间官方未提供推荐率数据。</string>
+    <string name="rate_analysis_strong_up">推荐意愿明显上升</string>
+    <string name="rate_analysis_mild_up">推荐意愿小幅上升</string>
+    <string name="rate_analysis_flat">推荐意愿保持稳定</string>
+    <string name="rate_analysis_mild_down">推荐意愿小幅下降</string>
+    <string name="rate_analysis_strong_down">推荐意愿明显下降</string>
+
+    <!-- ── 关于页 · 热度数据说明（常量长文本统一落在这里，卡片内不再重复）── -->
+    <string name="about_heat_note_title">热度数据说明</string>
+    <string name="about_heat_note_body">热度与推荐率取自官方接口，为官方原始数值。官方未公开热度的计算口径，因此本 App 不做百分比折算，只展示原始数字。\n\n卡片里的热度趋势不是官方历史数据，而是本 App 每日自动采样记录（约每日 13:00 更新）。官方接口偶尔不返回当日数据，曲线会在该处断开——本 App 不做插值，也不补 0，缺口原样保留。\n\n热度记录始于 2026-10-15，更早的区间没有数据。</string>
 
     <!-- ── T5-DETAIL-UI · 奇域详情页（文案已获用户审批，逐字使用）── -->
     <string name="detail_section_intro">简介</string>
@@ -365,4 +471,34 @@
     <!-- ⚠️ 第 14 条：派单 T5-DETAIL-UI 第 3 项点名的入口标签「奇域详情」，但**未列入** 2026-10-15 的 21 条审批清单
          ⇒ 为不在 Kotlin 里硬编码中文而以资源键追加，**待用户追认**（改名只需替换本行，UI 侧只引用键名）。 -->
     <string name="home_entry_detail">奇域详情</string>
+
+    <!-- ── Broker · 登录SDK授权页与授权管理（🔴 待用户审批，见 docs/ARCO-新增文案-待审批清单-2026-10-31b.md）── -->
+    <string name="broker_consent_title">登录态授权</string>
+    <string name="broker_consent_subtitle">「%1$s」想要获得以下授权：</string>
+    <string name="broker_scope_ugc">游戏网关票据：直连官方游戏接口</string>
+    <string name="broker_scope_cloud">云同步票据：访问 Arco 云端数据</string>
+    <string name="broker_scope_profile">只读身份：游戏 UID 与区服</string>
+    <string name="broker_consent_pick_account">选择要授权的账号</string>
+    <string name="broker_consent_no_account">Arco 尚未登录任何账号。请先在 Arco 中登录，再重新发起授权。</string>
+    <string name="broker_consent_allow">同意授权</string>
+    <string name="broker_consent_deny">拒绝</string>
+    <string name="broker_consent_revoke_existing">撤销此应用已有的授权</string>
+    <string name="broker_consent_invalid">授权请求无效或已过期</string>
+    <string name="broker_section_grants">已授权应用</string>
+    <string name="broker_grant_revoke">撤销</string>
+    <string name="action_scan">扫码</string>
+    <string name="action_done">完成</string>
+    <string name="broker_scan_decoding">正在识别二维码…</string>
+    <string name="broker_scan_invalid">未识别到有效的授权二维码</string>
+    <string name="broker_scan_invalid_reason">未识别到有效的授权二维码（%1$s）</string>
+    <string name="broker_scan_confirm_title">确认登录</string>
+    <string name="broker_scan_confirm_body">将以当前账号（%1$s）确认此登录请求</string>
+    <string name="broker_scan_confirm_done">已确认登录</string>
+    <string name="broker_scan_grant_done">已授权给「%1$s」</string>
+    <!-- 2026-11-01 相机扫码（跨设备）：取景页为**主形态**，从本地选图是页内次要入口。 -->
+    <string name="broker_scan_camera_hint">将二维码放入取景框</string>
+    <string name="broker_scan_pick_image">从相册选择</string>
+    <string name="broker_scan_retry">重新扫码</string>
+    <string name="broker_scan_camera_denied">未获得相机权限。仍可「从相册选择」扫描已保存的二维码。</string>
+    <string name="broker_scan_open_settings">去设置</string>
 </resources>

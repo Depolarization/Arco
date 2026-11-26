@@ -23,11 +23,19 @@ dependencies {
     runtimeOnly("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.1")
 }
 
+// 发布包默认不含调试入口（--screenshot / --inject-credential / --sync-now）；开发用 -ParcoDevTools=true 重新编进来。
+val devToolsEnabled = providers.gradleProperty("arcoDevTools").getOrNull() == "true"
+sourceSets {
+    named("main") {
+        if (devToolsEnabled) kotlin.srcDir("src/devTools/kotlin")
+    }
+}
+
 // 🔴 W9 绿色 ZIP 打包：版本号 = 交付物目录名/包体元数据来源。
 // 🔴 权威版本只有两处（用户裁决③：桌面复用 Android 版本号）：
 //   ① app/build.gradle.kts defaultConfig.versionName/versionCode；② desktopMain PlatformEnv.desktop 的 DESKTOP_VERSION_*。
 //   本常量是第三处「派生值」，仅用于 jpackage 元数据与 ZIP 目录名 ⇒ 改版本时三处一起改。
-val arcoVersionName = "1.0.1"
+val arcoVersionName = "1.1.1"
 
 // org.jetbrains.compose 自带 `run` 任务，故不额外套 Gradle 的 application 插件（否则 run 重名冲突）
 compose.desktop {

@@ -20,7 +20,9 @@ import com.gimw.arco.domain.rank.RankTables.FIRST_TRACKED_SEASON_START_SCORE
  *   → score += [matchDelta](result, score)，记 playAt -> score；
  *   🔴 窗口 = **whole（准备期起 + 展示期止）**，不是游玩期 —— 赛季无缝衔接，
  *      游玩期之外的准备期/展示期对局属于该赛季（见 [SeasonInput]）；
- * - 🔴 **零对局赛季既不产出、也不推进继承链**（与 [simulate] 同一裁决）；
+ * - 🔴 **零对局赛季仍推进继承链**（与 [simulate] 同一裁决，2026-11-04）：首个有对局赛季之后，
+ *   空季按继承表降一档并成为下一季的继承基准（否则本页的逐局分与段位页的赛季分会分叉）；
+ *   首个有对局赛季之前不参与（0 场账号不产出任何分）；
  * - 🔴 **边界局不出列（不猜值）**：窗口缺、或该局不属任何赛季 → 不进 map（调用方显示 `/`）。
  *
  * 同一 playAt 若命中多局（同一账号 playAt 唯一，理论上不会）以最后写入为准。
@@ -34,13 +36,16 @@ fun scoreAfterEachMatch(
 
     val scores = LinkedHashMap<Long, Long>()
     var previousEndScore: Long? = null
+    // 🔴 2026-11-04：与 simulate 同款 started 守卫。
+    //    首个有对局赛季之前不参与；之后空季也推进继承链（只是不产局、不写 map）。
+    var started = false
     for (season in orderedSeasons) {
         val start = season.windowStartSec
         val end = season.windowEndSec
         if (start == null || end == null) continue
 
         val seasonMatches = orderedMatches.filter { it.playAtSec in start..end }
-        if (seasonMatches.isEmpty()) continue
+        if (!started && seasonMatches.isEmpty()) continue
 
         val startScore = if (previousEndScore == null) {
             FIRST_TRACKED_SEASON_START_SCORE.toLong()
@@ -53,6 +58,7 @@ fun scoreAfterEachMatch(
             scores[m.playAtSec] = score
         }
         previousEndScore = score
+        started = true
     }
     return scores
 }

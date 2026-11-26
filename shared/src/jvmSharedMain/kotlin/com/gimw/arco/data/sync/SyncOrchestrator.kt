@@ -7,6 +7,7 @@ import com.gimw.arco.data.auth.UgcRenewal
 import com.gimw.arco.data.cloud.CloudAccess
 import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudDataMapper
+import com.gimw.arco.data.cloud.CloudException
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.CloudResultStore
 import com.gimw.arco.data.cloud.CloudSnapshot
@@ -20,6 +21,7 @@ import com.gimw.arco.data.gateway.ProtoCodec
 import com.gimw.arco.data.local.LocalRepository
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.MatchSource
 import com.gimw.arco.data.local.entity.PlayProbeEntity
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.data.local.entity.SyncLogEntity
@@ -76,6 +78,21 @@ class SyncOrchestrator internal constructor(
 
         /** 云下行恢复失败的固定短文案（用户 2026-10-26 免审口径：短失败文案无需审批）。 */
         internal const val MSG_RESTORE_FAILED = "云端恢复失败"
+
+        /**
+         * 恢复失败回执文案：固定前缀 + 分级原因（2026-11-18）。
+         * reason 已是「谁承压」分级文案的（网关/换票层的 [CloudException.message]）→ 拼接透传；
+         * 裸异常/未知哨兵（unknown / download_failed / 空白）→ 保持原固定文案，不上实现细节。
+         */
+        internal fun restoreReceiptMessage(outcome: CloudRestoreOutcome.Failed): String {
+            val reason = outcome.reason.trim()
+            if (reason.isEmpty() || reason in SENTINEL_REASONS) return MSG_RESTORE_FAILED
+            if (reason.startsWith(MSG_RESTORE_FAILED)) return reason
+            return "$MSG_RESTORE_FAILED：$reason"
+        }
+
+        /** 上 UI 无信息量的裸哨兵码（本地库异常 / 未登录等），回执保持原固定文案。 */
+        private val SENTINEL_REASONS = setOf("unknown", "download_failed", "relogin_required")
 
         /** 好友数据上报节流间隔（24h；失败不推进计时 ⇒ 下轮同步尽快重试）。 */
         private const val FRIEND_REPORT_INTERVAL_MS = 24L * 60 * 60 * 1000
@@ -227,8 +244,11 @@ class SyncOrchestrator internal constructor(
         // 🔴 2026-10-19：本机一局都没有 ⇒ 强制走全量，别被「无变化就跳过」的探测路径挡掉。
         //    语义 = 重装 / 换机 / 本地数据被清理；此时用户最需要的就是把历史拉回来，
         //    而探测只会看到「官方没有新对局」⇒ 跳过 ⇒ 页面一直空白（实测事故）。
-        if (!forceNow && local.countMatches(gameUid) == 0) {
-            ArcoLog.i(TAG, "本机无战绩 ⇒ 强制全量同步（绕过探测/冷却）")
+        // 🔴 2026-11-19 D-3：必须按**本人行**（source<>'peer'）判空。同玩占位行（source='peer'）
+        //    不算「本机有数据」——否则先被别账号浏览过、后在本机首次登录的账号会被误判非空，
+        //    绕过全量、退回增量，更早的云端历史永不回补。
+        if (!forceNow && local.countOwnMatches(gameUid) == 0) {
+            ArcoLog.i(TAG, "本机无本人战绩 ⇒ 强制全量同步（占位行不算；绕过探测/冷却）")
             forceNow = true
         }
 
@@ -395,8 +415,8 @@ class SyncOrchestrator internal constructor(
      *    （[ReplicaMatchRepairPolicy.isTwin]），且本账号最早 syncedAt 更晚 ⇒ 整账号清除，等待重拉。
      * 2. 混合集精确剪枝：整账号判定不成立（混有真局）时，仍删「与另一登录账号行孪生」的具体行。
      *    🔴 2026-10-27 串味事故的 A 账号正是这种形态：359 真局 + 176 串号副本，旧逻辑
-     *    「混有真数据不修」导致副本永远留在本地（下拉刷新无效的根因之一）。真实同玩行的
-     *    rawKv 是不同玩家的原始 JSON，即便 K/D/A 巧合全同也不孪生 ⇒ 剪枝不误删。
+     *    「混有真数据不修」导致副本永远留在本地（下拉刷新无效的根因之一）。真实同玩行由
+     *    fetchedByUid 区分（各自凭据 uid 不同），即便 K/D/A 巧合全同也不孪生 ⇒ 剪枝不误删。
      */
     private suspend fun repairReplicaMatches(gameUid: String): Boolean {
         var selfRows = local.listMatchesForGame(gameUid)
@@ -513,7 +533,10 @@ class SyncOrchestrator internal constructor(
         //
         // 注意：这里只是**快照**，不改日常增量语义——本机已有数据时依旧走
         // 「最新对局 − 1 天重叠」（用户 2026-10-17 裁决保持不变），只有「本机当时为空」才走全量。
-        val restoreWatermarkBeforeFetch = local.maxPlayAt(gameUid)
+        // 🔴 2026-11-19 D-3：水位必须取**本人行**的 MAX（source<>'peer'）。同玩占位行的 playAt
+        //    可以把水位顶到最新（甚至晚于本人最后一局），使 `localEmpty=false` 且增量窗口过窄
+        //    ⇒ 首次登录漏拉更早历史。占位行不参与水位。
+        val restoreWatermarkBeforeFetch = local.maxOwnPlayAt(gameUid)
 
         // 🔴🔴 2026-10-19 串号护栏（补强）——**这是云端数据污染的真因**。
         //    上面那次 `callCredential.uid != gameUid` 校验发生在 `playTime` / `collectionTinyInfo` /
@@ -558,7 +581,8 @@ class SyncOrchestrator internal constructor(
         // 注意：公开资料上报在下方 `cloudBackupEnabled` 与 `profile` 都就绪后执行
         //（与天梯分数上报并列，同属「社交发布」，共用同一个总闸）。
 
-        val before = local.countMatches(gameUid)
+        // 🔴 D-3：本次抓取的「新增」只按本人真实行计数，占位行转真行不应造成 0/负增量。
+        val before = local.countOwnMatches(gameUid)
         val entities = gameRecords.mapNotNull { r ->
             val playAt = r.playAtUnixSec ?: return@mapNotNull null
             MatchEntity(
@@ -569,7 +593,9 @@ class SyncOrchestrator internal constructor(
                 assist = matchSemanticValue(r.kv.map { it.key to it.value }, mapping.assistKeys),
                 result = mapResult(r.resultRaw, mapping),
                 resultRaw = r.resultRaw,
-                rawKv = r.rawKvJson.ifEmpty { "[]" },
+                // 🔴 实际拉取凭据 uid = 行身份（串号副本判据）；不是被标记的 gameUid。
+                source = MatchSource.OFFICIAL,
+                fetchedByUid = callCredential.uid,
                 schemaVersion = mapping.schemaVersion,
                 syncedAt = startedMs,
                 cloudSynced = false,
@@ -582,11 +608,11 @@ class SyncOrchestrator internal constructor(
             return SyncOutcome.RetryableFailure("account switched during fetch; data discarded", null)
         }
         // IGNORE 冲突行返回 rowId=-1；增量用 count 前后差值（inserted），上行改由 cloudSynced 标记驱动。
-        // 🔴 先清同键的 peer 占位行：selfUids 曾漏掉本账号时，同秒行可能先被当 peer 落成 rawKv=''
-        //    的占位行（KDA 全 null）；主键冲突会让这里的真实行被 IGNORE，自己反而显示为无数据。
+        // 🔴 先清同键的 peer 占位行：selfUids 曾漏掉本账号时，同秒行可能先被当 peer 落成
+        //    source='peer' 的占位行（KDA 全 null）；主键冲突会让这里的真实行被 IGNORE，自己反而显示为无数据。
         local.deletePeerPlaceholders(gameUid, entities.map { it.playAt })
         local.appendMatches(entities)
-        val after = local.countMatches(gameUid)
+        val after = local.countOwnMatches(gameUid)
         val inserted = after - before
         val fetched = gameRecords.size
 
@@ -649,7 +675,7 @@ class SyncOrchestrator internal constructor(
             val fullRestorePending = settings.cloudFullRestorePending(gameUid).first()
             if (fullRestoreDue(localEmpty, fullRestorePending, shouldRestoreFromCloud(true, lastRestoreAtMs, startedMs))) {
                 val fullMode = localEmpty || fullRestorePending
-                // 🔴 水位用「抓取前的快照」算，不用当下的 local.maxPlayAt（见方法开头注释）。
+                // 🔴 水位用「抓取前的本人真实行快照」算，不用当下的 local.maxOwnPlayAt（见方法开头注释）。
                 //    全量模式（本机为空 或 上次全量失败待重试）⇒ since=null 拉全量。
                 val restoreSince = if (fullMode) null else restoreSinceOf(restoreWatermarkBeforeFetch, CLOUD_RESTORE_OVERLAP_SEC)
                 ArcoLog.i(
@@ -665,7 +691,11 @@ class SyncOrchestrator internal constructor(
                     if (fullMode) settings.setCloudFullRestorePending(gameUid, true)
                     // 🔴 失败可见化（短文案，用户 2026-10-26 免审口径）：restore 失败原本 UI 零感知。
                     //    后续上行若成功会按既有「陈旧失败覆盖」逻辑清掉它；恢复标记会驱动下轮重试再报。
-                    cloudResults.record(gameUid, ok = false, 0, MSG_RESTORE_FAILED)
+                    // 🔴 2026-11-18（真机排查「切任意账号恒报云端恢复失败」）：固定短文案把 build 闸的
+                    //    UpdateRequired 与上游故障/网络断糊成一句零信息量文案，用户无法区分
+                    //    「等自动重试」vs「去更新版本」vs「查网络」。Failed.reason 在网关/换票路径
+                    //    已是按「谁承压」分级的脱敏文案（CloudException.message），拼接透传。
+                    cloudResults.record(gameUid, ok = false, 0, restoreReceiptMessage(outcome))
                 }
                 outcome
             } else {
@@ -882,6 +912,18 @@ class SyncOrchestrator internal constructor(
         return try {
             if (!settings.cloudBackupEnabled(gameUid).first()) return true
             if (!settings.ladderVisible(gameUid).first()) return true
+            // 🔴 v9.2 修复（UID183 案例，2026-11-15）：钳位窗口 = base ± 80 × **服务端**该赛季局数
+            //    （B3a）。账号切换的事件同步把上行排进 10min 合并窗口、主链路上报先于上行 ⇒ 服务端
+            //    局数偏旧 ⇒ hi=lo=继承起点 ⇒ 任何上报都被钳回（实测：本地 1560、榜上永远 1100，
+            //    且用户在窗口内杀掉应用后对局**永远不会上行**，钳位永久锁死）。
+            //    ⇒ 自愈补报前先把本账号待上行**立即冲刷并等待完成**：flushNow(key) 执行时重查
+            //    pendingCloudMatches ⇒ 历史积压一起上行，钳位窗口随即打开；闭包内的 Task 1-B 补报
+            //    也会以新局数补报一次（幂等）。冲刷失败不阻断上报（维持旧行为，下次自愈再试）。
+            try {
+                UploadMerger.flushNow(gameUid)
+            } catch (e: Exception) {
+                ArcoLog.w(TAG, "ladder reportNow: pending uplink flush failed", e)
+            }
             val rows = local.observeTierScores(gameUid).first()
             if (rows.isEmpty()) return true
             var allOk = true
@@ -1196,8 +1238,8 @@ class SyncOrchestrator internal constructor(
             val restoredRaw = CloudDataMapper.matches(snap, gameUid, nowMs)
             // F1 防回灌：与「另一登录账号本地行」内容全同（playAt+K/D/A+resultRaw）的云行是串号
             // 上行的产物，直接丢弃（本账号真数据照常米哈游拉取 + 上行）；真实同玩同秒行 K/D 不同，
-            // 不受影响。🔴 必须用 [ReplicaMatchRepairPolicy.contentKey] 而非 (playAt,rawKv) 指纹：
-            // 云行 rawKv 恒为 "[]"（raw_kv 不上云），旧指纹对本地真行恒失配 ⇒ 过滤形同虚设
+            // 不受影响。🔴 必须用 [ReplicaMatchRepairPolicy.contentKey] 而非任何「本地原始内容指纹」：
+            // 云端不存原始 kv，旧指纹对本地真行恒失配 ⇒ 过滤形同虚设
             // （2026-10-27 串味事故实证：污染云行被恢复回本地、再随上行固化为永久污染）。
             val pollutedFingerprints = otherLoggedInUids(gameUid)
                 .flatMap { local.listMatchesForGame(it) }
@@ -1243,9 +1285,17 @@ class SyncOrchestrator internal constructor(
             }
 
             CloudRestoreOutcome.Merged(restoredMatches, restoredLevelStats, typedSeasons.size)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: CloudException) {
+            ArcoLog.w(TAG, "Cloud restore failed", e)
+            // 🔴 2026-11-18：CloudException.message 已在网关/换票层完成脱敏与「谁承压」分级，
+            //    原样透传给回执（restoreReceiptMessage 拼前缀）；非 Cloud 异常的裸消息可能含
+            //    实现细节，不上 UI（收敛为 unknown 哨兵）。
+            CloudRestoreOutcome.Failed(e.message ?: "unknown")
         } catch (e: Exception) {
             ArcoLog.w(TAG, "Cloud restore failed", e)
-            CloudRestoreOutcome.Failed(e.message ?: "unknown")
+            CloudRestoreOutcome.Failed("unknown")
         }
     }
 

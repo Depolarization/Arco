@@ -3,10 +3,26 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 登录SDK P1（docs/ARCO-登录SDK-可行性调研与设计报告-2026-10-31.md §6/§8）：
+         signature 权限由系统按 release keystore 自动授予同签名应用；本应用自定义的权限
+         自己也要 uses-permission 声明（同 uid 的 checkCallingPermission 才会判 GRANTED）。 -->
+    <permission
+        android:name="com.gimw.arco.permission.BROKER_ACCESS"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.gimw.arco.permission.BROKER_ACCESS" />
+
     <!-- Q+ 由 MediaStore 代理写入，无需存储权限；仅 API 24-28 走公共目录时需要 -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+
+    <!-- 扫码授权的**相机取景**（2026-11-01，跨设备主形态）：唯一新增的运行时权限。
+         只用于取景解码，不录像、不存图；拒绝后页面降级为「从相册选择」，功能不消失。
+         uses-feature 标 required=false：没有摄像头的设备仍可装（用相册通道）。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <application
         android:name=".ArcoApp"
@@ -27,6 +43,31 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 中枢静默通道：authority 用 ${applicationId}.broker —— 正式包即 com.gimw.arco.broker
+             （BrokerContract.AUTHORITY_OFFICIAL 字面量），debug 共存包自动错开，防 authority 冲突。 -->
+        <provider
+            android:name="com.gimw.arco.sdk.ArcoBrokerProvider"
+            android:authorities="${applicationId}.broker"
+            android:exported="true"
+            android:permission="com.gimw.arco.permission.BROKER_ACCESS" />
+
+        <!-- 授权页：standard launchMode（startActivityForResult 的回传要求同任务栈，
+             singleTask 会让 resultCode 立即 CANCELED——见 BrokerConsentActivity KDoc）。 -->
+        <activity
+            android:name="com.gimw.arco.ui.broker.BrokerConsentActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="com.gimw.arco.permission.BROKER_ACCESS"
+            android:theme="@style/Theme.Arco" />
+
+        <!-- 扫码授权入口（2026-11-01）：只由主 App「我的」页标题栏拉起，**不导出**——
+             外部应用没有任何路径触发扫码流程，也就没有新的攻击面。 -->
+        <activity
+            android:name="com.gimw.arco.ui.broker.ScanEntryActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Arco" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

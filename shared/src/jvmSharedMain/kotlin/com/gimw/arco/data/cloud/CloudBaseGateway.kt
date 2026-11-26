@@ -499,8 +499,8 @@ class CloudBaseGateway(
         put("death", m.death)
         put("assist", m.assist)
         // 🔴 2026-10-14 云侧精简（R10）：云端只收数字态 result_raw（0=FINISHED/1=WIN/2=LOSE/
-        //    3=UNFINISHED，官方 f2 语义兼容）；result 文本、raw_kv 原始体、synced_at 一律不再上云
-        //    （列已从 migration 008 删除，PostgREST 收到未知键会 400）。本地 Room 仍全量保留。
+        //    3=UNFINISHED，官方 f2 语义兼容）；result 文本、原始 kv、synced_at 一律不上云
+        //    （列已从 migration 008 删除，PostgREST 收到未知键会 400）。本地也不再持久化原始 kv。
         put("result_raw", m.resultRaw ?: 0)
         put("schema_version", m.schemaVersion)
     }

@@ -19,8 +19,10 @@ def rows3(items, fmt):
 def main(week_json, out_html):
     d = json.load(open(week_json, encoding="utf-8"))
     img = base64.b64encode(open(COVER, "rb").read()).decode()
-    ws = datetime.datetime.fromtimestamp(d["week_start"], datetime.timezone.utc)
-    en = datetime.datetime.fromtimestamp(d["now"], datetime.timezone.utc)
+    # 2026-10-25 用户裁决：顶部时间按北京时间（+08）显示，自然周窗口的起点才不会差一天
+    CST = datetime.timezone(datetime.timedelta(hours=8))
+    ws = datetime.datetime.fromtimestamp(d["week_start"], CST)
+    en = datetime.datetime.fromtimestamp(d["now"], CST)
     rng = f'{ws.strftime("%Y.%m.%d")} - {en.strftime("%Y.%m.%d")} · {d["season_name"]} · {d["season_key"]}'
 
     kill = rows3(d["top_kill"], lambda it: f'K {it["k"]} / D{it["d"]} / A{it["a"]}')

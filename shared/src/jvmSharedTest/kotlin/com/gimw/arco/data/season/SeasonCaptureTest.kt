@@ -188,4 +188,130 @@ class SeasonCaptureTest {
         assertNull(season.playStart)
         assertNull(season.playEnd)
     }
+
+    // ── A10 版本号一致性闸（2026-11-02 事故回归）──────────────────────────
+    // 事故：官方「赛季开启公告」比「版本更新说明」先发 ⇒ 新赛季名被嫁接到旧版本号上，
+    //       seasonKey 不变 ⇒ Room REPLACE ⇒ 既有赛季行被覆盖（7.1 霄练 → 覆音）。
+
+    /**
+     * 最小公告样本：版本公告区间 [versionStart, versionEnd]，赛季公告赛程由 [playStart]/[playEnd] 给出。
+     * 两端都传字符串（原样塞进 JSON），便于逐条卡边界。
+     */
+    private fun minimalHttp(
+        versionStart: String,
+        versionEnd: String,
+        playStart: String,
+        playEnd: String,
+    ): FakeHttp {
+        val list = """
+            {"retcode":0,"data":{"list":[
+              {"type_id":2,"type_label":"游戏公告","list":[
+                {"ann_id":1,"title":"「X」7.1版本更新说明","start_time":"$versionStart","end_time":"$versionEnd"}]},
+              {"type_id":26,"type_label":"千星奇域","list":[
+                {"ann_id":7,"title":"「测试赛季」赛季开启公告说明"}]}
+            ]}}
+        """.trimIndent()
+        val content = """
+            {"retcode":0,"data":{"list":[{"ann_id":7,"title":"t",
+              "content":"<p>〓赛季时间〓</p><p>赛季游玩期：$playStart ~ $playEnd</p>"}]}}
+        """.trimIndent()
+        return FakeHttp(list, content)
+    }
+
+    /** 把实证响应改造成「覆音赛季公告 + 仍停在 7.1 的版本说明」——线上真实事故的复刻。 */
+    private fun crossGeneration(): FakeHttp = FakeHttp(
+        listJson = resource("annlist.json").replace("「霄练赛季」", "「覆音赛季」"),
+        // 覆音赛季实际赛程：游玩期 2026/11/05 10:00 ~ 2026/12/15 03:59（官方 21993）
+        contentJson = resource("anncontent.json")
+            .replace("2026/09/24 10:00", "2026/11/05 10:00")
+            .replace("2026/11/03 03:59", "2026/12/15 03:59"),
+    )
+
+    @Test
+    fun `A10 cross-generation season is rejected and the existing row survives untouched`() = runTest {
+        // 既有行：7.1 = 霄练赛季（事故前用户本地就是这一行）
+        val existing = SeasonEntity(
+            seasonKey = "7.1",
+            name = "霄练赛季",
+            versionLabel = "7.1",
+            prepStart = shEpoch(2026, 9, 23, 7, 0),
+            prepEnd = shEpoch(2026, 9, 24, 9, 59),
+            playStart = shEpoch(2026, 9, 24, 10, 0),
+            playEnd = shEpoch(2026, 11, 3, 3, 59),
+            showStart = shEpoch(2026, 11, 3, 4, 0),
+            showEnd = shEpoch(2026, 11, 4, 6, 0),
+            wholeStart = shEpoch(2026, 9, 23, 7, 0),
+            wholeEnd = shEpoch(2026, 11, 4, 6, 0),
+            annId = 21_900L, source = "OFFICIAL", parsedBy = 1, capturedAt = 1L,
+        )
+        val store = mutableMapOf(existing.seasonKey to existing)
+
+        val result = build(crossGeneration(), store).capture(GAME_UID)
+
+        // ① 收口为 Failed（best-effort：上层只记日志，不影响本次同步成功）
+        assertTrue("应被 A10 拦下，实际 $result", result is SeasonCaptureResult.Failed)
+        assertTrue((result as SeasonCaptureResult.Failed).reason.startsWith("A10"))
+        // ② 关键：既有的「7.1 霄练赛季」**逐字段未变**（事故正是这行被覆音覆盖）
+        assertEquals(1, store.size)
+        assertEquals(existing, store["7.1"])
+        assertEquals("霄练赛季", store["7.1"]!!.name)
+        assertEquals(21_900L, store["7.1"]!!.annId)
+    }
+
+    @Test
+    fun `A10 keeps writing when the season sits inside the version window`() = runTest {
+        // 正常赛季：霄练 play 09-24 10:00 落在 7.1 的 [09-23 07:00, 11-04 06:00] 内
+        val store = mutableMapOf<String, SeasonEntity>()
+        val result = build(fakeFromResources(), store).capture(GAME_UID)
+
+        assertTrue("闸误伤了正常赛季：$result", result is SeasonCaptureResult.Captured)
+        assertEquals(1, store.size)
+        assertEquals("霄练赛季", store.values.single().name)
+    }
+
+    @Test
+    fun `A10 treats the version window as inclusive on both ends`() = runTest {
+        val vStart = "2026-09-23 07:00:00"
+        val vEnd = "2026-11-04 06:00:00"
+
+        // 起点 == versionStart ⇒ 放行
+        run {
+            val store = mutableMapOf<String, SeasonEntity>()
+            val http = minimalHttp(vStart, vEnd, "2026-09-23 07:00", "2026-10-01 00:00")
+            val result = build(http, store).capture(GAME_UID)
+            assertTrue("起点等于 versionStart 应放行：$result", result is SeasonCaptureResult.Captured)
+        }
+        // 起点 == versionEnd ⇒ 放行
+        run {
+            val store = mutableMapOf<String, SeasonEntity>()
+            val http = minimalHttp(vStart, vEnd, "2026-10-01 00:00", "2026-11-04 06:00")
+            val result = build(http, store).capture(GAME_UID)
+            assertTrue("起点等于 versionEnd 应放行：$result", result is SeasonCaptureResult.Captured)
+        }
+        // 起点 == versionEnd 后 1 秒 ⇒ 拦截
+        run {
+            val store = mutableMapOf<String, SeasonEntity>()
+            val http = minimalHttp(vStart, vEnd, "2026-11-04 06:01", "2026-12-15 03:59")
+            val result = build(http, store).capture(GAME_UID)
+            assertTrue("越界 1 分钟应拦截：$result", result is SeasonCaptureResult.Failed)
+            assertEquals(0, store.size)
+        }
+    }
+
+    @Test
+    fun `A10 does not block when the play segment is missing`() = runTest {
+        // 判不了就照实存：宁可少拦，也不让赛季数据永久缺失
+        val content = resource("anncontent.json").replace("赛季游玩期：", "赛季休整期：")
+        val store = mutableMapOf<String, SeasonEntity>()
+
+        val result = build(FakeHttp(resource("annlist.json"), content), store).capture(GAME_UID)
+
+        val season = (result as SeasonCaptureResult.Captured).season
+        assertEquals("7.1", season.seasonKey)
+        assertNull(season.playStart)
+        assertNull(season.playEnd)
+        // 其余段照常落库
+        assertEquals(shEpoch(2026, 9, 24, 9, 59), season.prepEnd)
+        assertEquals(shEpoch(2026, 11, 3, 4, 0), season.showStart)
+    }
 }

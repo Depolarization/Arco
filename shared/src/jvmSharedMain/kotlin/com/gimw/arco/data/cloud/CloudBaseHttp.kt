@@ -43,11 +43,27 @@ sealed class CloudException(message: String, cause: Throwable? = null) : Excepti
     /** Edge Function 拒了扫码凭据（验证失败 / 角色不属于该 UID）⇒ 只有重新扫码才能解。 */
     data class InvalidCredentials(val code: Long?) : CloudException("云登录凭据无效（需重新扫码登录）")
 
+    /** v9 预检判死：客户端直连米哈游确认登录态失效 ⇒ 引导重扫（不发换票请求）。 */
+    data object GameLoginDead : CloudException("游戏登录态已失效，请重新扫码恢复天梯与云同步")
+
+    /** v9 服务端 build 闸（`update_required`）⇒ 引导更新（旧版无法自救；本轮闸未开，仅新版会遇到）。 */
+    data class UpdateRequired(val build: Int) : CloudException("当前版本过低，请更新后继续使用云端功能")
+
     /** JWT 不被网关接受（过期或换票竞态）⇒ 上层重取一次票再试。 */
     data object Unauthorized : CloudException("云会话已失效")
 
     data class ProtocolChanged(val missing: String) : CloudException("云响应格式异常（缺 $missing）")
-    data class Transport(val status: Int?) : CloudException("云请求失败${status?.let { "（HTTP $it）" } ?: ""}")
+
+    /**
+     * v9 按「谁承压」分化文案（加固报告 §11 映射表，动作导向、不含错误码语义）：
+     * - `status = null`（连接层失败，服务端没答话）⇒ 网络侧：用户能做的事 = 检查网络；
+     * - `status != null`（服务端已应答 5xx）⇒ 服务端侧：明示「数据已保留在本机、稍后自动重试」，
+     *   与 Transport 短退避自动重试的行为一致。
+     */
+    data class Transport(val status: Int?) : CloudException(
+        if (status == null) "当前网络无法连接云端，请检查网络后重试"
+        else "云端暂时不可用，数据已保留在本机，稍后自动重试",
+    )
 }
 
 class CloudBaseHttpImpl(
@@ -70,6 +86,9 @@ class CloudBaseHttpImpl(
             .callTimeout(30, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
+            // v9：DoH 解析（AliDNS → DNSPod → 系统）——绕开 ISP 对 supabase.co 的 DNS 污染；
+            // SNI/IP 级阻断用户自动回落系统解析，行为与旧版一致（ArcoDns 内置本机/回环快路径）。
+            .dns(ArcoDns)
             .build()
     }
 
@@ -135,15 +154,21 @@ class CloudBaseHttpImpl(
         throw e
     } catch (e: Exception) {
         // 异常消息可能含 URL，不外传。
+        CloudDiagnostics.record("rest 网络不可达（连接失败）")
+        CloudTelemetry.bump("rest_fail", detail = "connect_error")
         throw CloudException.Transport(null)
     }
 
     private fun parseOrEmpty(text: String): JsonElement =
         runCatching { json.parseToJsonElement(text) }.getOrElse { JsonObject(emptyMap()) }
 
-    private fun classify(status: Int): CloudException = when (status) {
-        // RLS 拒绝与票面失效在网关侧同为 4xx；上层按「重取一张票再试一次」处理。
-        401, 403 -> CloudException.Unauthorized
-        else -> CloudException.Transport(status)
+    private fun classify(status: Int): CloudException {
+        CloudDiagnostics.record("rest HTTP $status（${if (status in 500..599) "服务端" else "客户端"}应答）")
+        CloudTelemetry.bump("rest_fail", detail = "http_$status")
+        return when (status) {
+            // RLS 拒绝与票面失效在网关侧同为 4xx；上层按「重取一张票再试一次」处理。
+            401, 403 -> CloudException.Unauthorized
+            else -> CloudException.Transport(status)
+        }
     }
 }

@@ -13,7 +13,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import java.net.URLEncoder
 
 /**
@@ -73,13 +72,12 @@ class AuthManager(
         private const val PATH_UGC_TOKEN = "/ugc_login/v1/client/ugc_token"
 
         /**
-         * stoken → `ltoken_v2` 换取（§8.38 A 实测）。
-         * host 是 `passport-api.mihoyo.com`（**不是** 二维码登录用的 `passport-api.miyoushe.com`）。
+         * stoken → V1 `cookie_token` 的**现行**端点（米游社 2.118.1 passport SDK）。
+         *
+         * 旧端点 `getCookieAccountInfoBySToken?stoken=&uid=` 已实测长期返回 `-464`，
+         * 协议形态见 [buildCookieTokenExchangeBody]。**POST**，DS 覆盖 body 原文。
          */
-        private const val PATH_EXCHANGE = "/account/ma-cn-session/app/exchange"
-
-        /** stoken → `cookie_token`（§8.37 E2 实测，40 字符；**GET**）。 */
-        private const val PATH_COOKIE_TOKEN = "/auth/api/getCookieAccountInfoBySToken"
+        private const val PATH_EXCHANGE_COOKIE_TOKEN = "/account/ma-cn-session/app/exchange"
 
         /** UGC 业务线的 `game_biz`（§8.30 body 实参）。 */
         private const val GAME_BIZ = "hk4e_cn"
@@ -99,12 +97,6 @@ class AuthManager(
         private const val APP_VERSION = "2.71.1"
         private const val CLIENT_TYPE_APP = "2"
         private const val CLIENT_TYPE_GAME = "5"
-
-        /**
-         * `ma-cn-session/app/exchange` 专用的 client_type。
-         * 🔴 实测实参是 **3**（§8.38 A），与 APP 登录用的 `2` 不同 —— 用错会拿不到 `ltoken_v2`。
-         */
-        private const val EXCHANGE_CLIENT_TYPE = "3"
 
         /** 诊断日志 tag（只记结论与 retcode，绝不记 token / cookie 值）。 */
         private const val TAG = "ArcoAuth"
@@ -146,7 +138,7 @@ class AuthManager(
      *
      * 只在 [creatorCookieStateMutex] 临界区内读写。临界区**只动状态**，
      * 网络换取一律在锁外完成（2026-10-03 只读审查 P2-1：原先是「读-判-写不持锁」，
-     * 并发下每个调用方都各发一次 `getCookieAccountInfoBySToken`）。
+     * 并发下每个调用方都各发一次 `app/exchange`）。
      *
      * 🔴 必须比对键：换账号时旧账号的在飞派生**绝不能**被新账号复用，
      * 否则「有在飞就等它」会留下把 A 的 `cookie_token` 当成 B 的用的串号窗口。
@@ -241,20 +233,30 @@ class AuthManager(
             return LoginResult.Failure(AuthErrorCode.CREDENTIAL_INVALID, "缺少登录凭据，请先扫码登录")
         }
         return try {
-            val role = discoverRole(
+            val role = when (val lookup = discoverRole(
                 stokenCookie = stokenCookie,
                 cookieString = cookieString,
                 accountId = accountId,
                 preferredRegion = region,
-            )
-            val resolvedGameUid = gameUid?.takeIf { it.isNotBlank() } ?: role?.gameUid
+            )) {
+                is RoleLookup.Found -> lookup.role
+                RoleLookup.Missing -> return LoginResult.Failure(
+                    AuthErrorCode.PROTOCOL_CHANGED,
+                    "未能从官方角色接口发现同账号的原神角色，无法完成换票",
+                )
+                RoleLookup.Unreachable -> return LoginResult.Failure(
+                    AuthErrorCode.NETWORK_FAILED,
+                    "登录失败，请重试",
+                )
+            }
+            val resolvedGameUid = gameUid?.takeIf { it.isNotBlank() } ?: role.gameUid
             if (resolvedGameUid.isNullOrBlank()) {
                 return LoginResult.Failure(
                     AuthErrorCode.PROTOCOL_CHANGED,
                     "未能从官方角色接口发现同账号的原神角色，无法完成换票",
                 )
             }
-            val resolvedRegion = role?.region?.takeIf { it.isNotBlank() } ?: region
+            val resolvedRegion = role.region?.takeIf { it.isNotBlank() } ?: region
             val accountKey = try {
                 credentialStore.accountKeyFor(resolvedGameUid, accountId, cookieString, loginToken)
             } catch (e: IllegalArgumentException) {
@@ -292,8 +294,8 @@ class AuthManager(
             creatorCookieCache = null
             lastError = null
             // 成功路径也要留痕：原先 login 全程零日志，「换票成功」与「根本没调用」在 logcat 里长得一样。
-            // 只记掩码 UID 与到期时间，不含任何凭据值。
-            ArcoLog.i(TAG, "login 成功：uid=${record.uidMasked()} token 到期=${record.ugcTokenExpireAt}")
+            // 2026-10-31 用户裁决：UID 非隐私，日志明文；仍不含任何凭据值（token 家族保持长度化）。
+            ArcoLog.i(TAG, "login 成功：uid=${record.gameUid ?: "未知"} token 到期=${record.ugcTokenExpireAt}")
             LoginResult.Success(accountKey, record.uidMasked(), record.ugcTokenExpireAt)
         } catch (e: AuthHttp.AuthException) {
             lastError = stateForFailure(e.code, e.message)
@@ -333,6 +335,53 @@ class AuthManager(
             is QrState.Cancelled -> LoginResult.Failure(AuthErrorCode.CANCELLED, terminal.reason)
             else -> LoginResult.Failure(AuthErrorCode.NOT_LOGGED_IN, "扫码未完成")
         }
+    }
+
+    /**
+     * 形态 A · 确认接力（2026-11-01 扫码授权）：以**当前活跃账号**确认一个外来登录票据。
+     *
+     * 兄弟应用显示自己的米哈游登录码 → 用户在 Arco 扫码 → 这里以当前账号身份调
+     * scanQRLogin + confirmQRLogin 把票据绑到该账号 → 兄弟应用轮询到 Confirmed 后
+     * **自己派生、自己保管**凭据。**零凭据传输、不经过 SDK。**
+     *
+     * 🔴 不静默：调用方必须先让用户看到「将以 {当前账号} 确认」（见 ScanEntryActivity 确认页）。
+     * 🔴 未登录（无活跃账号 / 无 stokenCookie）直接返回 [ConfirmResult.NotLoggedIn]，
+     *    不去发一个必然失败的请求。
+     */
+    suspend fun confirmQrLogin(
+        ticket: String,
+        /** 出码方二维码 URL 里的 `token_types`；1 = stoken（官方登录码的常态取值）。 */
+        tokenTypes: Int = 1,
+    ): ConfirmResult {
+        if (ticket.isBlank()) return ConfirmResult.Failed("票据为空")
+        val key = credentialStore.activeAccountKey() ?: return ConfirmResult.NotLoggedIn
+        val record = credentialStore.load(key) ?: return ConfirmResult.NotLoggedIn
+        val stokenCookie = record.stokenCookie?.takeIf { it.isNotBlank() }
+            ?: return ConfirmResult.NotLoggedIn
+        return try {
+            QrLoginSession(http, deviceIdProvider).confirmLoginTicket(ticket, stokenCookie, tokenTypes)
+            ConfirmResult.Success
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: AuthHttp.AuthException) {
+            // 已脱敏；把官方码翻成用户能懂的一句话，其余保留原 message。
+            val friendly = when (e.retcode) {
+                -3001 -> "该登录码不可确认（可能已失效），请让对方重新生成"
+                -3501 -> "登录码已过期，请让对方重新生成"
+                -3505 -> "该登录码已被取消"
+                else -> null
+            }
+            ConfirmResult.Failed(friendly ?: (e.message ?: "确认失败"))
+        } catch (e: Exception) {
+            ConfirmResult.Failed("确认失败")
+        }
+    }
+
+    /** 确认接力的结果（UI 只按这三态分流，不猜错误类型）。 */
+    sealed interface ConfirmResult {
+        data object Success : ConfirmResult
+        data object NotLoggedIn : ConfirmResult
+        data class Failed(val message: String) : ConfirmResult
     }
 
     /** 当前鉴权状态（未登录 / 已授权 / 正在续期 / 需重登 / 临时失败 / 协议变更）。 */
@@ -383,9 +432,13 @@ class AuthManager(
      * 才自愈。把 `usable` 打成 false，下一次 [ensureFreshToken] 就走 stokenCookie → genAuthKey →
      * ugc_token 的**纯服务端重取**（R12A3 已证无需扫码）。
      *
+     * 2026-10-25 审计 A4 后生产代码零调用方（网关回调已改走定向版 [invalidateUgcTokenFor]），
+     * 仅为兼容保留；新代码勿再使用（作废的必须是「发出该 token 的那条凭据」，不是活跃账号）。
+     *
      * 🔴 实现改走 [CredentialStore.clearUgcToken]（R12A10 / M5）：它**读盘上最新记录**再只清 token，
      * 取代旧的「[currentRecord] 取 `cached` → copy → [CredentialStore.save] 写整条」。旧路径的缺陷是
-     * **跨实例读-改-写**：本进程有 `OwnServices` 与 `OwnRecordsSyncWorker` 两处 AuthManager，各持独立
+     * **跨实例读-改-写**：本进程有多个 AuthManager 实例（GateViewModel / RecordsViewModel /
+     * SyncOrchestrator 平台装配等各持一个，AvatarToolSheet 亦自建），各持独立
      * `cached`，用陈旧内存副本写回整条会把另一实例刚续期的 stoken/region/updatedAt 一起回退。新路径
      * 从盘起读、只对 token 这一个字段做增量 ⇒ 不回退其它字段。
      *
@@ -511,22 +564,137 @@ class AuthManager(
             updatedAtElapsedRealtime = elapsedRealtimeMillis(),
             region = fresh.region ?: record.region,
         )
-        if (!credentialStore.save(updated)) {
-            ArcoLog.w(TAG, "重取拿到新 token 但落盘失败")
-            // 换取成功、落盘失败。诚实标注：save 的失败分支按既有语义会 deleteEntries（清该账户密文 +
-            // Keystore 密钥），所以这**不**是「登录态一定还在」——交给第三档独立文案，既不谎报存活、
-            // 也不无条件赶用户扫码。本类不改 save() 的失败清理语义（那是 M5 明示保留项）。
+        // 🔴 2026-10-25 审计 A1：换取期间账号可能已被登出/移除。落盘前复检存在性（把秒级网络窗口收敛），
+        //    与存储层 saveForRefresh 的原子闸互为冗余 —— 残余 TOCTOU 由后者在进程锁内封死。
+        when (credentialStore.loadState(record.accountKey)) {
+            is CredentialState.Ok -> {}
+            else -> {
+                ArcoLog.w(TAG, "续期完成但账号已登出/不可读，丢弃在飞结果（不复活凭据）")
+                return FreshToken.Failed(UgcCredentialFailure.NoCredential)
+            }
+        }
+        // 🔴 saveForRefresh（A1/A2 存储层闸）：盘上无此键拒绝复活；盘上比**快照时刻**（record.updatedAt，
+        //    续期网络请求发起前取的值）更新的话拒绝陈旧整条 —— 重登刚写入的新 stoken 不被在飞旧续期回退。
+        //    复审阻断项修正：基准不得用写盘时刻的 now()，否则该戳恒新于重登写入、判定失效。
+        if (!credentialStore.saveForRefresh(updated, record.updatedAt)) {
+            ArcoLog.w(TAG, "重取拿到新 token 但落盘被拒（账号已登出或盘上记录更新）")
+            // 换取成功、落盘被拒。诚实标注：这不是「登录态一定还在」——交给第三档独立文案，
+            // 既不谎报存活、也不无条件赶用户扫码。
             return FreshToken.Failed(UgcCredentialFailure.PersistFailed)
         }
         recordCache.put(updated)
         lastError = null
         // 静默续期是「用户看不见的成功」，不留痕就无法与「压根没续期」区分。
+        // 2026-10-31 用户裁决：UID 非隐私，日志明文；token 仍只记长度（凭据红线不变）。
         ArcoLog.i(
             TAG,
-            "ugc_token 续期成功：uid=${updated.uidMasked()} 新tokenLen=${updated.ugcToken?.length ?: 0} " +
+            "ugc_token 续期成功：uid=${updated.gameUid ?: "未知"} 新tokenLen=${updated.ugcToken?.length ?: 0} " +
                 "与旧值不同=${updated.ugcToken != oldToken}",
         )
         FreshToken.Ok(fresh.token)
+    }
+
+    /**
+     * 定向作废（2026-10-25 审计 D2/A4）：只清 [accountKey] 这一条的 ugc_token。
+     * 与 [invalidateUgcToken]（活跃账户版）相对——网关「token 失效」回调必须作废
+     * **发出该 token 的那条凭据**，而不是「此刻活跃的」凭据（后者会误伤切号后的健康账号）。
+     */
+    suspend fun invalidateUgcTokenFor(accountKey: String): Boolean = refreshMutex.withLock {
+        val changed = credentialStore.clearUgcToken(accountKey)
+        recordCache.invalidate()
+        ArcoLog.i(TAG, "ugc_token 定向作废：changed=$changed")
+        changed
+    }
+
+    /**
+     * 定向续期（2026-10-25 审计 D2/A4）：为 [accountKey] 这条凭据换取新 ugc_token。
+     * 全程按该键读盘、**不经活跃账户** —— 切号窗口内为 A 号续期绝不会打到 B 号头上；
+     * 交付的 token / uid / region 恒自同一条记录派生（[ugcCallCredential] 的同源保证由此成立）。
+     * 有效期内直接返回缓存 token（与 [ensureFreshTokenDetailed] 同口径，含墙钟回拨强制重取）。
+     * 仅当目标就是活跃账号时镜像 [ensureFreshTokenDetailed] 的 lastError 可观察性；
+     * 定向到非活跃账号的失败不碰全局信号（那是活跃账号的状态位）。
+     */
+    suspend fun ensureFreshTokenFor(accountKey: String): UgcRenewal = refreshMutex.withLock {
+        val record = try {
+            credentialStore.load(accountKey)
+        } catch (e: IllegalStateException) {
+            // 桌面 DPAPI fail-fast 抛出：容器不可读 = 无法续期。按 RefreshFailed 处理（非显式拒绝）。
+            return@withLock UgcRenewal.Failed(UgcCredentialFailure.RefreshFailed, explicitRejection = false)
+        }
+        if (record == null) {
+            mirrorAuthFailure(
+                accountKey,
+                AuthState.ReloginRequired(AuthErrorCode.NOT_LOGGED_IN, "尚未登录，请先扫码"),
+            )
+            return@withLock UgcRenewal.Failed(UgcCredentialFailure.NoCredential, explicitRejection = false)
+        }
+        if (record.ugcTokenUsable() && !clockWentBackwards(record)) {
+            val cached = record.ugcToken
+            if (!cached.isNullOrEmpty()) {
+                // 缓存命中同样是「成功」，清活跃目标的失败信号（复审建议5，与 detailed 口径对齐）。
+                if (credentialStore.activeAccountKey() == accountKey) lastError = null
+                return@withLock UgcRenewal.Ok(cached)
+            }
+            return@withLock UgcRenewal.Failed(UgcCredentialFailure.NoCredential, explicitRejection = false)
+        }
+        val credential = record.stokenCookie?.takeIf { it.isNotBlank() }
+            ?: record.cookieString?.takeIf { it.isNotBlank() }
+        if (credential.isNullOrEmpty() || record.gameUid.isNullOrBlank()) {
+            mirrorAuthFailure(
+                accountKey,
+                AuthState.ReloginRequired(AuthErrorCode.CREDENTIAL_INVALID, "凭据缺少登录信息，需要重新扫码"),
+            )
+            return@withLock UgcRenewal.Failed(UgcCredentialFailure.NoCredential, explicitRejection = false)
+        }
+        try {
+            val fresh = exchangeUgcToken(credential, record.gameUid, record.region ?: DEFAULT_REGION)
+            val updated = record.copy(
+                ugcToken = fresh.token,
+                ugcTokenExpireAt = fresh.expireAtMillis,
+                updatedAt = System.currentTimeMillis(),
+                updatedAtElapsedRealtime = elapsedRealtimeMillis(),
+                region = fresh.region ?: record.region,
+            )
+            if (!credentialStore.saveForRefresh(updated, record.updatedAt)) {
+                mirrorAuthFailure(accountKey, AuthState.TransientFailure("token 续期落盘被拒"))
+                return@withLock UgcRenewal.Failed(UgcCredentialFailure.PersistFailed, explicitRejection = false)
+            }
+            // 成功即清失败信号（与 ensureFreshTokenDetailed 口径对齐，复审建议5）——仅活跃目标。
+            if (credentialStore.activeAccountKey() == accountKey) lastError = null
+            UgcRenewal.Ok(fresh.token)
+        } catch (e: AuthHttp.AuthException) {
+            mirrorAuthFailure(accountKey, stateForFailure(e.code, e.message))
+            UgcRenewal.Failed(
+                UgcCredentialFailure.RefreshFailed,
+                explicitRejection = e.code != AuthErrorCode.NETWORK_FAILED,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            mirrorAuthFailure(accountKey, AuthState.TransientFailure("token 续期失败"))
+            UgcRenewal.Failed(UgcCredentialFailure.RefreshFailed, explicitRejection = false)
+        }
+    }
+
+    /** 仅当 [accountKey] 是活跃账号时把失败镜像进全局可观察信号（[authFailureSignal]）；否则不碰。 */
+    private suspend fun mirrorAuthFailure(accountKey: String, state: AuthState) {
+        if (credentialStore.activeAccountKey() == accountKey) {
+            lastError = state
+        }
+    }
+
+    /**
+     * 按 gameUid 反查账户键（同步自愈/定向续期用）；查不到（未登录 / Unreadable）→ null。
+     * 线性扫账号列表——本机账号个位数，成本可忽略；不读「活跃账户」，切号安全。
+     */
+    suspend fun accountKeyForGameUid(gameUid: String): String? {
+        for (key in credentialStore.savedAccountKeys()) {
+            when (val state = credentialStore.loadState(key)) {
+                is CredentialState.Ok -> if (state.credential.gameUid == gameUid) return key
+                else -> {}
+            }
+        }
+        return null
     }
 
     /**
@@ -538,35 +706,33 @@ class AuthManager(
      *
      * 🔴 失败**如何**告诉调用方（R12A10 / M4）：`credentialProvider` 的可空返回签名已被
      * 各客户端构造点与 `GatewayClient` 冻结（改签名会牵动禁改区 `ui` 目录），所以本访问器用
-     * **抛出** [UgcCredentialUnavailableException]（携带 [UgcCredentialFailure]）来表达「三种事实」，
-     * 由 `GatewayClient` 就地翻译成三种不同的脱敏标记串 ⇒ UI 据此分档。
-     * 无凭据 / 缺 uid / 缺 region → [UgcCredentialFailure.NoCredential]（引导登录，行为不变）；
-     * 换取失败 → [UgcCredentialFailure.RefreshFailed]（旧凭据未动、登录态仍在 ⇒ **不得**引导扫码）；
-     * 落盘失败 → [UgcCredentialFailure.PersistFailed]（save 失败会清理该账户 ⇒ 不谎报存活，独立文案）。
-     * 本访问器仍声明可空返回以不破坏签名；实际失败一律走抛出。
+     * **抛出** [UgcCredentialUnavailableException]（携带 [UgcCredentialFailure]）来表达失败，
+     * 由 `GatewayClient` 就地翻译成脱敏标记串 ⇒ UI 据此分档。
+     *
+     * 🔴 2026-10-25 审计 A4 重构：token 与 uid/region 必须**同源同账号**。旧实现 token 取自
+     * 续期时点的活跃账号、uid/region 取自第二次 `currentRecord()`，切号窗口内两段可能错配
+     * （A 的 token + B 的 uid 发往网关）。现改为：快照一条记录 → [ensureFreshTokenFor] 定向
+     * 为**这条记录的 accountKey** 续期 → uid/region 取同一条记录；`onInvalid` 也定向作废同一条
+     * （[invalidateUgcTokenFor]），不再作废「此刻活跃」的无关账号。中途切号时续期目标不变，
+     * 交付的凭据依然是快照那条账号自己的 —— 调用方（同步链路）的活跃键护栏照常兜底。
      */
     val ugcCallCredential: suspend () -> UgcCallCredential?
         get() = credential@{
-            val fresh = ensureFreshTokenDetailed()
-            if (fresh is FreshToken.Failed) {
-                throw UgcCredentialUnavailableException(fresh.reason)
-            }
-            val token = (fresh as FreshToken.Ok).token
             val record = currentRecord()
                 ?: throw UgcCredentialUnavailableException(UgcCredentialFailure.NoCredential)
             val uid = record.gameUid?.takeIf { it.isNotBlank() }
                 ?: throw UgcCredentialUnavailableException(UgcCredentialFailure.NoCredential)
             val region = record.region?.takeIf { it.isNotBlank() }
                 ?: throw UgcCredentialUnavailableException(UgcCredentialFailure.NoCredential)
-            // 自愈通路（R12A4）：token 与「作废它的能力」必须同源交付。网关只能凭响应内容判断
-            // 「官方认得这条 token 但不当它是有效的」，而能不能就地重签只有本类知道 ——
-            // 把回调挂在凭据上，就沿**已经接好的** credentialProvider 线传到网关，
-            // 装配点与 4 个子类都不用改（`GatewayClient` 是在子类内部 new 的，手上没有 AuthManager）。
+            val token = when (val renewal = ensureFreshTokenFor(record.accountKey)) {
+                is UgcRenewal.Ok -> renewal.token
+                is UgcRenewal.Failed -> throw UgcCredentialUnavailableException(renewal.reason)
+            }
             UgcCallCredential(
                 token = token,
                 uid = uid,
                 region = region,
-                onInvalid = { invalidateUgcToken() },
+                onInvalid = { invalidateUgcTokenFor(record.accountKey) },
             )
         }
 
@@ -699,6 +865,17 @@ class AuthManager(
     /** 角色发现结果：原神角色 UID + 所在区服。 */
     private data class Role(val gameUid: String, val region: String)
 
+    /** 角色发现的三态结论（2026-10-25 审计 A5）：官方明确「没角色」≠ 这次没连上，不得混同。 */
+    private sealed class RoleLookup {
+        class Found(val role: Role) : RoleLookup()
+
+        /** 官方给出非成功答复 / 列表为空 / 响应形状异常：按「未发现角色」处理。 */
+        object Missing : RoleLookup()
+
+        /** 网络/解析失败：没连上 ≠ 没角色，按网络失败处理（不引导无谓重扫）。 */
+        object Unreachable : RoleLookup()
+    }
+
     /**
      * 发现「与凭据同账号」的原神角色。
      *
@@ -710,15 +887,19 @@ class AuthManager(
      * 该接口的可用凭证组合已被实测钉死为 `ltoken+ltuid`（V1）或 `ltoken_v2+ltmid_v2`（V2），
      * 匿名对照返回 `-100`（有鉴别力）；派生路径 `stoken → getLTokenBySToken` 同样实测 rc=0。
      *
-     * 取不到时返回 null，由调用方如实报错；**绝不猜、绝不退回 account_id**。
+     * 三态返回（A5）：只有 [RoleLookup.Missing] 才允许 login() 报「未发现角色」；
+     * [RoleLookup.Unreachable]（网络/解析失败）必须如实按网络失败报 —— 旧实现把两者塌成一个 null，
+     * 断网登录会被误导成「该账号没有角色（协议变更）」而反复重扫。
      */
     private suspend fun discoverRole(
         stokenCookie: String?,
         cookieString: String?,
         accountId: String?,
         preferredRegion: String,
-    ): Role? {
-        val cookie = roleDiscoveryCookie(stokenCookie, cookieString, accountId) ?: return null
+    ): RoleLookup {
+        val cookie = roleDiscoveryCookie(stokenCookie, cookieString, accountId)
+            // 无可用 cookie 属「本机没有可用输入」：维持旧「未发现角色」口径（由 login() 报错）。
+            ?: return RoleLookup.Missing
         return try {
             val root = http.getJson(
                 AuthHttp.HOST_TAKUMI,
@@ -726,8 +907,8 @@ class AuthManager(
                 query = mapOf("game_biz" to GAME_BIZ),
                 headers = takumiHeaders(CLIENT_TYPE_APP, cookie, withDs = true),
             )
-            if (root.intOf("retcode") != 0) return null
-            val list = root.objOf("data")?.get("list") as? JsonArray ?: return null
+            if (root.intOf("retcode") != 0) return RoleLookup.Missing
+            val list = root.objOf("data")?.get("list") as? JsonArray ?: return RoleLookup.Missing
             val roles = list.mapNotNull { it as? JsonObject }
                 .filter { it.stringOf("game_biz") == GAME_BIZ }
                 .mapNotNull { obj ->
@@ -736,12 +917,14 @@ class AuthManager(
                     Role(uid, region)
                 }
             // 优先官方默认服，其次任一角色（渠道服账号只绑 cn_qd01 时也能登进去）。
-            roles.firstOrNull { it.region == preferredRegion } ?: roles.firstOrNull()
+            roles.firstOrNull { it.region == preferredRegion }?.let { RoleLookup.Found(it) }
+                ?: roles.firstOrNull()?.let { RoleLookup.Found(it) }
+                ?: RoleLookup.Missing
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // 网络/解析失败一律返回 null，由 login() 如实报错，不在此处吞成「没角色」。
-            null
+            // 网络/解析失败 ≠「没角色」：如实按网络失败上报（A5）。
+            RoleLookup.Unreachable
         }
     }
 
@@ -819,76 +1002,6 @@ class AuthManager(
     }
 
     /**
-     * `stoken → ltoken_v2`（§8.38 A 实测：`rc=0`、`v2_` 前缀、104 字符）。
-     *
-     * `POST passport-api.mihoyo.com/account/ma-cn-session/app/exchange`
-     * 头 `x-rpc-app_id: bll8iq97cem8` + `x-rpc-client_type: 3`；
-     * 体 `{"mid":…,"dst_token_type":2,"src_token":{"token_type":1,"token":<stoken>}}`。
-     *
-     * 🔴 三条硬约束（缺一即 `-3001`）：
-     * ① `src_token.token_type` 必须 **1**（即 stoken 本身）；
-     * ② `app_id` 必须 **`bll8iq97cem8`**（游戏端的 `c76ync6mutq8` 不适用）；
-     * ③ `dst_token_type` 必须 **2**（`=1/3/5..12` 全部 `-3001`；`=4` 是 game token）。
-     */
-    private suspend fun deriveLTokenV2(stoken: String, mid: String): String? {
-        return try {
-            val body = buildJsonObject {
-                put("mid", mid)
-                put("dst_token_type", 2)
-                putJsonObject("src_token") {
-                    put("token_type", 1)
-                    put("token", stoken)
-                }
-            }
-            val root = http.postJson(
-                AuthHttp.HOST_PASSPORT_MIHOYO,
-                PATH_EXCHANGE,
-                body = body,
-                // 🔴 `x-rpc-client_type` 必须是 "3"（§8.38 A 的实参），不是 APP 登录用的 "2"。
-                headers = mapOf(
-                    "x-rpc-app_id" to APP_ID,
-                    "x-rpc-client_type" to EXCHANGE_CLIENT_TYPE,
-                ),
-            )
-            val rc = root.intOf("retcode")
-            if (rc != 0) {
-                ArcoLog.w(TAG, "ltoken_v2 exchange 失败 retcode=$rc")
-                return null
-            }
-            val data = root.objOf("data")
-            if (data == null) {
-                ArcoLog.w(TAG, "ltoken_v2 exchange rc=0 但无 data")
-                return null
-            }
-            // 诊断：只记「有哪些键、值是什么类型」，**绝不记值本身**。
-            val shape = data.entries.joinToString(",") { (k, v) ->
-                "$k=${v::class.simpleName}" + if (v is JsonObject) "(" + v.keys.joinToString("|") + ")" else ""
-            }
-            val flat = data.firstNonEmpty(*LTOKEN_KEYS)
-            if (flat != null) {
-                ArcoLog.i(TAG, "ltoken_v2 exchange 成功（扁平键）shape=$shape")
-                return flat
-            }
-            // 嵌套形态：data.token / data.token_v2 是对象，token 值在其内部。
-            for (key in listOf("token", "token_v2", "ltoken", "ltoken_v2")) {
-                val inner = data.objOf(key) ?: continue
-                val v = inner.firstNonEmpty("token", "token_value", "value", *LTOKEN_KEYS)
-                if (!v.isNullOrBlank()) {
-                    ArcoLog.i(TAG, "ltoken_v2 exchange 成功（嵌套 data.$key）shape=$shape")
-                    return v
-                }
-            }
-            ArcoLog.w(TAG, "ltoken_v2 exchange rc=0 但未找到 token 字段 shape=$shape")
-            null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ArcoLog.w(TAG, "ltoken_v2 exchange 异常 ${e.javaClass.simpleName}")
-            null
-        }
-    }
-
-    /**
      * 创作者中心（`api-micreator.mihoyo.com/kolugc_hch`）的 Cookie 头。
      *
      * 🔴 **真机穷尽实测钉死的结论（2026-10-03）** —— 该后台**只认 `cookie_token` + `account_id`**：
@@ -905,8 +1018,10 @@ class AuthManager(
      * **mid 名**（`account_mid_v2`），配 `account_id` 是**名字配错**。创作者中心要的恰恰是
      * **V1 的正确配对** `cookie_token`+`account_id`。
      *
-     * ✅ `cookie_token` 由 [deriveCookieToken]（`getCookieAccountInfoBySToken`）从 stoken 换出
-     * ⇒ **与 ugc_token 共用同一次 App 版扫码登录，无需为用户再加一次网页版登录**。
+     * ✅ `cookie_token` 由 [deriveCookieToken] 走现行 passport SDK 的 `app/exchange`
+     * （stoken + mid → V1 cookie_token + account_id）从 stoken 换出
+     * ⇒ **与 ugc_token 共用同一次 App 版扫码登录，无需为用户再加一次网页版登录、
+     * 也无需用户手工导出 cookie**。
      *
      * 派生结果按 `stokenCookie` 作键缓存：重新登录换 cookie ⇒ 键变 ⇒ 自动失效。
      *
@@ -956,17 +1071,22 @@ class AuthManager(
         try {
             val stoken = record.stoken?.takeIf { it.isNotBlank() }
                 ?: QrLoginSession.extractCookieValue(stokenCookie, "stoken")
-            val accountId = record.accountId?.takeIf { it.isNotBlank() }
+            // 现行 exchange 端点要的是 mid（扫码响应 user_info.mid），不是 account_id。
+            // 五字段 stoken cookie 里 mid 与 account_mid_v2 同值，两个名字都收，兼容历史批次。
+            val mid = QrLoginSession.extractCookieValue(stokenCookie, "mid")
+                ?: QrLoginSession.extractCookieValue(stokenCookie, "account_mid_v2")
+            val fallbackAccountId = record.accountId?.takeIf { it.isNotBlank() }
                 ?: QrLoginSession.extractCookieValue(stokenCookie, "stuid")
-            val cookieToken = if (stoken == null || accountId == null) {
-                // 缺派生入参（历史凭据没存 stoken / account_id）：这是「本机没有可用于该层的输入」，
+            val cookieToken = if (stoken == null || mid == null) {
+                // 缺派生入参（历史凭据没存 stoken / mid）：这是「本机没有可用于该层的输入」，
                 // 不是「官方不给」⇒ Absent，不阻断。
                 DerivedLayerValue(null, DerivationVerdict.Absent)
             } else {
-                deriveCookieToken(stokenCookie, stoken, accountId)
+                deriveCookieToken(stoken, mid, fallbackAccountId)
             }
             verdict = cookieToken.verdict
-            result = cookieToken.value?.let { "cookie_token=$it; account_id=$accountId" }
+            // parse 出来的已是完整 V1 Cookie（服务端回的 aid 优先于本地旧值），不再自行拼装。
+            result = cookieToken.value
             if (result != null) {
                 creatorCookieCache = stokenCookie to result
                 // 只记「派成没派成」这一布尔事实，不含 cookie_token / account_id 值。
@@ -984,24 +1104,42 @@ class AuthManager(
     }
 
     /**
-     * `stoken → cookie_token`（§8.37 E2 实测：40 字符）。
-     * `GET api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken`，
-     * query `stoken`+`uid`，Cookie 必须 5 字段齐全。
+     * `stoken + mid → V1 cookie_token`（现行 passport SDK 链路，真机实测 rc=0）。
+     *
+     * ```
+     * POST passport-api.mihoyo.com/account/ma-cn-session/app/exchange
+     * body = {"dst_token_type":4,"src_token":{"token":"<stoken>","token_type":1},"mid":"<mid>"}
+     * DS   = DsSigner.ds2Passport(body.toString())
+     * ```
+     *
+     * 🔴 这是**只读换票**，不改变玩家状态；响应里的 `user_info` 含敏感字段，本方法只取
+     * `data.token.token` 与 `data.user_info.aid`（见 [parseCookieTokenExchange]），不记录响应原文。
+     * 旧端点 `getCookieAccountInfoBySToken?stoken=&uid=` 已实测恒定 `-464`，不再调用。
      *
      * 返回 [DerivedLayerValue]（理由同 [deriveLToken]）：派生失败的**类别**是 R16 N4 强制态的唯一依据，
-     * 不能再塌成一个 `null`。
+     * 不能再塌成一个 `null`。成功时 [DerivedLayerValue.value] 是**完整**的
+     * `cookie_token=<v>; account_id=<aid>`，调用方不得再自行拼装。
      */
     private suspend fun deriveCookieToken(
-        stokenCookie: String,
         stoken: String,
-        uid: String,
+        mid: String,
+        fallbackAccountId: String?,
     ): DerivedLayerValue = try {
-        val rawQuery = "stoken=${enc(stoken)}&uid=$uid"
-        val root = http.getJsonRawQuery(
-            AuthHttp.HOST_TAKUMI,
-            PATH_COOKIE_TOKEN,
-            rawQuery,
-            mapOf("Cookie" to stokenCookie),
+        val body = buildCookieTokenExchangeBody(stoken, mid)
+        val headers = LinkedHashMap<String, String>(8)
+        headers["x-rpc-app_id"] = APP_ID
+        headers["x-rpc-client_type"] = CLIENT_TYPE_APP
+        headers["x-rpc-app_version"] = APP_VERSION
+        headers["x-rpc-sdk_version"] = "2.44.0"
+        headers["x-rpc-account_version"] = "2.44.0"
+        headers["x-rpc-game_biz"] = "bbs_cn"
+        // 签名覆盖的就是 http.postJson 将发出的那段 body 原文（同一 JsonObject.toString()）。
+        headers["DS"] = DsSigner.ds2Passport(body)
+        val root = http.postJsonWithRawBody(
+            AuthHttp.HOST_PASSPORT_MIHOYO,
+            PATH_EXCHANGE_COOKIE_TOKEN,
+            body,
+            headers,
         )
         val retcode = root.intOf("retcode")
         when {
@@ -1015,9 +1153,9 @@ class AuthManager(
                 DerivedLayerValue(null, DerivationVerdict.Transient)
             }
             else -> {
-                val value = root.objOf("data")?.firstNonEmpty("cookie_token", "cookie_token_v2")
+                val value = parseCookieTokenExchange(root, fallbackAccountId)
                 if (value.isNullOrBlank()) {
-                    ArcoLog.w(TAG, "cookie_token 派生：rc=0 但未取到 cookie_token 字段")
+                    ArcoLog.w(TAG, "cookie_token 派生：rc=0 但未取到可用的 V1 Cookie")
                     DerivedLayerValue(null, DerivationVerdict.Transient)
                 } else DerivedLayerValue(value, DerivationVerdict.Derived)
             }
@@ -1034,84 +1172,6 @@ class AuthManager(
     } catch (e: Exception) {
         ArcoLog.w(TAG, "cookie_token 派生异常 ${e.javaClass.simpleName}")
         DerivedLayerValue(null, DerivationVerdict.Transient)
-    }
-
-    /**
-     * 【创作者中心鉴权可行性调查】返回可尝试的 Cookie 候选，**按优先级排序**。
-     *
-     * 🔴 背景：真机实测已证明 **V1 `ltoken`+`ltuid` 被 `api-micreator.mihoyo.com` 拒绝**
-     * （`creator/homepage` → `retcode=-100 未登录`）。文档的凭据实验只测过 Chrome 抓的
-     * **完整网页 cookie 串**（含 `cookie_token_v2`），且其「仅 `ltoken_v2`+`ltuid_v2`」那一格
-     * **用错了配对名** —— 按 §3.6++ 的规律，**V2 必须配 `ltmid_v2`，不是 `ltuid_v2`**，
-     * 所以那个 `-100` 不能作为「V2 也不行」的证据。
-     *
-     * 本函数只做**凭据派生与拼装**（全部只读换取），不枚举端点；
-     * 由 [MicreatorProbe] 对**同一个** `creator/homepage` 逐个试，命中即止。
-     *
-     * 返回 `(标签, cookie 串)` 列表；派生失败的候选直接跳过（不伪造）。
-     */
-    suspend fun creatorCookieCandidates(): List<Pair<String, String>> {
-        val record = currentRecord() ?: return emptyList()
-        val stokenCookie = record.stokenCookie?.takeIf { it.isNotBlank() } ?: return emptyList()
-        val stoken = record.stoken?.takeIf { it.isNotBlank() }
-            ?: QrLoginSession.extractCookieValue(stokenCookie, "stoken")
-        val mid = QrLoginSession.extractCookieValue(stokenCookie, "mid")
-        val stuid = record.accountId?.takeIf { it.isNotBlank() }
-            ?: QrLoginSession.extractCookieValue(stokenCookie, "stuid")
-
-        val out = ArrayList<Pair<String, String>>(4)
-
-        // A：原始 5 字段 stoken cookie 原样发（零派生成本；kolugc_hch 是否认 stoken 未知）
-        out += "A-stoken5" to stokenCookie
-
-        // B：V1 `ltoken` + `ltuid`（**已实测被拒**，保留作对照，不再单独期待成功）
-        val ltoken = deriveLToken(stokenCookie).value
-        if (!ltoken.isNullOrBlank() && !stuid.isNullOrBlank()) {
-            out += "B-v1-ltoken+ltuid" to "ltoken=$ltoken; ltuid=$stuid"
-        }
-
-        // C：V2 `ltoken_v2` + `ltmid_v2`（**正确配对**，文档从未测过 → 最高期待）
-        if (!stoken.isNullOrBlank() && !mid.isNullOrBlank()) {
-            val ltokenV2 = deriveLTokenV2(stoken, mid)
-            if (!ltokenV2.isNullOrBlank()) {
-                out += "C-v2-ltoken_v2+ltmid_v2" to "ltoken_v2=$ltokenV2; ltmid_v2=$mid"
-            }
-        }
-
-        // D：V1 双件 + stoken cookie 里的 mid/account_id（网页系「多 cookie 协同」假设）
-        if (!ltoken.isNullOrBlank() && !stuid.isNullOrBlank() && !mid.isNullOrBlank()) {
-            out += "D-v1+mid" to "ltoken=$ltoken; ltuid=$stuid; ltmid_v2=$mid; account_id=$stuid"
-        }
-
-        // E/F/G：V1 `cookie_token` 家族（§3.6++ 的 V1 正确配对，文档从未测过 E）
-        val cookieToken = if (!stoken.isNullOrBlank() && !stuid.isNullOrBlank()) {
-            deriveCookieToken(stokenCookie, stoken, stuid).value
-        } else {
-            null
-        }
-        if (!cookieToken.isNullOrBlank() && !stuid.isNullOrBlank()) {
-            out += "E-ct+account_id" to "cookie_token=$cookieToken; account_id=$stuid"
-            if (!ltoken.isNullOrBlank()) {
-                out += "F-v1全量" to
-                    "ltoken=$ltoken; ltuid=$stuid; cookie_token=$cookieToken; account_id=$stuid"
-                out += "G-超集" to buildString {
-                    append("ltoken=").append(ltoken)
-                    append("; ltuid=").append(stuid)
-                    append("; cookie_token=").append(cookieToken)
-                    append("; account_id=").append(stuid)
-                    if (!mid.isNullOrBlank()) append("; mid=").append(mid)
-                    if (!stuid.isNullOrBlank()) append("; stuid=").append(stuid)
-                }
-            }
-        }
-
-        ArcoLog.i(
-            TAG,
-            "creatorCookieCandidates: 候选=${out.size} " +
-                "stokenCookie=${!stokenCookie.isNullOrBlank()} stoken=${!stoken.isNullOrBlank()} " +
-                "mid=${!mid.isNullOrBlank()} stuid=${!stuid.isNullOrBlank()} ltoken=${!ltoken.isNullOrBlank()}",
-        )
-        return out
     }
 
     private data class Exchanged(
@@ -1263,9 +1323,10 @@ data class CreatorCallCredential(
     val gameUid: String,
     val region: String,
 ) {
+    // 2026-10-31 用户裁决：UID 非隐私，日志面明文；cookie 凭据仍长度化（红线不变）。
     override fun toString(): String =
         "CreatorCallCredential(cookie=${if (cookie.isEmpty()) "未设置" else "已设置(${cookie.length}位)"}, " +
-            "gameUid=${StoredCredential.maskUid(gameUid)}, region=$region)"
+            "gameUid=$gameUid, region=$region)"
 }
 
 /**
@@ -1279,16 +1340,18 @@ data class UgcCallCredential(
     val uid: String,
     val region: String,
     /**
-     * 「官方回应里带着 token 失效信号」时由网关调用：作废本条 [token] 所属的缓存凭据，
-     * 使下一次取凭据走纯服务端重签（实现见 [AuthManager.invalidateUgcToken]）。
+ * 「官方回应里带着 token 失效信号」时由网关调用：作废本条 [token] 所属的缓存凭据，
+ * 使下一次取凭据走纯服务端重签（实现见 [AuthManager.invalidateUgcTokenFor] —— 2026-10-25 审计 A4
+ * 起按凭据快照的 accountKey **定向**作废，不再作废「此刻活跃」的无关账号）。
      * 返回值 = 是否真的改变了状态；false ⇒ 调用方**不得**重试（重试拿到的还是同一条被拒的 token）。
      * 默认 no-op ⇒ 不经 [AuthManager.ugcCallCredential] 铸造的凭据（伪造/测试）保持原语义。
      */
     val onInvalid: suspend () -> Boolean = { false },
 ) {
+    // 2026-10-31 用户裁决：UID 非隐私，日志面明文；token 凭据仍长度化（红线不变）。
     override fun toString(): String =
         "UgcCallCredential(token=${if (token.isEmpty()) "未设置" else "已设置(${token.length}位)"}, " +
-            "uid=${StoredCredential.maskUid(uid)}, region=$region)"
+            "uid=$uid, region=$region)"
 }
 
 /**
@@ -1301,6 +1364,18 @@ data class UgcCallCredential(
  * 故不谎报「登录态仍在」）。枚举名与任何凭据内容无关，可安全出现在异常 message 里（不含明文）。
  */
 enum class UgcCredentialFailure { NoCredential, RefreshFailed, PersistFailed }
+
+/**
+ * 定向续期（[AuthManager.ensureFreshTokenFor]）的结论（2026-10-25 审计 D2/A4）。
+ *
+ * [Failed.explicitRejection] = 官方**明确**给出的非成功结论（retcode≠0 / 凭据类错误码 / HTTP 401·403），
+ * 与「网络抖动、超时」区分开 —— 同步自愈路径据此分流：显式拒绝才允许引导重扫，
+ * 网络失败必须落回「可重试」，绝不因单次网络失败把健康账号甩回扫码墙（R16 N4 红线）。
+ */
+sealed class UgcRenewal {
+    class Ok(val token: String) : UgcRenewal()
+    class Failed(val reason: UgcCredentialFailure, val explicitRejection: Boolean) : UgcRenewal()
+}
 
 /**
  * 单层凭据派生的结论（R16 N4）。四档**不可合并**：把 [Transient] 与 [Rejected] 塌成一档，

@@ -63,8 +63,36 @@ class AuthHttp {
          */
         const val HOST_PASSPORT_MIHOYO = "passport-api.mihoyo.com"
 
-        private val ALLOWED_HOSTS =
-            setOf(HOST_PASSPORT, HOST_PASSPORT_MIHOYO, HOST_TAKUMI, HOST_TAKUMI_RECORD, HOST_UGC_API)
+        /**
+         * 原神**赛事域**只读主机（头像下载工具 · 大世界通道，2026-10-25 实测）。
+         * 用途只有一个：`event/geniusinvokationtcg/other_home_page` —— 查任意玩家的
+         * 大世界资料头像（`page_info.avatar_url`）。需要 badge login 换来的 `e_hk4e_token` cookie，
+         * 纯 GET、不做任何写操作。
+         */
+        const val HOST_HK4E_EVENT = "hk4e-api.mihoyo.com"
+
+        /**
+         * 千星头像 CDN（头像下载工具 · 千星通道）。`creator/home_info` 的 `avatarFullKey`
+         * 拼成 `https://<本主机>/<key>` 即原图，**公开无鉴权**（spec §2.7 / D-18 既有口径）。
+         */
+        const val HOST_AVATAR_CDN = "cngf01-picture-download.yuanshen.com"
+
+        /**
+         * 大世界头像镜像 CDN（头像下载工具）。赛事域 `avatar_url` 指向本主机
+         * （hk4e item_icon 静态资源，公开无鉴权）；镜像懒加载，可能先 404 后 200 ⇒ 下载需带重试。
+         */
+        const val HOST_WEBSTATIC = "act-webstatic.mihoyo.com"
+
+        private val ALLOWED_HOSTS = setOf(
+            HOST_PASSPORT,
+            HOST_PASSPORT_MIHOYO,
+            HOST_TAKUMI,
+            HOST_TAKUMI_RECORD,
+            HOST_UGC_API,
+            HOST_HK4E_EVENT,
+            HOST_AVATAR_CDN,
+            HOST_WEBSTATIC,
+        )
 
         private const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
         private const val USER_AGENT = "Arco/0.1 (Android; read-only auth)"
@@ -78,6 +106,15 @@ class AuthHttp {
          */
         private const val MAX_BODY_BYTES = 1L * 1024 * 1024
         private const val BODY_CHUNK_BYTES = 8192
+
+        /**
+         * 图片下载（头像下载工具 `getBytes`）的响应体上限。
+         *
+         * 与 [MAX_BODY_BYTES] 分开定档：头像原图（大世界 item_icon 镜像实测 ~118 KB PNG、
+         * 千星头像 CDN 同量级）远小于此值，8 MiB 已留两个数量级余量；
+         * 官方头像不可能更大，超限只可能是异常响应，绝不继续往内存里读。
+         */
+        const val MAX_IMAGE_BYTES = 8L * 1024 * 1024
 
         // 节流状态挂在 companion：进程级唯一，才能让类文档宣称的「全局串行 + 最小间隔」成立。
         // 只在 [throttleMutex] 临界区内读写 [lastRequestAtNs]，因此不需要额外的可见性修饰。
@@ -128,6 +165,20 @@ class AuthHttp {
     ): JsonObject = request(host, path, "POST", body?.toString(), headers)
 
     /**
+     * POST **原始 JSON 字符串**：[body] 原样发出，不再经 [JsonObject] 重新序列化。
+     *
+     * 存在的唯一理由：passport SDK 的 `app/exchange` 用 DS 覆盖 body 原文，
+     * 签名输入与实际请求必须逐字符一致；若先把字符串解析成 [JsonObject] 再 toString()，
+     * 键序/转义的微小差异都会让签名校验失败。主机白名单、节流与脱敏与普通 POST 完全相同。
+     */
+    suspend fun postJsonWithRawBody(
+        host: String,
+        path: String,
+        body: String,
+        headers: Map<String, String> = emptyMap(),
+    ): JsonObject = request(host, path, "POST", body, headers)
+
+    /**
      * POST JSON 并同时返回响应头（用于 queryQRLoginStatus 等凭据在 Set-Cookie 里的端点）。
      * [body] 为 null 时发送空 body。
      */
@@ -160,6 +211,40 @@ class AuthHttp {
         rawQuery: String,
         headers: Map<String, String> = emptyMap(),
     ): JsonObject = execute(host, path, "GET", null, headers, rawQuery = rawQuery).json
+
+    /**
+     * GET **二进制**响应体（头像下载工具用）：图片字节。
+     *
+     * 与 JSON 入口共用同一套约束：全局 Mutex 串行 + 500ms 节流 + 禁重定向 + 主机白名单，
+     * 响应体上限为 [MAX_IMAGE_BYTES]（见其注释，与 JSON 路径的 [MAX_BODY_BYTES] 分开定档）。
+     * 非白名单主机 / 重定向 / 非 2xx / 超限一律抛 [AuthException]（消息已脱敏）。
+     */
+    suspend fun getBytes(
+        host: String,
+        path: String,
+        headers: Map<String, String> = emptyMap(),
+    ): ByteArray = throttleMutex.withLock {
+        try {
+            // URL 构造落在本 try 内的理由与 [execute] 相同：白名单校验异常要收敛成固定类别。
+            val url = buildUrl(host, path)
+            val wait = THROTTLE_MS - (System.nanoTime() - lastRequestAtNs) / 1_000_000L
+            if (lastRequestAtNs != 0L && wait > 0) delay(wait)
+            lastRequestAtNs = System.nanoTime()
+            val builder = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                // 图片不是 JSON：Accept 显式放开，不沿用 JSON 入口的 application/json。
+                .header("Accept", "*/*")
+            headers.forEach { (k, v) -> builder.header(k, v) }
+            withContext(Dispatchers.IO) { sendBounded(builder.build(), MAX_IMAGE_BYTES).first }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AuthException) {
+            throw e
+        } catch (e: Exception) {
+            throw AuthException(AuthErrorCode.NETWORK_FAILED, sanitize(e))
+        }
+    }
 
     /** 拼官方 URL；只接受白名单 host，其他一律拒绝。 */
     fun buildUrl(
@@ -307,12 +392,25 @@ class AuthHttp {
     }
 
     /**
-     * 发送请求并返回响应体文本 + 响应头。
+     * 发送请求并返回响应体文本 + 响应头（JSON 路径专用包装）。
      *
      * 响应头以 `Map<String, List<String>>` 形式返回：同名头（如多次 Set-Cookie）保留全部值，
      * key 大小写保留原始形式。供 [QrLoginSession] 从 Set-Cookie 中提取凭据。
      */
     private fun sendFull(request: Request): Pair<String, Map<String, List<String>>> {
+        val (bytes, headers) = sendBounded(request, MAX_BODY_BYTES)
+        return String(bytes, Charsets.UTF_8) to headers
+    }
+
+    /**
+     * [sendFull] 的有界字节版本：读响应体原始字节（上限 [maxBytes]）。
+     * JSON 路径经 [sendFull] 传 [MAX_BODY_BYTES] 后 UTF-8 解码，行为与单一定档时逐字一致；
+     * 图片路径（[getBytes]）传 [MAX_IMAGE_BYTES] 原样取字节。
+     */
+    private fun sendBounded(
+        request: Request,
+        maxBytes: Long,
+    ): Pair<ByteArray, Map<String, List<String>>> {
         client.newCall(request).execute().use { response ->
             // 请求前与响应后也校验 host：即使底层被替换成会重定向的实现也不能越出白名单。
             val requestHost = request.url.host
@@ -333,22 +431,22 @@ class AuthHttp {
             for (name in response.headers.names()) {
                 headersMap[name] = response.headers.values(name)
             }
-            val text = response.body?.let { readBounded(it) }
+            val bytes = response.body?.let { readBounded(it, maxBytes) }
                 ?: throw AuthException(AuthErrorCode.NETWORK_FAILED, "空响应")
-            return text to headersMap
+            return bytes to headersMap
         }
     }
 
     /**
-     * 限长读取响应体；超过 [MAX_BODY_BYTES] 立即失败，绝不把超大响应整体读进内存。
+     * 限长读取响应体；超过 [maxBytes] 立即失败，绝不把超大响应整体读进内存。
      *
      * 不用 `ResponseBody.string()`：它会一次性物化整个响应体，超大 body 直接打爆内存。
-     * 越界时抛异常而不是静默截断：截断得到的是残缺 JSON，会被上层误判成「协议变更」，
+     * 越界时抛异常而不是静默截断：截断得到的是残缺内容，会被上层误判成「协议变更」，
      * 明确失败才诚实。异常消息为固定短语，不含长度、URL 或任何响应内容。
      */
-    private fun readBounded(body: ResponseBody): String {
+    private fun readBounded(body: ResponseBody, maxBytes: Long): ByteArray {
         val declared = body.contentLength()
-        if (declared != -1L && declared > MAX_BODY_BYTES) {
+        if (declared != -1L && declared > maxBytes) {
             throw AuthException(AuthErrorCode.NETWORK_FAILED, "响应体超过大小上限")
         }
         val out = ByteArrayOutputStream()
@@ -359,12 +457,12 @@ class AuthHttp {
             val read = input.read(chunk)
             if (read == -1) break
             total += read.toLong()
-            if (total > MAX_BODY_BYTES) {
+            if (total > maxBytes) {
                 throw AuthException(AuthErrorCode.NETWORK_FAILED, "响应体超过大小上限")
             }
             out.write(chunk, 0, read)
         }
-        return String(out.toByteArray(), Charsets.UTF_8)
+        return out.toByteArray()
     }
 
     /** 只保留类别，绝不带上 message / URL / 响应体。 */

@@ -102,8 +102,9 @@ fun backupEnabledFromLegacyInterval(storedDays: Int?): Boolean {
 /**
  * 由「抓取前的本机最新对局时刻」推导本次云端下行水位。
  *
- * @param watermarkBeforeFetch **必须在任何本地写入之前**快照的 `local.maxPlayAt(gameUid)`：
- *   - `null` ⇒ 本次同步开始时本机一局都没有（重装 / 换机 / 新账号）⇒ 返回 `null` = **全量**；
+ * @param watermarkBeforeFetch **必须在任何本地写入之前**快照的 `local.maxOwnPlayAt(gameUid)`
+ *   （`source <> 'peer'` 的本人行；同玩占位行不参与）：
+ *   - `null` ⇒ 本次同步开始时本机**没有本人行**（重装 / 换机 / 新账号 / 只有 peer 行）⇒ 返回 `null` = **全量**；
  *   - 非 `null` ⇒ 返回 `watermark − overlapSec` = **增量**（含一段重叠窗，容忍另一设备补传略早的对局）。
  *
  * 🔴 **为什么这个函数必须存在、且参数必须叫「抓取前」**（2026-10-18 事故，规格 §5.6）：

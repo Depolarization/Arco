@@ -1,5 +1,27 @@
 package com.gimw.arco.data.cloud
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+/**
+ * 进程内的「回执已变更」信号。
+ *
+ * 🔴 为什么需要：[CloudResultStore] 的落盘实现在两平台都是**被动读**（SharedPreferences / Properties），
+ *    AppGate 若只在组合时 `snapshot()` 一次，后台上行成功/失败不会让「我的」页的云状态行更新；
+ *    反过来，用户在页面上看到的就是一条永不消失的旧失败。
+ * 🔴 单进程内用全局计数器即可：回执写入方（SyncOrchestrator）与读取方（AppGate）都在同一进程。
+ */
+object CloudResultEvents {
+    private val _changes = MutableStateFlow(0L)
+    val changes: Flow<Long> = _changes
+
+    fun notifyChanged() {
+        _changes.value += 1L
+    }
+}
+
 /**
  * 最近一次云上行结果的存储契约（W3c 平台边界，照 W3b `CredentialStore` 先例）。
  *
@@ -60,6 +82,15 @@ interface CloudResultStore {
 
     fun snapshot(gameUid: String): LastUpload?
 
+    /**
+     * 可观察回执：先发一次当前快照，之后每次 [record] / [recordSkipped] 都重新读盘并只在内容变化时发射。
+     *
+     * 默认实现依赖 [CloudResultEvents]（两平台落盘实现都会在写完后发信号）⇒ 平台实现不必各自接监听器。
+     * UI 侧据此把「后台上行结果」实时反映到云状态行，而不是靠 AppGate 的偶然重组刷新快照。
+     */
+    fun observe(gameUid: String): Flow<LastUpload?> =
+        CloudResultEvents.changes.map { snapshot(gameUid) }.distinctUntilChanged()
+
     companion object {
         /** 用户选了「永不」⇒ 本轮未走云端。 */
         const val MSG_SKIPPED_NEVER = "skipped_never"
@@ -74,9 +105,13 @@ interface CloudResultStore {
          */
         fun classifyFailure(message: String?): FailReason = when {
             message == CloudException.InvalidCredentials(null).message ||
-                message == CloudException.Unauthorized.message -> FailReason.Credentials
+                message == CloudException.Unauthorized.message ||
+                // v9 预检判死：本质同样是「重扫才有解」，归凭据类。
+                message == CloudException.GameLoginDead.message -> FailReason.Credentials
+            // v9 Transport 文案按「谁承压」分化：null = 网络侧；带状态码模板 = 服务端侧。
             message == CloudException.Transport(null).message -> FailReason.Network
-            message?.startsWith(CloudException.Transport(null).message ?: "") == true -> FailReason.Server
+            message == CloudException.Transport(0).message -> FailReason.Server
+            // v9 update_required 等新文案 → Other（message 原样透传展示）。
             else -> FailReason.Other
         }
     }

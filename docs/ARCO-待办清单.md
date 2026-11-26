@@ -12,6 +12,22 @@
 
 ---
 
+## 🧭 裁决（2026-11-16，用户明示，此后不再讨论）
+
+1. **放弃①类与③类网络用户**：
+   - ①类 = `supabase` 整域不可达（net-check B=1 / C=0 / S=0）；
+   - ③类 = 服务域被单独阻断（B=1 / C=1 / S=0，含 DNS 污染与 SNI/IP 层阻断）。
+   - 处置：**不修、不追、不加机制、不再作为待办**。客户端保留如实文案（检查网络/换网络重试），不做代理、
+     不做新域名、不做 CF Worker。②类（B=1/C=1/S=1，服务端上游超时）已由换票下放+三元组绑定治愈，不属本条。
+2. **Windows 版终止**：**1.0.5 是最后一个 Windows 版本**。此后不再构建、不再发布、不再验收、不再维护
+   Windows 包；`desktop` 源码与版本常量仅保留以维持测试与桌面调试试用，不构成交付承诺。
+   打包/发布文档（`ARCO-发版与分发标准流程.md`、`ARCO-版本与发布.md`）同步收敛为 Android 单一平台。
+3. **其余遗留项一律关闭**：T30 备份 v2（仅留 Bituin 评估结论）、T31 尾巴（B3b 日闸 / B4a / B5 / F5-UI）、
+   T32 复跑、T33-P2、T4、T7 观察等，全部标记「不值得关注」，不排期；
+   只有出现**生产实证**（真实数据损坏/真实客诉）才允许单独立项。
+
+---
+
 ## 🔴 必修
 
 ### T1 · 登录加固：凭据解密失败不得静默删除
@@ -77,7 +93,17 @@
   4. 补一个混口径不变量单测（`ReplicaMatchRepairPolicyTest`）：self 毫秒行 vs other 秒行 ⇒ 不判副本。
 - **验证**：造一个「同一 uid 同时有秒口径占位行与毫秒口径真实行」的库 → 触发一轮同步 →
   日志不出现「串号副本自愈：… 已清除」，行数不减。
-- **状态**：⏳ 未开始（本轮微调不动数据层行为，红线只在注释留痕）。
+- **状态**：✅ **已完成（2026-11-16，DB v7→v8）**：
+  1. **口径统一**：`PeerRepository.publicRowToMatchEntity` 的 `syncedAt` 由秒改毫秒；
+     `SyncOrchestrator`（startedMs）/ `CloudDataMapper`（nowMs）本就是毫秒 ⇒ 三个写入方同口径。
+     唯一口径声明落在 `ArcoConstants.EPOCH_SECONDS_CEILING` 注释（秒 < 1e11 ≤ 毫秒）。
+  2. **存量迁移**：`ArcoDatabase` version 7→8，`UPDATE matches SET syncedAt = syncedAt * 1000
+     WHERE syncedAt > 0 AND syncedAt < 1e11`（0 不放大；不重建表/不动索引，schema 与 v7 逐字一致）。
+  3. **永久防御**：`ReplicaMatchRepairPolicy.isReplicaCopy` 先判两侧口径，一边秒一边毫秒 ⇒ 直接 false
+     （宁漏修不误删）；导入迁移前旧备份（BackupModels 逐字段原样还原）不会重新引入误删。
+  4. **测试**：`ReplicaMatchRepairPolicyTest` 新增「混口径不可比 / 同毫秒方向判据」两条；
+     `PeerRepositoryTest` 改钉毫秒；`ArcoDatabaseDesktopTest` 新增真实迁移用例（秒×1000 / 毫秒不动 / 0 不动）。
+     `:shared:desktopTest` 目标类全绿。真机验证待随下一次装机冒烟（迁移只影响本地时间戳，不改展示）。
 
 ### T29 · 🔴 新赛季必须**运维手工种子**（2026-10-31 B2 加固引入的新前提）
 - **现状**：`arco_seasons` 的客户端写入已被 `arco_seasons_client_skip` BEFORE INSERT 触发器静默丢弃，
@@ -96,7 +122,15 @@
   所以每次游戏更新赛季，你必须**先手动往云端记一行**，不然：忘了记 ⇒ 玩家段位照算、但榜上没有他；
   记了但时间段写错（比如写成下周才开始）⇒ 更糟，他的云端分数会**一声不响地钉在起点**，界面不报错、日志不报错，
   你只会收到一句「排行榜分数不对」。所以种子的时候**时间段必须一起核**。
-- **状态**：⏳ 待办（7.1 现有数据不受影响；截止 = 7.2 开赛）。
+- **状态**：✅ **已闭环（2026-11-16 实测核对）**：7.2「覆音赛季」**已在云端正确种子且在赛期内**——
+  匿名调 `arco_ladder_season_status('7.2')` 返回 `season_found=true / season_is_ongoing=true /
+  visible_players=21 / current_season_key=7.2`；`arco_ladder_ranking('7.2')` 头名 5700 分
+  （`updated_at=2026-11-15`），说明窗口正确接收 7.2 对局、钳位在正常放分（若窗口错，分数会被钉在 base 附近）。
+  故不存在「漏种」与「窗口错」两种形态。
+  - 遗留为**纯运维纪律**（不再作为代码待办）：每次官方开新赛季，发布检查表执行
+    `arco_admin_upsert_season` 并核对 `whole_start/whole_end` 覆盖真实对局时刻；
+    巡检 SQL：`SELECT count(*) FROM arco_seasons WHERE whole_end > now();`
+  - 已写入《发版与分发标准流程》§10 检查清单。
 
 ### T30 · F2 备份格式 v2：用户口令 + 随机盐 + AAD + 导入摘要/上限（外部逆向报告的主结论）
 - **现状**：v1 是 `ARCOBK01` + 固定盐 + **硬编码口令** + PBKDF2 100k + **无 AAD**；`validateBackupPayload` 只判结构，不判来源 ⇒ 已被外部 PoC 造出可被接受的 `forged.bin`。
@@ -109,6 +143,18 @@
   **备份格式 v2 未做**：它要改加解密格式 + 用户口令交互 + 一条新的用户可见文案链，还要先定
   **密钥从哪来**（用户自填口令 vs 每账号一把云端绑定的 `backup_key`）——两个口径的取舍与建议已写进方案 §8-F2，
   需要单独一轮（含真机导入验证）。v1 仍可读、仍只写 v1。
+- **Bituin 容器复用评估（2026-11-16，只读调研）**：
+  - Bituin 的 `BTNBK01` 容器 = 64B 明文头（magic/版本/flags/16B 随机 salt/KDF 参数/算法 ID/时间/
+    `headerMAC`）+ 字典段 + 分块 AES-256-GCM（nonce 由 salt+块序号派生、末块标记）+ 明文 footer 目录 +
+    footer MAC；导入走单写事务、异常整体回滚（`BackupRepository.kt`）。
+  - 加密原语**自包含且可直接搬**：`BtnbkCrypto` 内含**手写 PBKDF2-HMAC-SHA256**（Android API 26 才有平台实现，
+    本工程 minSdk=24 同样需要）、AES-GCM 封装、header/block 三把子密钥派生（`BtnbkCrypto.kt:45-160`）。
+  - **容器本身不建议整体复用**：它是列式 IR + LevelSpec/关卡字典的结构（`BackupIr.kt` / `BtnbkBlockCodec.kt`），
+    与 Arco 的 `BackupModels`（账号/对局的 JSON 语义）不同构；强行映射的改造量 > 自建轻量信封。
+  - **结论**：T30-v2 若启动，复用 **PBKDF2 手写实现 + 随机容器盐 + header MAC + AES-GCM(带 AAD)**
+    四件原语，容器仍用 Arco 自己的「版本化 JSON 信封」；不搬 Bituin 的列式容器。
+    Bituin 另有一份 `ArcobkMigration`（ARCOBK01 → BTNBK01）可反向参考 v1 兼容读法。
+  - **处置**：按 2026-11-16 裁决，本项**不排期**（属「其余遗留项」）；评估结论留档即可。
 
 ### T31 · 加固后移：B3b 成本闸 / B4a 公开面窗口 RPC / B5 速率闸 / B6 导入闸改当前登录账号 / F4 日志脱敏 / F5 更新白名单
 - **现状**：方案 §7/§8 的 P1/P2 尾巴，10-31 那轮只落了 B7/B1/B1.5/B3a/B2/B4b + F1/F3。
@@ -139,7 +185,9 @@
     等于从 RPC 侧绕开了 B4b 刚关掉的「隐藏我」读路径；客户端 RPC 白名单里没有它，EXECUTE 却还发给 anon/authenticated。
     已 REVOKE anon/authenticated、只留 service_role/postgres（实测：authenticated ⇒ `42501 permission denied`，
     service_role ⇒ 正常返回）。同批把 B7 点名的触发器函数 `arco_level_stats_retention()` 的 authenticated EXECUTE 也收回。
-- **仍待做**（按「该先做哪个」排序，均**不是遗漏**，各条理由见回执 §13）：
+- 🔴 **2026-11-16 裁决：关闭，不排期。** 依据见文首「裁决」第 3 条：本单全部尾巴（B3b 日闸 / B4a / B5 /
+  F5-UI）属「不值得关注」，仅在出现生产实证时重新立项。历史理由与已备 SQL 保留原文供追溯。
+
   1. **F5 的 UI 那根线**：`UpdateUiState.Available.untrusted` → 对话框文案（要动 3 个 UI 文件 + `update_untrusted_body` 审批），
      以及 `force=true + untrusted` 的特判（现状会回落硬编码 releases 页，不至于只剩一个按钮）。
   2. **B3b 每日 2,000 行硬闸**：SQL 已备在 `.agent_work/hardening-2026-10-31-b3b.sql` 末尾，等允许真机冒烟的窗口。
@@ -148,7 +196,11 @@
   5. **审查 LOW 项**：`maskUid` 对 6 位 uid 只掩 2 位、白名单只比 host 不比路径、`androidTest` 里第二份 mask 实现
      —— 前两条是有意的取舍，第三条属测试代码重复，都不值得单独一轮。
 
+  ⇒ **上列 1–5 全部关闭，不排期**；本节不再产生待办。
+
 ### T32 · B3a 上线后**一周异常复核**（钳位收紧的观测窗口）
+- **状态**：✅ **已关闭（2026-11-16）**。观测窗口内出现过的唯一异常（UID183 云端分 1560 = 钳位上界）已于
+  v9.2 客户端修好（补报前先 `flushNow` 把登录态落盘），7.2 榜已恢复；按裁决不再单设复核待办。
 - **现状**：分数上限已从 `base ± 80×greatest(局数, 天数×60)` 收紧为 `base ± 80×赛季内云端局数`（2026-10-31 生产生效）。
 - **影响**：若某账号云端战绩严重滞后（上行一直失败/被节流），其**云端榜分数会被钳低**，而段位页是本地现算 ⇒ 两处不一致。
   纠正机制只有一条：`SyncOrchestrator` 在战绩落云成功后补报一次（2026-10-24 Task 1-B）。
@@ -201,6 +253,46 @@
   （高频开窗/切号/事件冷却/未见者首拉/节流计数/crash 空）另录于冒烟记录。
 - **遗留**：无（用户裁决：最终版不留尾巴）。既有独立项（T31-B4a 公开面时间窗 RPC、T25 syncedAt 单位）不在本单范围。
 - **状态**：✅ 已完成（2026-11-14，versionCode 61）。
+
+---
+
+### T35 · 云通道可用性加固：换票下放 + 三元组绑定 + 失败可见化（🔴 2026-11-15 落地，1.0.5/vc62 试行）
+
+- **背景**：三份 net-check 诊断 + 服务端取证（`ARCO-云通道可用性取证与加固-2026-11-15.md`）定性三层故障：
+  ①主根因=arco-auth→米哈游上游晚高峰超时（四窗口 0×401，全部 auth_fail=upstream_timeout，波及面>客诉 5 人）；
+  ②真·网络阻断（净检 C=0/S=0 类，服务端零记录）；③凭据类（近期 0 次）。用户四条指令裁决：
+  换票下放客户端 + 后端读前端遥测 + 错误如实可见化 + ②类按客户端修复；新增 CF 等域名=下策冻结。
+- **落地**：服务端 v9.1（三元组绑定表/遥测表+RPC/usage 带 code/build 闸代码就位未开）；客户端 1.0.5/vc62
+  （MihoyoPreflight 预检下放、GameLoginDead/UpdateRequired 异常、Transport 文案分化、短冷却 15s+自动重试、
+  ArcoDns DoH、CloudTelemetry/CloudDiagnostics、build 上报、Ladder 错误态动作文案、关于页云端诊断+私密 DNS 指引）。
+- **验证**：单测全绿（新增预检门槛/冷却分级/自动重试/build/update_required/诊断环）；真机 `2162f16c`：
+  双 mint（首验+**binding 零上游**）、拉榜、断网错误新文案、恢复、关于页诊断区、crash=0；
+  **部署后 25 分钟 8 个真实用户自动落绑定**（①类修复对 1.0.4 即时生效）。
+- **遗留**：
+  1. 🟡 **盐已切版本（2026-11-15 用户批准「自行寻找后恢复」）**：原盐 S0 经全量考古确认不可恢复——
+     终局扫描覆盖 git 全部历史对象、工作区、shell 历史、用户级目录共 **965,832 文件 / 158,567 候选，
+     零锚点命中**（旧版 APK/函数 bundle 均走 env 不嵌盐）。已生成新盐并经 **写入→运行时连续验证闭环**
+     恢复（uid 999999909 连续 2 次一致），新盐登记于 Windows 用户环境变量 `ARCO_USAGE_SALT`
+     （不入 git/日志）。新盐时代自 2026-11-15 起；旧窗口归因依赖
+     `.agent_work/ops/arco_salt_v1_uid_hash_mapping_snapshot.md`；日级 DAU/版本分布不受影响。
+  2. 🔴 **build 闸已开（ARCO_MIN_BUILD=62，2026-11-15 用户批准「开闸」）**：三路验证过
+     （无 build/61 → 503 `update_required`；62 → 过闸）+ 设备端到端（`verify ok (binding) build=62`）
+     + 生产日志已现旧版 503。🔴 **时间窗口依赖用户**：GitHub 更新清单（arco-update.json）与 1.0.5
+     APK 产物由用户自行发布（本轮 git 按兵不动）——发布前旧版用户云功能逐步失效且无更新可取。
+  3. ✅ T12 文案（私密 DNS 指引）2026-11-15 用户批准；其余照 §14.4。
+- **v9.2 追加修复（2026-11-15 晚，真机客诉「本地 1560 榜上 1100」）**：钳位窗口 = base ± 80×**服务端**该赛季局数，
+  账号切换的事件同步把上行排进 10min 窗口、主链路上报先于上行 ⇒ 服务端局数=0 ⇒ hi=lo=继承起点 ⇒ 上报被钳回；
+  用户在窗口内杀应用则对局永不上行、钳位永久锁死（UID183 实例：服务端 7.2 局数=0，榜行 1100，显示 patch 1560 排序 1100）。
+  修复 = `reportLadderScoresNow` 自愈补报前先 `UploadMerger.flushNow(uid)`（重查 pending，历史积压一起上行，
+  闭包内 Task 1-B 补报以新局数上报）。真机闭环：修复包安装后 183/7.2 榜行 1560、12 局上行、榜位第 12 名正确排序。
+- **发布（2026-11-15 用户批准「打包 Windows + 修改 GitHub 更新文件 + 推 1.0.5 双包强制更新」）**：
+  Windows 绿色包按 runbook（--offline + 三开关 + UTF-8 选项，2m10s）✓；清单 1.0.5/vc62/force 经
+  **Contents API 单文件直更** GitHub main（绕开本地 728 提交分叉与 workflow scope 限制——1.0.4 同模式）
+  + K1 分离签名双验（openssl Verified OK + JDK PASS）✓；Release v1.0.5 + 双包资产（APK 5,048,518B /
+  zip 72,538,866B）已上传 ✓；ghproxy 镜像字节与本地一致 ✓；jsDelivr 缓存窗口 5-12 分钟（≤24h，文档预期）；
+  Windows 启动冒烟 launcher Alive/Responding ✓；交付落 Desktop（apk/zip/解包目录/SHA256.txt）✓；
+  mapping-1.0.5.txt 已归档。本地 git 工作区仍未 commit（清单改动在 GitHub 侧，本地历史保持按兵不动）。
+- **状态**：✅ 施工/实测/开闸/盐切版本/v9.2 修复/1.0.5 双平台强制更新发布完成（2026-11-15）。
 
 ---
 
@@ -452,6 +544,50 @@
        --import-map supabase/functions/arco-auth/deno.json --no-verify-jwt`
   （PAT 只从环境变量 `SUPABASE_ACCESS_TOKEN` 读；`--use-api` 免 Docker，秒级完成。）
   ⚠️ 后续部署**一律用 CLI**，不要再用 MCP 的 `deploy_edge_function`（files 数组参数不稳）。
+
+### T36 · 1.0.5 分发回撤（防偷跑）+ 更新系统实施（🔴 2026-11-16 回撤、实施、**全量强制发布**均已完成）
+
+- **指令轨迹**：①清理已挂出的 1.0.5（清 jsDelivr）→网络实测→规划实施细节→完善报告；
+  ②（同日晚）「开始实施，完成后按真机文档推进测试；在我批准前不对外发布；减少夜间网络 IO；
+  完整撤包流程与自检方法写入文档」。
+- **回撤（全部走 API，未 push origin main）**：
+  1. 清单回滚至 1.0.4/59 原字节（本地存档对 K1 验签 Verified OK 后 PUT，commits 25b21752/a5bf26f2）；
+  2. Release v1.0.5 (id 446078737) 转 draft（资产保留，供替换重推；匿名侧全 404）；
+  3. build 闸关：`DELETE /secrets/{name}` 路由不存在（404）→ **`POST /secrets value:""`（201）关闸**，
+     probe 三点 ×2 轮无漂移；
+  4. 实测矩阵全绿（gh-proxy 直读=1.0.4、匿名 latest=v1.0.4、1.0.5 资产双代理穿透 404、
+     1.0.4 资产 206 存活、jsDelivr 交叉对验签失败自动跳过）。
+  - 🔴 **新事故形态**：jsDelivr purge 全 finished 但**源站索引卡死**（Fastly MISS 回源重填旧字节，
+    ≤12h 自愈）——purge 治不了源站；验证以 gh-proxy 直读 raw 为准。已入 runbook §8/§9。
+- **实施（用户批准后完成，详证=`ARCO-更新链路镜像与速度调研-2026-11-16.md` §7）**：
+  - UpdateApi 并行竞速（超时 5/8/30→3/5/10s，预算 4.5min→20-30s）+ fetchVerifiedManifests 全量候选；
+  - 择优 = publishedAt>versionCode>镜像顺序；🔴 **seenMax 水位纠偏推演为不可达死代码，砍掉**
+    （DB 停在 v7 零迁移）；
+  - 白名单扩容 +githubproxy.cc/ghfast.top（可点下载入口，信任面论证入 KDoc）；
+  - UpdateAsset schema 就位（本版不自动消费，应用内校验器立项待批）；
+  - ON_RESUME 补查（UpdateCheckPolicy ≥60s/≤3 次，验签失败不补）；
+  - 版本四处 1.0.5/**vc63**（versionName 按既定指示不变）；
+  - `:shared:desktopTest` 全绿（新增择优×3/补查×4/白名单正反例/签名适配）；
+  - 真机（K30）：覆盖安装保登录态、crash 0 字节、无弹窗判定正确、断网态如实报错、
+    **ON_RESUME 补查「检查中…」真机自证**；竞速成功路径真机复测待设备网络恢复；
+  - runbook §9 重写为**完整撤包手册**（逐命令流程+自检清单+历史案例）；
+    通用脚本 `.agent_work/ops/rollback_update.py`；发版后必须存档 json+sig 对（新纪律）。
+- **✅ 已发布（2026-11-16，全量强制更新，唯一带 `force:true` 的正式版）**：
+  1. 资产：从含 T25 的当前树**重切 vc63**（APK 5,048,518B / sha256 `dbf6fe37…8c2d`；Windows zip
+     72,560,895B / sha256 `22bd48fe…58a8`，最后一版），删除旧资产后重传，Release v1.0.5 (446078737) 转公开；
+  2. 清单：`versionCode=63 / force=true / publishedAt=2026-11-16T07:04:25Z / keyId=k1`，含 `assets[]`
+     指纹与镜像置前 links；K1 签名 `verify=true`；sig 先推、json 后推（commit `527b070`/`fbaf081`）；
+  3. 四镜像实测：jsDelivr / gh-proxy / ghfast / ghproxy 全部 `63 + verify=true`；APK 经 githubproxy.cc
+     完整下载哈希与本地一致；官方与两镜像 APK/zip `HEAD` 200 且长度精确；
+  4. 强更闸：`ARCO_MIN_BUILD=63` 已写（Management API 201），实测 build 59 ⇒ `503 update_required`，
+     build 63 ⇒ 过闸（假凭据 `401`）。
+  5. 未做：真机「检查更新→弹窗→下载」整链复测（需设备）；发布后 12h 内 jsDelivr 源站索引仍可能陈旧，
+     客户端靠 json/sig 同源对验签自动换镜像兜底。
+- 发布形态：维持 **1.0.5 就地替换 vc63**（未升 1.0.6）；dist 仓与应用内下载器仍不启动。
+- **2026-11-16 追加裁决**：Windows 版终止（1.0.5 为最后一版）⇒ 该 zip **已随本批重出并上传**（含 T25），
+  此后不再构建/发布；交付主线只做 Android APK。
+- ✅ **T25 重切已执行**：08:29 旧 vc63 产物作废；14:57/14:59 从当前树重出 Windows zip / APK（含 Room v8），
+  mapping 重新归档为 `mapping-1.0.5-code63-20261116-1459.txt`；清单 sha256 与发布资产逐字节对应。
 
 ### T3 · 关于页「检查更新」对非 200 一律显示「登录失效」
 - **现状**：客户端把任何非 200 都当鉴权失败，导致超时/503 也显示「登录失效」，误导用户去扫码。

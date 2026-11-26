@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Refresh
@@ -45,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
@@ -186,6 +189,23 @@ fun ArcoNavHost() {
                                 )
                             }
                         }
+                        // 扫码授权入口(2026-11-01):我的页标题栏最右侧,进入本地二维码文件扫码流程。
+                        if (baseRoute == ROUTE_MY) {
+                            val ctx = LocalContext.current
+                            IconButton(
+                                onClick = {
+                                    ctx.startActivity(
+                                        Intent(ctx, com.gimw.arco.ui.broker.ScanEntryActivity::class.java)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QrCodeScanner,
+                                    contentDescription = stringResource(Res.string.action_scan),
+                                )
+                            }
+                        }
                         // 🔴 天梯页没有全局 running 态可读，不加 enabled；重复点击由 VM 的 loading 单飞吸收。
                         if (baseRoute == ROUTE_LADDER) {
                             IconButton(onClick = { LadderRefreshBus.fire() }) {
@@ -269,12 +289,16 @@ fun ArcoNavHost() {
                         MyScreen { navController.navigate(ROUTE_ABOUT) }
                     }
                     // 🔴 2026-10-16 用户裁决：奇域详情页**暂不移植到 Windows 版**
-                    //    ⇒ `ui/screens/detail/**`、`data/detail/**`、`data/heat/**`、
-                    //       `data/gateway/{LevelHeatClient,CommentClient,StageDetailClient}.kt`、
-                    //       `MyHeatCard`、`DetailEntryRow` 全部**保留在 :app（不删、不入 shared）**，
+                    //    ⇒ `ui/screens/detail/**`、`data/detail/**`、
+                    //       `data/gateway/{CommentClient,StageDetailClient}.kt`、
+                    //       `DetailEntryRow` 全部**保留在 :app（不删、不入 shared）**，
                     //       本路由随之停用（Android 端入口此前已隐藏，此处无可达路径）。
-                    // 🔴 死代码纪律：这些文件一律不得移除；Windows 版将来要补该功能时，
-                    //    把上述文件移入 shared 源集 + 取消本注释 + 取消 HomeScreen/MyScreen 的入口注释即可。
+                    // 🔴 2026-11-04 用户裁决「Windows 版补齐热度卡片」：热度这一支已**单独**下沉
+                    //    （`data/heat/**` + `data/gateway/LevelHeatClient.kt` + `ui/screens/home/HeatTrendCards.kt`
+                    //     → `jvmSharedMain`，桌面组合根 `DesktopAppRoot` 注入 `LocalHeatCard`），
+                    //    详情页仍**不移植**（本路由继续停用）。
+                    // 🔴 死代码纪律：上述**详情页**文件一律不得移除；将来要补详情页时，
+                    //    把剩余文件移入 shared 源集 + 取消本注释 + 取消 HomeScreen/MyScreen 的入口注释即可。
                     // composable(ROUTE_DETAIL) { entry ->
                     //     StageDetailScreen(
                     //         levelId = entry.arguments?.getString("levelId") ?: ArcoConstants.LEVEL_ID,

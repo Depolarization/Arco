@@ -1,33 +1,39 @@
 package com.gimw.arco.data.cloud
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * JWT 缓存 + 云通道可用性判定（T17 阶段 3）。
+ * JWT 缓存 + 云通道可用性判定（T17 阶段 3；v9 加「换票下放预检 + 瞬时短退避」，加固报告 §5.2/§9.2）。
  *
- * 三件事：
+ * 四件事：
  * 1. **按 `expiresAt` 复用**：一张票在到期前（留 [REFRESH_SKEW_SEC] 提前量）只换一次；
  *    🔴 只存内存，绝不持久化 —— JWT 泄漏面比 SharedPreferences 上的凭据密文更难收。
  * 2. **判定结果缓存**：`availability` 反映「Edge Function 可达 ∧ JWT 获取成功」，
  *    消费点（UI 开关 / 同玩好友拉取）只读缓存，**不为开关本身发请求**。
- * 3. **不重试风暴**：单飞 mutex + 失败冷却 [FAILURE_COOLDOWN_MS]；冷却期内复用上次真实失败，
- *    不再打 Edge Function。🔴 冷却必须在**拿到锁之后**复查：排队中的调用方早就通过了锁外那道判断，
- *    只查一次等于每个排队者各发一次请求。
- *    🔴 冷却**按 gameUid 分区**（[negativesByUid]）：多账号下 A 的失败绝不能回放给 B，
- *    否则会出现「服务端全 200、客户端却报登录失效」的幽灵故障。
- *    「未登录 / 凭据不可得」= [CloudException.Disabled] **不进冷却**
- *    （它一个请求都没发，登录完必须立刻恢复）。
+ * 3. **不重试风暴**：单飞 mutex + 失败冷却；冷却期内复用上次真实失败，不再打 Edge Function。
+ *    🔴 冷却**按 gameUid 分区**（[negativesByUid]）：多账号下 A 的失败绝不能回放给 B。
+ *    🔴 v9 冷却**按失败类型分级**：Transport（网络/服务端瞬时）= [TRANSPORT_COOLDOWN_MS] 15s 短闸
+ *    + 自动重试一次（见 4）；其余（凭据类确定性失败）维持 60s。
+ *    「未登录 / 凭据不可得」= [CloudException.Disabled] **不进冷却**。
+ * 4. **换票预检（下放）**：真正换票前先由 [preflight] 直连米哈游自查登录态（走用户自己的 IP）——
+ *    `Dead` ⇒ 本地判死抛 [CloudException.GameLoginDead]（不发换票）；`NetworkError` ⇒ 不拦换票
+ *    （绑定命中时换票可成功）。Transport 失败后经 [retryScope] 在 15s 后自动重试一次
+ *    （「云端繁忙，将自动重试」的机制本体）。
  *
  * 进程内用 [Shared]：判定与票面缓存只有全局唯一才谈得上「避免每次拉数据都探测」。
  */
 class CloudAccess(
     private val auth: ArcoAuthHttp = ArcoAuthClient(),
+    private val preflight: CloudPreflight = MihoyoPreflight(),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) : CloudTokens {
 
@@ -40,20 +46,35 @@ class CloudAccess(
 
         /** 失败冷却：与 Edge Function 服务端 60s 防重放缓存同口径，再密也不会更快出结果。 */
         private const val FAILURE_COOLDOWN_MS = 60_000L
+
+        /** v9：Transport（瞬时故障）短冷却——上游阵发是分钟级，15s 后自动重试命中率远高于 60s 死等。 */
+        private const val TRANSPORT_COOLDOWN_MS = 15_000L
     }
 
     @Volatile
     private var credentialSource: (suspend (String) -> ScanCredential?)? = null
+
+    /** v9：Transport 失败后的自动重试作用域（AppGate 装配时注入；未注入 = 不自动重试，单测默认无）。 */
+    @Volatile
+    private var retryScope: CoroutineScope? = null
 
     /** 安装凭据源；**首个生效**（多处接线时后来的那份与它等价，不必替换）。 */
     fun useCredentialSource(source: suspend (String) -> ScanCredential?) {
         if (credentialSource == null) credentialSource = source
     }
 
+    /** 安装自动重试作用域（首个生效）。 */
+    fun useRetryScope(scope: CoroutineScope) {
+        if (retryScope == null) retryScope = scope
+    }
+
     private val mutex = Mutex()
 
     /** 🔴 [token] 的快速路径在锁外读它，而换票写在锁内、可能是另一个线程 ⇒ 必须用并发安全表。 */
     private val tokensByUid = ConcurrentHashMap<String, CloudToken>()
+
+    /** v9：Transport 自动重试的在途标记（每 uid 至多一个在途重试，防风暴）。 */
+    private val retryInFlight = ConcurrentHashMap<String, Boolean>()
 
     /**
      * 负缓存：**按 gameUid 分区**（异常 + 冷却截止时刻合成一个不可变对）。
@@ -94,17 +115,46 @@ class CloudAccess(
             rethrowCooldown(gameUid)?.let { throw it }
             val credential = credentialSource?.invoke(gameUid) ?: throw CloudException.Disabled
             val fresh = try {
-                auth.fetchJwt(credential)
+                val evidence = runPreflight(gameUid, credential)
+                auth.fetchJwt(credential, evidence)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CloudException) {
                 recordFailure(gameUid, e)
+                CloudTelemetry.bumpFailure(gameUid, e)
                 throw e
             }
             tokensByUid[gameUid] = fresh
             negativesByUid.remove(gameUid)
             publishAvailability(gameUid, true)
+            CloudDiagnostics.record("换票成功（uid=$gameUid）")
+            CloudTelemetry.bump("mint_ok", gameUid)
             fresh
+        }
+    }
+
+    /**
+     * v9 换票预检 → v10 返回证据：Dead ⇒ 本地判死（不发换票）；NetworkError ⇒ 不拦
+     * （绑定命中时换票可成功；未绑定 + 无证据 = 服务端 verify_unavailable，与「上游不可达」同分类）；
+     * Ok ⇒ 返回 [AttestEvidence] 供换票随票上报（服务端未绑定凭据据此零上游签发 attested 票）。
+     * 预检结果各自上报遥测 + 诊断环。
+     */
+    private suspend fun runPreflight(gameUid: String, credential: ScanCredential): AttestEvidence? {
+        return when (val result = preflight.check(credential)) {
+            is PreflightResult.Ok -> {
+                CloudTelemetry.bump("preflight_ok", gameUid)
+                result.evidence
+            }
+            PreflightResult.Dead -> {
+                CloudDiagnostics.record("预检：游戏登录态已失效（uid=$gameUid）")
+                CloudTelemetry.bump("preflight_dead", gameUid)
+                throw CloudException.GameLoginDead
+            }
+            PreflightResult.NetworkError -> {
+                // 预检自身的网络失败不代表登录态死——放行换票，让真正的失败在换票处归类。
+                CloudTelemetry.bump("preflight_net", gameUid)
+                null
+            }
         }
     }
 
@@ -119,7 +169,31 @@ class CloudAccess(
     override fun invalidate(gameUid: String) {
         tokensByUid.remove(gameUid)
         negativesByUid.remove(gameUid)
+        retryInFlight.remove(gameUid)
         publishAvailability(gameUid, false)
+    }
+
+    /** 此刻取票会命中负缓存（直接重放旧失败、不发请求）⇒ true。 */
+    override fun isCoolingDown(gameUid: String): Boolean = rethrowCooldown(gameUid) != null
+
+    /**
+     * 只验证「[gameUid] 的云通道此刻是否可用」，**不认领** [availability] 的归属
+     * （与 [probe] 的区别：后台同步校验不应把 UI 绿灯改判成正在被同步的那个旧账号）。
+     *
+     * [ignoreCooldown] = true 时先清掉该 UID 的负缓存再真取一次票：用于清理「陈旧失败留痕」——
+     * 若不清，60s 冷却会让校验直接重放刚才那条失败，失败记录就永远清不掉（切号见到的幽灵报错）。
+     */
+    suspend fun verifyChannel(gameUid: String, ignoreCooldown: Boolean = false): Boolean {
+        if (gameUid.isBlank()) return false
+        if (ignoreCooldown) negativesByUid.remove(gameUid)
+        return try {
+            token(gameUid)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CloudException) {
+            false
+        }
     }
 
     /**
@@ -168,9 +242,32 @@ class CloudAccess(
         if (e is CloudException.Disabled) {
             negativesByUid.remove(gameUid)
         } else {
-            negativesByUid[gameUid] = Negative(e, nowMs() + FAILURE_COOLDOWN_MS)
+            // v9：Transport（瞬时）短冷却；凭据类确定性失败维持 60s。
+            val cooldown = if (e is CloudException.Transport) TRANSPORT_COOLDOWN_MS else FAILURE_COOLDOWN_MS
+            negativesByUid[gameUid] = Negative(e, nowMs() + cooldown)
+            CloudDiagnostics.record("换票失败（uid=$gameUid）：${e.message}")
+            scheduleTransportRetry(gameUid, e)
         }
         publishAvailability(gameUid, false)
+    }
+
+    /**
+     * v9：Transport 失败 ⇒ 15s 后自动重试一次（每 uid 至多一个在途重试）。
+     * 重试即直接 [token]：届时冷却已过，成功则清负缓存并恢复 availability，失败则重新记录。
+     * 其余失败类型（凭据/协议）不自动重试——重试无意义。
+     */
+    private fun scheduleTransportRetry(gameUid: String, e: CloudException) {
+        if (e !is CloudException.Transport) return
+        val scope = retryScope ?: return
+        if (retryInFlight.putIfAbsent(gameUid, true) != null) return
+        scope.launch {
+            try {
+                delay(TRANSPORT_COOLDOWN_MS)
+            } finally {
+                retryInFlight.remove(gameUid)
+            }
+            runCatching { token(gameUid) }
+        }
     }
 
     /**

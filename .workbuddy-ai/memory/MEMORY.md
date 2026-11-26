@@ -20,7 +20,7 @@
 11. 🔴 **授权是任务级的，不是能力级的**：用户说「解决这个问题」只授权**调查+方案**，不等于允许改源码 / 编译 / 打包 / 动真机 / 发版。默认全否，逐项翻「是」需用户当轮原话。
 12. 🔴 **版本冻结期客户端改动只进待办**：用户已多次明示「客户端已发布，本版本周期内暂不改」「别编译」「对客户端的修改写进待办」。冻结期内发现的客户端缺陷 → 写 `ARCO-待办清单.md`，不落 `.kt`。
 13. 🔴 **`gradlew` 任意 task（含单测/lint）都算「编译」，需授权**；能只读验证（读代码 / 查日志 / 查库）就不要编译。
-14. 🔴 **动真机（含 adb 读操作、截图、dump）需授权且必须点名设备**；本机常挂多台，禁止裸 `adb`，先 `KEYCODE_WAKEUP` 再判定界面。
+14. 🔴 **动真机（含 adb 读操作、截图、dump）需授权且必须点名设备**；本机常挂多台，禁止裸 `adb`。**交互前先验屏幕是否亮**：息屏下 `screencap` 是全白图，**且 WiFi 会断** ⇒ `cookie_token 派生失败 NETWORK_FAILED` ⇒ App 落扫码墙；此时得出的「网络故障 / 登录过期」结论全是假阴性。开工先 `svc power stayon true` + `KEYCODE_WAKEUP`，验 `mWakefulness=Awake` / `mScreenState=ON` 再动手（详见 `topics/04`「息屏 = 断网 = 掉登录」）。
 
 ## 分册索引（按「你现在要干什么」查，不要通读）
 
@@ -48,21 +48,40 @@
 
 ## 当前状态速览（每次收尾更新这几行）
 
+- 🔴 **2026-11-19 最新（v10.1 方案 B 已执行）**：天梯闸 / 绑定表 / usage 表 / usage 盐全部移除，
+  `arco-auth` v11 纯签名机 ACTIVE（build 闸 63 保留，1.0.5/vc63 兼容）；**所有 UID 自动解锁天梯提交**。
+  1.0.6/vc64 真机冒烟通过（210888556 云端榜分 2600→2740、切号同步正常、crash=0）。
+  **D-3 + rawKv 移除均已完成，1.1.0/vc66 真机闭环**：`matches` 删 rawKv、新增 source/fetchedByUid、
+  Room v9；v8→v9 真机迁移 8105 行逐行 0 不一致（cloud 705 / official 1172 / peer 6229），
+  首页/记录/天梯正常，crash=0；备份 schema 升至 2（兼容导入 v1）。
+  APK（sha256 `bc4e31a2…a29a`）待用户发布清单签名与上传。
+  详见 `topics/00-数据源与鉴权.md` 与 `docs/ARCO-v10.1-后端复查与运维决策-2026-11-19.md` §7.5–§7.7。
 - 🟢🟢 **已解冻（用户 2026-10-22 17:03 原话：「解冻。加载技能qoder-cli-ops，开始派单执行代办清单」）**。
   解冻后**恢复**：改客户端 `.kt`、编译、跑单测、本地 `git add`/`commit`、动真机（需点名设备）。
   🔴 **仍然绝对禁止**：`git push` / 建 tag 到 GitHub / 任何把源码送公网的路径（闭源红线，与冻结期无关）。
   冻结期状态机：进入=用户说「进入冻结期」；解除=用户说「解冻 / 开始下个版本」；**没写解冻就按冻结处理**。
 - 版本：**1.0.1 / versionCode 19 是在架正式版**（Release `v1.0.1`，apk + windows zip；tag 指向运维线 `21fa834`，源码未泄露）。
-  🟡 **1.0.2 / versionCode 26 已构建 + 真机冒烟通过，尚未发布**（`app-release.apk` 4,615,090，SHA-256 `7199adeb17228ab9`；
-  设备 `2162f16c`，C1–C5 全 PASS，FATAL/ANR 空）。发布前需补 Windows 绿色包 + `arco-update.json` + 打 tag，
-  全部要用户确认版本号后才做。🔴 `versionCode` 不要按 versionName 推算：1.0.1=24，内测递增到 25，1.0.2 取 26。
+  🟡 **1.0.2 / versionCode 29 已构建并双包交付（2026-10-26，含头像下载工具 + 审计修法）+ 真机 root 推包与双通道冒烟通过，尚未发布**；
+  交付落点见 `topics/05-Windows打包与签名.md`（zip→桌面根 / 解包→`Desktop\Arco-Windows\Arco\` / APK→`Arco-Windows\`）。
+  发布前需补 `arco-update.json` + 打 tag，全部要用户确认版本号后才做。🔴 `versionCode` 不要按 versionName 推算：1.0.1=24，1.0.2 取 26，本轮 27→28（每次构建递增）。
   1.0.0 / code 3 是上一正式版。版本登记与 changelog 见 `ARCO-版本与发布.md`。
 - 云侧：天梯分「可达上下界钳位」已上线 · 赛季表守卫已上线 · `arco_admin_upsert_season` 已上线（仅 service_role）· 更新清单 ECDSA 验签已上线且 `.sig` 已发布 · **天梯赛季状态接口 `arco_ladder_season_status` 已上线**（只读、anon 可调，区分「赛季未知」与「真空榜」，兼作客户端兜底赛季来源）· ✅ **`arco-auth` v6 已上线（线上 version 8）**：上游预算 22s→13s（＜客户端 readTimeout 20s，503 终于送得到客户端）· 错误码按「谁能修」分层（上游故障→503，不再误报「凭据失效」）· 失败不缓存 · auth_fail 带 uid_hash。**部署一律用 Supabase CLI**（MCP 工具的 files 数组参数不稳）；🟢 **PAT 已在 Windows 用户级环境变量 `SUPABASE_ACCESS_TOKEN`**（注册表 `HKCU\Environment`，非明文文件），新进程自动继承。详见 `ARCO-部署说明-arco-auth-v6.md`
 - 运维：`arco-season-sync` 已上线（run 48232937 success），与客户端上报双兜底
 - 待办：`arco-update.json` 仍写 1.0.0（老用户收不到新版提示，需用户点头才发 Release）· `.arco` PBKDF2 提到 60 万轮 · 本机账号 `261958214` 云端 `visible=0` 且 401 写不回去，需重新扫码
+- 新功能 brainstorming 中：头像下载工具（「我的」页「工具」卡片，UID 输入 → 千星/大世界 toggle → 保存相册）。大世界数据源已实测官方赛事域可达（无需二次扫码，推翻旧否定结论，详见 `topics/00-数据源与鉴权.md`），待用户在 D 官方赛事域 / B Enka / C 暂缓 中重选；**设计未批准前不动代码**。
+- 头像下载工具：🟢 **代码已全部落地（2026-10-25 实现轮，#75–#79 完成）**：`data/avatar`（UidCode + WorldAvatarClient，AuthHttp +3 主机/getBytes）、`ui/album`（ImageAlbum expect/actual，二维码三件套未动）、My 页 ToolsCard/AvatarUidDialog/AvatarToolSheet + MyScreen 接线；27 条新单测全绿，双目标编译通过。🔴 **未做**：真机冒烟（需点名设备）、桌面冒烟、commit（未授权不提议）。文案 17 键 + 规格 §8.4.1 豁免段已落（`ARCO-文案审批记录-2026-10-25.md`）。
+- 好友拓扑调研：`ARCO-好友关系拓扑-可行性报告-2026-10-26.md`（🟡 待裁决）——队友/对手=同 play_at 第一方 result 比对（arco_matches 全第一方行、半边制 4/4 实证）；好友列表=friend_rate 既有接口；🔴 唯一待拍板=云端持久化好友 uid 的 PII 纪律变更。
+- **扫码授权（2026-11-01，code 51 已出包+装机）**：我的页标题栏扫码 → **相机取景页（主形态，Camera2 自写）**，「从相册选择」是页内次要入口（取消回取景页，不退出）→ 解码 → 内容路由（米哈游登录码=形态 A 确认接力 / `arco-broker:v1?n=`=形态 B 凭据授权）。
+  🔴 端点实证：官方三段 **create → scanQRLogin → confirmQRLogin**，body `{ticket, token_types:[n]}` + DS2 覆盖 body；**跳过 scan 或漏 `token_types` 都是 `-3001`**。
+  🔴 相机坑①：Y 平面 `rowStride` 带补齐，整块读会错行 ⇒ 已抽 `QrLuminanceDecoder` + 单测。
+  🔴 相机坑②：**预览变换必须按「旋转后尺寸」配对 scale**，横屏 Camera2Basic 的配方（bufferRect 交换 + `max(vh/h, vw/w)`）搬到竖屏会让画面被裁 74% ⇒ 已抽 `PreviewGeometry` + 11 条单测。
+  🔴 相机坑③：`pm revoke`/`pm grant` 不清 appops，`Uid mode: CAMERA: ignore` 会让相机恒 `ERROR_CAMERA_DISABLED`；清法 `appops set --uid <包名> CAMERA allow`。
+  详见 `docs/ARCO-扫码授权-头脑风暴与可行性-2026-11-01.md` §6-§8 与 `docs/ARCO-扫码取景显示与扫码页UI-2026-11-01.md` §1-§9。
 - 周报：数据源 = Supabase（战绩）+ **Windows 桌面库 `%APPDATA%\Arco\arco.db`**（昵称，实测 28/28）；
   🔴 **不要再 adb 拉真机库**（无人值守任务不依赖设备）。缺口由**桌面版自己补**（开天梯榜页 / 逐局记录翻天），
-  🔴 **不要**让周报侧自持 stoken 走 `home_info`（已否决：多一份凭据 + 会过期）。口径见 skill `arco-weekly-report`。
+  🔴 **不要**让周报侧自持 stoken 走 `home_info`（已否决：多一份凭据 + 会过期）。
+  🟢 skill 在**项目级** `.workbuddy-ai/skills/arco-weekly-report/`（SKILL.md + assets 三脚本 + state.json 完整；
+  2026-10-25 核验。不在 D:\Agent\skill —— 别再查错地方）。
 
 ## 记忆维护规则
 

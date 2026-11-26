@@ -11,8 +11,11 @@ package com.gimw.arco.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import com.gimw.arco.domain.rank.RankTables
 import com.gimw.arco.shared.generated.Res
@@ -35,6 +38,38 @@ fun rankBadgeResOf(tier: Int): DrawableResource = when (RankTables.TIER_KEY_EN.g
 
 /** 档位 → 官方中文名（[RankTables.TIER_NAME]，数据文档 §3.1 逐字表）；越界落「—」。 */
 fun tierNameOf(tier: Int): String = RankTables.TIER_NAME.getOrNull(tier) ?: EM_DASH
+
+/**
+ * 档位色（§3.4 + F2 项2.1）：只用于段位名等文本强调，不铺大面积底色（§6）。
+ * 新星、中坚、宗师三档官方 `tier_color` 未取到，色值由图标像素反推，属近似值。
+ * F2 对比度修正：亮/暗两套调色，选档按当前 colorScheme.surface 亮度判定，不引新常量。
+ * （2026-10-28 自 RankScreen.kt 提升为共享：天梯玩家详情对话框的段位名同源着色。）
+ */
+private val TierColorsLight: List<Color> = listOf(
+    Color(0xFF355FB8), // 初程（旧 0xFF6F9AFF 对比 2.09，加深保色相）
+    Color(0xFF2C63B8), // 新星（旧 0xFF3E7AD9 对比 3.25）
+    Color(0xFFA03349), // 中坚（旧 0xFFB0475A 对比 4.16）
+    Color(0xFF9A5014), // 菁英（旧 0xFFFF954A 对比 1.68）
+    Color(0xFFA93F28), // 宗师（旧 0xFFC7593E 对比 3.29）
+    Color(0xFF6A35C7), // 巨匠（旧 0xFFA36AFF 对比 2.67）
+    Color(0xFFA62EAA), // 传奇（旧 0xFFDD54DD 对比 2.54）
+)
+
+private val TierColorsDark: List<Color> = listOf(
+    Color(0xFF9DBBFF), // 初程
+    Color(0xFF85B0F0), // 新星
+    Color(0xFFF093A6), // 中坚
+    Color(0xFFFFB784), // 菁英
+    Color(0xFFF2A48D), // 宗师
+    Color(0xFFC6A8FF), // 巨匠
+    Color(0xFFEC9BEA), // 传奇
+)
+
+@Composable
+fun tierColorOf(tier: Int): Color {
+    val palette = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) TierColorsDark else TierColorsLight
+    return palette.getOrNull(tier) ?: Color.Unspecified
+}
 
 @Composable
 fun RankBadge(tier: Int, size: Dp, modifier: Modifier = Modifier) {

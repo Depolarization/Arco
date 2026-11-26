@@ -174,4 +174,27 @@ class CloudSyncPolicyTest {
         assertNull(restoreSinceOf(beforeFetch, 86_400L))
         assertNotNull(restoreSinceOf(afterFetch, 86_400L))
     }
+
+    // ── fullRestoreDue（2026-10-25 审计 C2）：上次全量恢复失败 ⇒ 持久标记强制再走全量 ──
+
+    @Test
+    fun `full restore due - local empty forces full regardless of throttle`() {
+        assertTrue(fullRestoreDue(localEmpty = true, fullRestorePending = false, throttleDue = false))
+    }
+
+    @Test
+    fun `full restore due - pending flag forces full even when local has data`() {
+        // 核心回归：首次全量失败后本机已有官方抓取的 300 行（localEmpty=false）⇒ 标记仍必须强制全量。
+        assertTrue(fullRestoreDue(localEmpty = false, fullRestorePending = true, throttleDue = false))
+    }
+
+    @Test
+    fun `full restore due - throttle due alone still triggers full path`() {
+        assertTrue(fullRestoreDue(localEmpty = false, fullRestorePending = false, throttleDue = true))
+    }
+
+    @Test
+    fun `full restore due - none of the sources means incremental`() {
+        assertFalse(fullRestoreDue(localEmpty = false, fullRestorePending = false, throttleDue = false))
+    }
 }

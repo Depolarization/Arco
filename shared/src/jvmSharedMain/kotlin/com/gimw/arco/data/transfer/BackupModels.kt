@@ -12,11 +12,15 @@ import kotlinx.serialization.Serializable
  * 禁止 import sync/ / cloud/ 下任何符号。
  */
 
-/** payload 结构版本；只增不改，decode 侧做版本闸。 */
-const val SCHEMA_CURRENT = 1
+/**
+ * payload 结构版本；只增不改，decode 侧做版本闸。
+ * v2（2026-11-19）：matches 移除 rawKv，新增 source / fetchedByUid；
+ * 旧 App 读到 v2 会以「版本不支持」干净拒绝；新 App 仍可导入 v1（见 BackupLegacyV1）。
+ */
+const val SCHEMA_CURRENT = 2
 
 /**
- * @param schema 结构版本，写 [SCHEMA_CURRENT]；跨版本导入按 decode 版本闸拒绝。
+ * @param schema 结构版本，写 [SCHEMA_CURRENT]；跨版本导入按 decode 版本闸拒绝（v1 旧备份例外，走兼容模型）。
  * @param exportedAt 导出时刻（epoch millis），仅用于 UI 摘要展示。
  */
 @Serializable

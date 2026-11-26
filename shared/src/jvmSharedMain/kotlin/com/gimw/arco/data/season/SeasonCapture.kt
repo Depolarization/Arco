@@ -90,17 +90,44 @@ class SeasonCapture(
             null -> null
         }
 
+        val prepStart = resolve(parsed.prep?.start)
+        val prepEnd = resolve(parsed.prep?.end)
+        val playStart = resolve(parsed.play?.start)
+        val playEnd = resolve(parsed.play?.end)
+        val showStart = resolve(parsed.show?.start)
+        val showEnd = resolve(parsed.show?.end)
+
+        // ── A10 版本号一致性闸（2026-11-02）──────────────────────────────
+        // 🔴 事故：官方「赛季开启公告」比「版本更新说明」先发，本类却把两者**独立取列表第一条**
+        //    再拼成 season_key = versionLabel。于是新赛季名被嫁接到**上一个版本号**上：
+        //    7.2 的覆音赛季公告 + 仍停在 7.1 的版本说明 ⇒ seasonKey 仍是 "7.1"，
+        //    而 seasons 主键就是 seasonKey、写入策略是 REPLACE ⇒ **霄练赛季那行被覆音覆盖**
+        //    （用户看到「7.1 覆音赛季」，且 play 区间被换成 11-05~12-15，与 whole 自相矛盾）。
+        // 🔴 判据：赛季游玩起点必须落在**同一代**版本公告的起止区间内。
+        //    正常赛季恒成立（实测霄练 play 09-24 10:00 ∈ 7.1 的 [09-23 07:00, 11-04 06:00]；
+        //    覆音 play 11-05 10:00 ∉ 同区间）。跨代时直接跳过写入、**保留既有赛季行**，
+        //    等版本说明发布后本轮自然通过闸门，届时 versionLabel 已是新版本号、写成新行。
+        // 🔴 play 缺失时不拦（判不了就照实存），宁可少拦也不让赛季数据永久缺失。
+        if (playStart != null && versionStart != null && versionEnd != null &&
+            playStart !in versionStart..versionEnd
+        ) {
+            return SeasonCaptureResult.Failed(
+                "A10 赛季「$seasonName」游玩起点 $playStart 不在版本公告「$versionLabel」" +
+                    "区间 $versionStart..$versionEnd 内（赛季公告已发、版本更新说明未发）⇒ 跳过写入"
+            )
+        }
+
         // A8 / A9
         val season = SeasonEntity(
             seasonKey = versionLabel,
             name = seasonName,
             versionLabel = versionLabel,
-            prepStart = resolve(parsed.prep?.start),
-            prepEnd = resolve(parsed.prep?.end),
-            playStart = resolve(parsed.play?.start),
-            playEnd = resolve(parsed.play?.end),
-            showStart = resolve(parsed.show?.start),
-            showEnd = resolve(parsed.show?.end),
+            prepStart = prepStart,
+            prepEnd = prepEnd,
+            playStart = playStart,
+            playEnd = playEnd,
+            showStart = showStart,
+            showEnd = showEnd,
             // A7：整段赛季 = 版本公告起止
             wholeStart = versionStart,
             wholeEnd = versionEnd,

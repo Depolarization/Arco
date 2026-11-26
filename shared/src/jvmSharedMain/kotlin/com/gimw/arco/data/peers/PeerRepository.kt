@@ -5,6 +5,7 @@ import com.gimw.arco.data.cloud.PublicGameRow
 import com.gimw.arco.data.cloud.PublicGamesResult
 import com.gimw.arco.data.gateway.CreatorHomeInfo
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.MatchSource
 import com.gimw.arco.data.local.entity.ProfileEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
@@ -114,20 +115,10 @@ class PeerRepository(
         profileFetchLimit: Int,
     ): Boolean {
         // 单位口径与 syncedAt 纪律见 [fetchAndStore] 内注释：需要「该玩家最新数据时刻」一律用 playAt。
-        // 🔴 单位**并不**全库统一（2026-10-29 静态审查更正，旧注释此处写的「秒，全库同口径」是错的）。
-        //    `matches.syncedAt` 现有三个写入方、两种口径：
-        //      · SyncOrchestrator 本人行 = startedMs（**毫秒**）
-        //      · CloudDataMapper.matches 云恢复行 = nowMs（**毫秒**，rawKv="[]"）
-        //      · 本行 peer 占位行 = nowSec（**秒**）
-        //    🔴 已有消费者：ReplicaMatchRepairPolicy.isReplicaCopy 用 `minOf { syncedAt }` 判写入先后
-        //       （SyncOrchestrator.repairReplicaMatches 喂 listMatchesForGame 的全集）。毫秒行 vs 秒行
-        //       同框时 `self.min(ms) > other.min(sec)` **恒成立** ⇒ 「副本写入更晚」这道兜底判据失效，
-        //       只剩逐行孪生一条腿支撑（真误删仍需 self 每行都孪生，但兜底没了就可能整账号删除）；
-        //       且 300 行 / 31 天窗口下删掉的数据拉不回来。可达路径：某 uid 先以 peer 身份落了秒口径占位行、
-        //       之后才进账号池（或 bind 时池不完整）⇒ 同一 gameUid 混出两种单位。
-        //    本轮只做注释留痕，**行为修复属独立任务**（待办清单 T 项：统一口径 + 历史数据迁移）。
-        //    🔴 在此期间：需要「该玩家最新数据时刻」一律用 `playAt`（epoch 秒，全库唯一可信时间轴，
-        //       玩家信息对话框「最近战绩」就是这么取的），**不要**拿 `syncedAt` 跨本人/peer 直接比较或换算。
+        // 🔴 T25（2026-11-16）已统一：`matches.syncedAt` 全库恒为 **epoch 毫秒**（三个写入方同口径）。
+        //    本行 peer 占位行改传 nowMs；存量秒口径行由 Room v7→v8 迁移 ×1000 订正。
+        //    仍需注意：需要「该玩家最新数据时刻」一律用 `playAt`（epoch 秒），
+        //    `syncedAt` 只承载「本地落库先后」，不承载玩家行为时间。
         val nowSec = System.currentTimeMillis() / 1000L
         val nowMs = System.currentTimeMillis()
         // 🔴 落库前的最后一道合理性闸（服务端 game_uid 绑定未全覆盖期间客户端自保）：
@@ -139,7 +130,7 @@ class PeerRepository(
         // 池内账号的行不落 peer 占位行（本机自己的战绩/资料另有真实行，占位行会污染分组）。
         // [fetchPeerGames]（定向单 uid）传 emptySet：池内排除已由协调器入口整单 no-op。
         val peers = plausible.filter { it.gameUid !in excludedUids }
-        store.saveMatches(peers.map { publicRowToMatchEntity(it, nowSec) })
+        store.saveMatches(peers.map { publicRowToMatchEntity(it, nowMs) })
         val fromView = peers.mapNotNull { publicRowToProfile(it, nowMs) }
         store.saveProfiles(fromView)
         // 补源落库由 resolver 按批完成，这里不再二次写 store。
@@ -167,8 +158,9 @@ internal fun isPlausiblePublicRow(r: PublicGameRow, nowSec: Long): Boolean =
     r.gameUid.matches(ArcoConstants.GAME_UID_PATTERN) &&
         r.playAt > 0 && r.playAt <= nowSec + 3600
 
-/** 公开视图不带 K/D/A，也不带 raw_kv；rawKv 列 NOT NULL ⇒ 空串，且 cloudSynced=true（本就来自云）。 */
-internal fun publicRowToMatchEntity(r: PublicGameRow, nowSec: Long) = MatchEntity(
+/** 公开视图不带 K/D/A，来源标记为 peer（占位行），且 cloudSynced=true（本就来自云）。
+ *  [nowMs] 必须是 **epoch 毫秒**（T25 统一口径；混秒会让副本判据失真）。 */
+internal fun publicRowToMatchEntity(r: PublicGameRow, nowMs: Long) = MatchEntity(
     gameUid = r.gameUid,
     playAt = r.playAt,
     kill = null,
@@ -180,9 +172,10 @@ internal fun publicRowToMatchEntity(r: PublicGameRow, nowSec: Long) = MatchEntit
         LEVEL_FIELD_MAPPINGS[ArcoConstants.LEVEL_ID]?.let { mapping -> mapResult(raw, mapping) }
     },
     resultRaw = r.resultRaw,
-    rawKv = "",
+    source = MatchSource.PEER,
+    fetchedByUid = null,
     schemaVersion = ArcoConstants.MAPPING_SCHEMA_VERSION,
-    syncedAt = nowSec,
+    syncedAt = nowMs,
     cloudSynced = true,
 )
 

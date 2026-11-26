@@ -68,6 +68,45 @@ class ProfileDaoTtlTest {
         assertFalse(db.profileDao().staleUids(now - dayMs).contains("u1"))
     }
 
+    /**
+     * 🔴 2026-10-28 回归钉：`uidsWithDataAfter`（显式阈值的新鲜集合，补源层判据）
+     * 与 `uidsWithDataBefore`（过期集合）必须**互补**，不能接反——
+     * 接反会让「该刷新的人」被当成新鲜而全部跳过（天梯过期资料永不重拉）。
+     */
+    @Test
+    fun freshAfterIsComplementOfBefore() = withDb { db ->
+        val now = System.currentTimeMillis()
+        val threshold = now - LocalRepository.PROFILE_METADATA_TTL_MS
+        db.profileDao().insertIgnore(
+            listOf(
+                profile("fresh", fetchedAt = now),
+                profile("expired", fetchedAt = now - 8 * dayMs),
+                profile("noFetchTime", fetchedAt = null),
+                profile("noNickname", nickname = null, fetchedAt = now),
+            ),
+        )
+        assertEquals(listOf("fresh"), db.profileDao().uidsWithDataAfter(threshold))
+        // Before 只覆盖「有昵称」的行；没有昵称的行由 staleUids 兜（见 missingNicknameIsStale）。
+        assertEquals(setOf("expired", "noFetchTime"), db.profileDao().uidsWithDataBefore(threshold).toSet())
+        assertTrue(db.profileDao().staleUids(threshold).contains("noNickname"))
+    }
+
+    /** 补源层实际走的接线：`LocalRepository.freshProfileUids` 必须返回新鲜集合（不是过期集合）。 */
+    @Test
+    fun repositoryFreshUidsReturnsFreshRows() = withDb { db ->
+        val now = System.currentTimeMillis()
+        db.profileDao().insertIgnore(
+            listOf(
+                profile("fresh", fetchedAt = now),
+                profile("expired", fetchedAt = now - 8 * dayMs),
+            ),
+        )
+        // 命名参数 database：绕开同名工厂 `LocalRepository(context)`，显式构造注入本测试的库。
+        val local = LocalRepository(database = db)
+        val fresh = local.freshProfileUids(now - LocalRepository.PROFILE_METADATA_TTL_MS)
+        assertEquals(listOf("fresh"), fresh)
+    }
+
     /** 过期行（8 天前抓的）不再算「已补过」⇒ 重新进补拉目标（本类要修的就是这一条）。 */
     @Test
     fun expiredRowIsNoLongerFilled() = withDb { db ->

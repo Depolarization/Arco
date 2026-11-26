@@ -3,8 +3,9 @@ package com.gimw.arco.data.auth
 /**
  * 鉴权链路数据模型。
  *
- * 红线：任何类都不实现 toString 输出凭据明文；`uidMasked`/`accountKey` 只允许是派生值或掩码值，
- * 供 UI 展示账户身份时避免打印完整 UID。真实 stoken / authkey / ugc_token 只存在于
+ * 口径（2026-10-31 用户裁决）：UID / accountId **不是隐私数据**，日志面（toString / ArcoLog）
+ * 一律明文；token 家族（stoken / loginToken / ugcToken / cookieString / stokenCookie）仍是凭据，
+ * toString 里只允许 `maskSecret` 的「已设置(N位)」长度化形态。真实凭据只存在于
  * [CredentialStore] 的密文里，绝不进日志、异常消息或提交信息。
  */
 
@@ -69,7 +70,8 @@ sealed class AuthState {
          * ⚠️ 与「凭据脱敏」是两件事，不得混为一谈：
          * - 本字段是**展示/入参用**的明文字段；
          * - `stoken` / `cookie` / `ugc_token` 等**凭据**仍然绝不明文出现在 UI、日志或异常消息里；
-         * - [StoredCredential.toString] 里的 `maskUid` **保留** —— 那是**日志**脱敏，不随本条改动放开。
+         * - 2026-10-31 用户裁决：UID 非隐私，[StoredCredential.toString] 等**日志面**的
+         *   UID/accountId 已明文化；token 家族仍长度化（凭据明文红线不变）。
          */
         val gameUid: String? = null,
     ) : AuthState()
@@ -173,12 +175,14 @@ data class LoginCredentials(
 ) {
     /**
      * 覆盖编译器为 data class 自动生成的 toString —— 默认实现会原样打印 stoken / loginToken / cookieString，
-     * 在编译层就违反「凭据明文绝不进日志、异常消息、UI 文案」红线。这里只输出掩码与是否设置。
+     * 在编译层就违反「凭据明文绝不进日志、异常消息、UI 文案」红线。
+     * 口径（2026-10-31 用户裁决）：UID / accountId 非隐私，日志面明文；四个凭据字段仍走
+     * [maskSecret] 的长度化形态（凭据明文红线不变）。
      */
     override fun toString(): String =
         "LoginCredentials(stoken=${maskSecret(stoken)}, loginToken=${maskSecret(loginToken)}, " +
-            "gameUid=${StoredCredential.maskUid(gameUid)}, " +
-            "accountId=${StoredCredential.maskUid(accountId)}, cookieString=${maskSecret(cookieString)}, " +
+            "gameUid=$gameUid, " +
+            "accountId=$accountId, cookieString=${maskSecret(cookieString)}, " +
             "stokenCookie=${maskSecret(stokenCookie)})"
 }
 
@@ -256,15 +260,16 @@ data class StoredCredential(
 
     /**
      * 覆盖 data class 自动生成的 toString：默认实现会原样打印 stoken / loginToken / ugcToken，
-     * 违反「凭据明文绝不进日志」红线。token 一律只输出「已设置/未设置 + 长度」，UID 沿用 [maskUid]
-     * 的掩码风格，accountKey 是派生哈希（不含明文身份）同样按掩码处理，时间戳保留便于调试。
+     * 违反「凭据明文绝不进日志」红线。token / cookie 家族一律只输出「已设置/未设置 + 长度」。
+     * 口径（2026-10-31 用户裁决）：UID / accountId / accountKey 非隐私（accountKey 本就是派生哈希），
+     * 日志面明文输出；凭据字段仍长度化（凭据明文红线不变）。时间戳保留便于调试。
      */
     override fun toString(): String =
-        "StoredCredential(accountKey=${maskUid(accountKey)}, gameUid=${maskUid(gameUid)}, " +
+        "StoredCredential(accountKey=$accountKey, gameUid=$gameUid, " +
             "stoken=${maskSecret(stoken)}, loginToken=${maskSecret(loginToken)}, " +
             "ugcToken=${maskSecret(ugcToken)}, ugcTokenExpireAt=$ugcTokenExpireAt, " +
             "stokenExpireAt=$stokenExpireAt, updatedAt=$updatedAt, " +
-            "cookieString=${maskSecret(cookieString)}, accountId=${maskUid(accountId)}, " +
+            "cookieString=${maskSecret(cookieString)}, accountId=$accountId, " +
             "stokenCookie=${maskSecret(stokenCookie)}, region=$region)"
 
     companion object {

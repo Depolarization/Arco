@@ -104,6 +104,12 @@ kotlin {
         }
         jvmSharedMain.dependencies {
             implementation("com.squareup.okhttp3:okhttp:4.12.0")
+            // v9 DoH 解析（ArcoDns）：绕开 ISP 对 supabase.co 的 DNS 污染；坐标与 okhttp 逐字对齐。
+            implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
+            // 扫码授权的**亮度解码**（QrLuminanceDecoder）是纯 JVM 逻辑，放在 jvmSharedMain 才能被
+            // JVM 单测覆盖（相机 Y 平面拷贝的 stride 处理是最容易错的一环）。坐标/版本与
+            // androidMain、desktopMain 逐字一致 ⇒ 不新增版本轴，离线缓存已有。
+            implementation("com.google.zxing:core:3.5.3")
             // Room KMP：runtime 必须在 android/desktop 两端源集共同可见（jvmSharedMain 是它们的父集）
             implementation("androidx.room:room-runtime:2.8.5")
             // 🔴 W3d 实测项：org.json 是 Android 框架自带、桌面 JVM 类路径没有。

@@ -34,7 +34,7 @@ class ArcoAuthClientTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        client = ArcoAuthClient(baseUrl = server.url("").toString().trimEnd('/'), version = TEST_VERSION)
+        client = ArcoAuthClient(baseUrl = server.url("").toString().trimEnd('/'), version = TEST_VERSION, build = 62)
     }
 
     @After
@@ -51,13 +51,13 @@ class ArcoAuthClientTest {
     // ------------------------------------------------------------------ 成功路径
 
     @Test
-    fun fetchJwt_postsFiveFields_withApikey_returnsTokenAndExpiry() = runTest {
+    fun fetchJwt_postsSixFields_withApikey_returnsTokenAndExpiry() = runTest {
         server.enqueue(MockResponse()
             .setResponseCode(200)
             .setHeader("Content-Type", "application/json")
             .setBody("""{"token":"jwt-abc","expiresAt":1893456000}"""))
 
-        val token = client.fetchJwt(cred())
+        val token = client.fetchJwt(cred(), evidence = null)
 
         assertEquals("jwt-abc", token.jwt)
         assertEquals(1893456000L, token.expiresAtSec)
@@ -73,6 +73,62 @@ class ArcoAuthClientTest {
         assertTrue(body, body.contains("\"gameUid\":\"261958214\""))
         assertTrue(body, body.contains("\"version\":\"" + TEST_VERSION + "\""))
         assertTrue(body, body.contains("\"platform\":\"android\""))
+        // v9：build（versionCode）随票上报——服务端 build 闸的判据；桌面测试环境当前为 62。
+        assertTrue(body, body.contains("\"build\":62"))
+    }
+
+    @Test
+    fun fetchJwt_explicitBuild_overridesRuntime() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200)
+            .setBody("""{"token":"jwt","expiresAt":1893456000}"""))
+        val custom = ArcoAuthClient(baseUrl = server.url("").toString().trimEnd('/'), version = TEST_VERSION, build = 99)
+        custom.fetchJwt(cred(), evidence = null)
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"build\":99"))
+    }
+
+    // ------------------------------------------------------------------ v10 换票证据
+
+    @Test
+    fun fetchJwt_evidenceAttached_asSlimmedSummary() = runTest {
+        // v10：evidence 非空 ⇒ 以精简摘要随票上报（retcode + roles[{game_uid, game_biz?}]），
+        // 服务端未绑定凭据据此零上游签发 attested 票。biz 缺省的角色不带 game_biz 键。
+        server.enqueue(MockResponse().setResponseCode(200)
+            .setBody("""{"token":"jwt","expiresAt":1893456000}"""))
+        val evidence = AttestEvidence(0, listOf(
+            AttestEvidence.RoleRef("261958214", "hk4e_cn"),
+            AttestEvidence.RoleRef("277195128", null),
+        ))
+        client.fetchJwt(cred(), evidence)
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"evidence\":{"))
+        assertTrue(body, body.contains("\"retcode\":0"))
+        assertTrue(body, body.contains("\"game_uid\":\"261958214\""))
+        assertTrue(body, body.contains("\"game_biz\":\"hk4e_cn\""))
+        assertTrue(body, body.contains("\"game_uid\":\"277195128\""))
+        assertTrue("biz 缺省 ⇒ 不出键", !body.contains("\"game_uid\":\"277195128\",\"game_biz\""))
+    }
+
+    @Test
+    fun fetchJwt_nullEvidence_omitsEvidenceField() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200)
+            .setBody("""{"token":"jwt","expiresAt":1893456000}"""))
+        client.fetchJwt(cred(), evidence = null)
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, !body.contains("evidence"))
+    }
+
+    // ------------------------------------------------------------------ v9 build 闸
+
+    @Test
+    fun fetchJwt_503UpdateRequired_isUpdateRequired_neverTransportOrCredentials() = runTest {
+        // 服务端 build 闸拒绝（503 + update_required）：唯一出路是更新版本，
+        // 绝不能报成「凭据无效」（会误导重扫）或普通 Transport（会误导稍后重试）。
+        server.enqueue(MockResponse()
+            .setResponseCode(503)
+            .setBody("""{"error":"update_required"}"""))
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
+        assertTrue(thrown.toString(), thrown is CloudException.UpdateRequired)
     }
 
     @Test
@@ -84,11 +140,16 @@ class ArcoAuthClientTest {
     fun cloudToken_toString_neverContainsTheJwtItself() {
         val token = CloudToken("super-secret-jwt-material", "u1", 1L)
         assertFalse(token.toString(), token.toString().contains("super-secret-jwt-material"))
+        // 2026-10-31 用户裁决：UID 非隐私，toString 明文允许（原 F4 掩码口径随之解除）。
+        val realSub = CloudToken("jwt-material", "u261958214", 1L)
+        assertTrue(realSub.toString(), realSub.toString().contains("261958214"))
         val credential = ScanCredential("super-secret-cookie", "100878814", "261958214")
         val text = credential.toString()
+        // 凭据红线不变：cookieToken 明文仍禁止出现在 toString。
         assertFalse(text, text.contains("super-secret-cookie"))
-        assertFalse(text, text.contains("261958214"))
-        assertFalse(text, text.contains("100878814"))
+        // UID / accountId 明文允许（2026-10-31 裁决）。
+        assertTrue(text, text.contains("261958214"))
+        assertTrue(text, text.contains("100878814"))
     }
 
     // ------------------------------------------------------------------ 失败分类
@@ -101,7 +162,7 @@ class ArcoAuthClientTest {
             .setResponseCode(401)
             .setBody("""{"error":"mihoyo_verify_failed"}"""))
 
-        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
         assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
         val message = (thrown as CloudException).message.orEmpty()
         assertFalse(message, message.contains("super-secret") || message.contains("cookie"))
@@ -112,7 +173,7 @@ class ArcoAuthClientTest {
         server.enqueue(MockResponse()
             .setResponseCode(403)
             .setBody("""{"error":"game_uid_not_owned"}"""))
-        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
         assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
     }
 
@@ -121,14 +182,14 @@ class ArcoAuthClientTest {
         server.enqueue(MockResponse()
             .setResponseCode(500)
             .setBody("""{"error":"server_config_missing"}"""))
-        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
         assertTrue(thrown.toString(), thrown is CloudException.Transport)
     }
 
     @Test
     fun fetchJwt_500WithoutBody_isTransport() = runTest {
         server.enqueue(MockResponse().setResponseCode(503))
-        assertTrue(runCatching { client.fetchJwt(cred()) }.exceptionOrNull() is CloudException.Transport)
+        assertTrue(runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull() is CloudException.Transport)
     }
 
     // -------------------------------------------------- T3-a：v6 短码分流（上游故障 ≠ 凭据失效）
@@ -139,7 +200,7 @@ class ArcoAuthClientTest {
             server.enqueue(MockResponse()
                 .setResponseCode(503)
                 .setBody("""{"error":"$code"}"""))
-            val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+            val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
             assertTrue("$code => $thrown", thrown is CloudException.Transport)
             assertEquals(503, (thrown as CloudException.Transport).status)
         }
@@ -152,7 +213,7 @@ class ArcoAuthClientTest {
             server.enqueue(MockResponse()
                 .setResponseCode(400)
                 .setBody("""{"error":"$code"}"""))
-            val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+            val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
             assertTrue("$code => $thrown", thrown is CloudException.Transport)
         }
     }
@@ -162,7 +223,7 @@ class ArcoAuthClientTest {
         server.enqueue(MockResponse()
             .setResponseCode(401)
             .setBody("""{"error":"mihoyo_credentials_rejected"}"""))
-        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
         assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
         assertEquals(401L, (thrown as CloudException.InvalidCredentials).code)
     }
@@ -170,7 +231,7 @@ class ArcoAuthClientTest {
     @Test
     fun fetchJwt_4xxWithoutErrorField_isInvalidCredentials() = runTest {
         server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
-        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
         assertTrue(thrown.toString(), thrown is CloudException.InvalidCredentials)
     }
 
@@ -179,14 +240,14 @@ class ArcoAuthClientTest {
     @Test
     fun fetchJwt_missingToken_isProtocolChanged() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"expiresAt":1}"""))
-        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
         assertEquals("jwt_token", (thrown as CloudException.ProtocolChanged).missing)
     }
 
     @Test
     fun fetchJwt_missingExpiry_isProtocolChanged() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"token":"jwt"}"""))
-        val thrown = runCatching { client.fetchJwt(cred()) }.exceptionOrNull()
+        val thrown = runCatching { client.fetchJwt(cred(), evidence = null) }.exceptionOrNull()
         assertEquals("jwt_expires_at", (thrown as CloudException.ProtocolChanged).missing)
     }
 

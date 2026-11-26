@@ -13,6 +13,14 @@ import androidx.compose.runtime.Composable
 /** 备份容器 MIME（导出 CreateDocument、导入 OpenDocument、分享 setType 三处共用）。 */
 internal const val BACKUP_MIME = "application/octet-stream"
 
+/**
+ * 导入读入上限（2026-10-25 审计 C5）：现实备份为 KB–MB 级（千局 ≈ 数 MB），
+ * 64 MiB 已留两个数量级余量；超限几乎必然是误选/被诱导选中的巨型文件，
+ * 必须在**读入内存之前**拒绝（全量 readBytes + GCM + JSON 三份拷贝会叠加 OOM）。
+ * 两端 actual 在 [readBackupBytes] 开头检查声明长度（Android = AssetFileDescriptor，桌面 = File.length）。
+ */
+internal const val BACKUP_MAX_BYTES: Long = 64L * 1024 * 1024
+
 /** 「导出到」文档选择器：返回 launch(fileName) 句柄；用户确认 ⇒ onPicked(平台句柄)，取消 ⇒ 不调用。 */
 @Composable
 internal expect fun rememberBackupExportPicker(onPicked: (Any?) -> Unit): (String) -> Unit

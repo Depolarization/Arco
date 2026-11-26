@@ -31,6 +31,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.gimw.arco.data.cloud.CloudBaseGateway
 import com.gimw.arco.data.cloud.CloudBaseHttpImpl
+import com.gimw.arco.data.cloud.CloudException
 import com.gimw.arco.data.cloud.CloudGateway
 import com.gimw.arco.data.cloud.LadderRow
 import com.gimw.arco.data.gateway.CreatorHomeInfo
@@ -236,6 +237,13 @@ class LadderViewModel(
     private val _error = MutableStateFlow(false)
     val error: StateFlow<Boolean> = _error.asStateFlow()
 
+    /**
+     * v9 失败可见化（T11）：拉榜失败的具体原因（= [CloudException] 固定文案，动作导向、不含错误码）。
+     * 仅在 [_error] 为 true 时有展示意义；下一次刷新开始时清空。
+     */
+    private val _errorDetail = MutableStateFlow<String?>(null)
+    val errorDetail: StateFlow<String?> = _errorDetail.asStateFlow()
+
     /** 空榜分类（仅当 `_rows` 为空时才有展示意义）。默认 [EmptyReason.ReallyEmpty] = 沿用旧文案。 */
     private val _emptyReason = MutableStateFlow(EmptyReason.ReallyEmpty)
     val emptyReason: StateFlow<EmptyReason> = _emptyReason.asStateFlow()
@@ -318,6 +326,8 @@ class LadderViewModel(
                         } catch (e: Exception) {
                             ArcoLog.w(TAG, "ladder season fallback failed", e)
                             fallbackFailed = true
+                            // v9 失败可见化：兜底探针失败同样带出动作导向文案。
+                            _errorDetail.value = (e as? CloudException)?.message
                             null
                         }
                     }
@@ -398,6 +408,7 @@ class LadderViewModel(
     private suspend fun fetch(seasonKey: String) {
         _loading.value = true
         _error.value = false
+        _errorDetail.value = null
         // 每次拉取先回到「保守文案」，成功且为空时再按服务端证据分类。
         _emptyReason.value = EmptyReason.ReallyEmpty
         try {
@@ -458,6 +469,8 @@ class LadderViewModel(
             ArcoLog.w(TAG, "ladder fetch failed", e)
             _rows.value = applySelfVisibility(emptyList())
             _error.value = true
+            // v9 失败可见化：异常固定文案（动作导向）直接给到错误态，不再只有一句「稍后重试」。
+            _errorDetail.value = (e as? CloudException)?.message
         } finally {
             // 🔴 不论成败都标记「这一榜加载过了」，UI 据此回顶（失败也要回，否则停在半空）。
             _lastLoadedSeason.value = seasonKey

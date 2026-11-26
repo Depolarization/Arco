@@ -80,7 +80,12 @@ private fun ownerFrame(): Frame? = Frame.getFrames().firstOrNull { it.isShowing 
 private const val PICKER_TAG = "BackupPicker"
 
 internal actual suspend fun readBackupBytes(handle: Any?): ByteArray = withContext(Dispatchers.IO) {
-    backupFileOf(handle).readBytes()
+    val file = backupFileOf(handle)
+    // 🔴 2026-10-25 审计 C5：读入内存前先查文件长度，超大文件直接拒绝（OOM 防线，契约见 BACKUP_MAX_BYTES）。
+    if (file.length() > BACKUP_MAX_BYTES) {
+        error("备份文件超过大小上限")
+    }
+    file.readBytes()
 }
 
 /**

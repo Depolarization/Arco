@@ -30,7 +30,6 @@ class DesktopBackupIOTest {
         assist = 2,
         result = "win",
         resultRaw = 1,
-        rawKv = "[]",
         schemaVersion = 1,
         syncedAt = 0L,
         cloudSynced = false,
@@ -44,12 +43,12 @@ class DesktopBackupIOTest {
         val dir = tempDir()
         val db = tempDb(dir)
         try {
-            db.profileDao().upsert(ProfileEntity("u1", "昵称", 900001, "full", "thumb", 1L))
-            db.matchDao().insertAll(listOf(matchOf("u1", 1_700_000_000L)))
-            db.levelStatDao().insertAll(listOf(LevelStatEntity("u1", 2L, 10L, 11L, 12L, true, 13L, 14L)))
+            db.profileDao().upsert(ProfileEntity("100001", "昵称", 900001, "full", "thumb", 1L))
+            db.matchDao().insertAll(listOf(matchOf("100001", 1_700_000_000L)))
+            db.levelStatDao().insertAll(listOf(LevelStatEntity("100001", 2L, 10L, 11L, 12L, true, 13L, 14L)))
             val target = File(dir, "out.arco")
 
-            val summary = BackupRepository(db).export(target, "test")
+            val summary = BackupRepository(db).export(target, "test", emptySet())
             assertEquals(1, summary.accountCount)
             assertEquals(1, summary.matchCount)
             assertEquals(1, summary.levelStatCount)
@@ -62,7 +61,7 @@ class DesktopBackupIOTest {
             val decoded = BackupCodec.decode(bytes)
             assertEquals(SCHEMA_CURRENT, decoded.schema)
             assertEquals("test", decoded.appVersion)
-            assertEquals(listOf("u1"), decoded.accounts.map { it.profile.gameUid })
+            assertEquals(listOf("100001"), decoded.accounts.map { it.profile.gameUid })
         } finally {
             db.close()
             dir.deleteRecursively()
@@ -78,9 +77,9 @@ class DesktopBackupIOTest {
             exportedAt = 1_700_000_000_000L,
             accounts = listOf(
                 AccountBackup(
-                    profile = ProfileEntity("u2", null, null, null, null, null),
-                    matches = listOf(matchOf("u2", 5L)),
-                    levelStats = listOf(LevelStatEntity("u2", 6L, null, null, null, null, null, null)),
+                    profile = ProfileEntity("100002", null, null, null, null, null),
+                    matches = listOf(matchOf("100002", 1_700_000_000L)),
+                    levelStats = listOf(LevelStatEntity("100002", 6L, null, null, null, null, null, null)),
                 ),
             ),
         )
@@ -136,9 +135,9 @@ class DesktopBackupIOTest {
         val db = tempDb(dir)
         try {
             val rows = listOf(
-                LevelStatEntity("u1", 1L, 100L, 200L, 3L, true, 4L, 5L),
-                LevelStatEntity("u1", 2L, null, null, null, false, null, null),
-                LevelStatEntity("u2", 3L, 9L, null, null, null, null, 8L),
+                LevelStatEntity("100001", 1L, 100L, 200L, 3L, true, 4L, 5L),
+                LevelStatEntity("100001", 2L, null, null, null, false, null, null),
+                LevelStatEntity("100002", 3L, 9L, null, null, null, null, 8L),
             )
             db.levelStatDao().insertAll(rows)
 
@@ -162,12 +161,12 @@ class DesktopBackupIOTest {
         val dir = tempDir()
         val db = tempDb(dir)
         try {
-            db.profileDao().upsert(ProfileEntity("u1", "本机昵称", null, null, null, null))
-            db.matchDao().insertAll(listOf(matchOf("u1", 1L)))
-            db.levelStatDao().insertAll(listOf(LevelStatEntity("u1", 1L, 1L, 1L, 1L, true, 1L, 1L)))
+            db.profileDao().upsert(ProfileEntity("100001", "本机昵称", null, null, null, null))
+            db.matchDao().insertAll(listOf(matchOf("100001", 1_700_000_000L)))
+            db.levelStatDao().insertAll(listOf(LevelStatEntity("100001", 1L, 1L, 1L, 1L, true, 1L, 1L)))
 
             val container = File(dir, "src.arco")
-            assertEquals(1, BackupRepository(db).export(container, "test").accountCount)
+            assertEquals(1, BackupRepository(db).export(container, "test", emptySet()).accountCount)
 
             val (payload, summary) = BackupRepository(db).inspect(container)
             assertEquals(1, summary.accountCount)
@@ -193,6 +192,30 @@ class DesktopBackupIOTest {
             assertEquals(1, added.insertedMatches)
             assertEquals(1, added.insertedLevelStats)
             assertEquals(0, BackupRepository(db).merge(foreign).insertedMatches)
+        } finally {
+            db.close()
+            dir.deleteRecursively()
+        }
+    }
+
+    /** 2026-10-25 审计 C1（仓库层集成）：非空 ownUids 时 peer 行不进备份，摘要按过滤后计数。 */
+    @Test
+    fun exportFiltersPeerAccountsByOwnUids() = runBlocking {
+        val dir = tempDir()
+        val db = tempDb(dir)
+        try {
+            db.profileDao().upsert(ProfileEntity("100001", "本机", null, null, null, null))
+            db.profileDao().upsert(ProfileEntity("200002", "同玩者", null, null, null, null))
+            db.matchDao().insertAll(listOf(matchOf("100001", 1_700_000_000L)))
+            db.matchDao().insertAll(listOf(matchOf("200002", 1_700_000_100L)))
+
+            val target = File(dir, "own.arco")
+            val summary = BackupRepository(db).export(target, "test", ownUids = setOf("100001"))
+            assertEquals(1, summary.accountCount)
+            assertEquals(1, summary.matchCount)
+
+            val decoded = BackupCodec.decode(target.readBytes())
+            assertEquals(listOf("100001"), decoded.accounts.map { it.profile.gameUid })
         } finally {
             db.close()
             dir.deleteRecursively()

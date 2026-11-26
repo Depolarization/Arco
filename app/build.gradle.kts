@@ -41,8 +41,12 @@ android {
         applicationId = "com.gimw.arco"
         minSdk = 24
         targetSdk = 36
-        versionCode = 61
-        versionName = "1.0.4"
+        // 🔴 1.1.1/vc67（2026-11-26）：cookie_token 派生改走现行 passport SDK
+        //   /account/ma-cn-session/app/exchange（stoken+mid → V1 cookie_token+account_id），
+        //   修复首页官方总局数横杠；逐局 K 字段兼容「击败」新键名。
+        //   vc67 ≥ ARCO_MIN_BUILD(63) 过闸。
+        versionCode = 67
+        versionName = "1.1.1"
         testInstrumentationRunner = "com.gimw.arco.debug.DebugCredentialInjector"
         // debug 共存：debug 包名加 .debug 后缀，与正式版同机共存；启动器标签一并区分
         manifestPlaceholders["appLabel"] = "Arco"
@@ -112,6 +116,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.zxing:core:3.5.3")

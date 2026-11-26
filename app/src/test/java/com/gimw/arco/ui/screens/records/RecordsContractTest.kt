@@ -37,7 +37,6 @@ class RecordsContractTest {
         assist = null,
         result = result,
         resultRaw = null,
-        rawKv = "",
         schemaVersion = ArcoConstants.MAPPING_SCHEMA_VERSION,
         syncedAt = 0L,
         cloudSynced = true,
@@ -101,7 +100,7 @@ class RecordsContractTest {
             match(self, t2, kill = 1),
             match("p3", t2),
         )
-        val groups = groupGames(day1, boundaryHour = 0, self, setOf(self), rows, noProfile)
+        val groups = groupGames(day1, boundaryHour = 0, self, rows, noProfile)
         assertEquals(2, groups.size)
         assertEquals(t1, groups[0].playAt)
         assertEquals(self, groups[0].own.gameUid)
@@ -119,7 +118,7 @@ class RecordsContractTest {
             match("p1", t),
             match("p2", t),
         )
-        val groups = groupGames(day1, boundaryHour = 0, self, setOf(self), rows) { uid ->
+        val groups = groupGames(day1, boundaryHour = 0, self, rows) { uid ->
             if (uid == "p1") profile(uid, "小明") else null
         }
         assertEquals(1, groups.size)
@@ -138,7 +137,7 @@ class RecordsContractTest {
     fun groupGamesCarriesPeerResultFromMatchRow() {
         val t = sec(day1, 12)
         val rows = listOf(match(self, t), match("p1", t, result = "UNFINISHED"))
-        val groups = groupGames(day1, boundaryHour = 0, self, setOf(self), rows, noProfile)
+        val groups = groupGames(day1, boundaryHour = 0, self, rows, noProfile)
         val g = groups.firstOrNull()
         assertNotNull(g)
         assertEquals("UNFINISHED", g!!.peers[0].result)
@@ -149,7 +148,7 @@ class RecordsContractTest {
     fun groupGamesSkipsSecondsWithoutOwnRow() {
         val t = sec(day1, 21)
         val rows = listOf(match("p1", t), match("p2", t))
-        assertTrue(groupGames(day1, boundaryHour = 0, self, setOf(self), rows, noProfile).isEmpty())
+        assertTrue(groupGames(day1, boundaryHour = 0, self, rows, noProfile).isEmpty())
     }
 
     /** 区间外的行被裁掉：以 dayBoundsEpoch 闭区间为准（含端点）。 */
@@ -162,7 +161,7 @@ class RecordsContractTest {
             match(self, to + 1),        // 越界一秒：排除
             match(self, sec(day2, 12)),
         )
-        val groups = groupGames(day1, boundaryHour = 4, self, setOf(self), rows, noProfile)
+        val groups = groupGames(day1, boundaryHour = 4, self, rows, noProfile)
         assertEquals(listOf(to, from), groups.map { it.playAt })
     }
 
@@ -171,64 +170,70 @@ class RecordsContractTest {
     fun groupGamesUsesBoundaryAwareDayBounds() {
         val t = sec(day1, 3)
         val rows = listOf(match(self, t), match("p1", t))
-        assertTrue(groupGames(day1, boundaryHour = 4, self, setOf(self), rows, noProfile).isEmpty())
-        val groups = groupGames(day1.minusDays(1), boundaryHour = 4, self, setOf(self), rows, noProfile)
+        assertTrue(groupGames(day1, boundaryHour = 4, self, rows, noProfile).isEmpty())
+        val groups = groupGames(day1.minusDays(1), boundaryHour = 4, self, rows, noProfile)
         assertEquals(1, groups.size)
     }
 
-    // ── 多账号串号修复（B：selfUids 排除口径） ─────────────────────
+    // ── 同玩判据（2026-10-28 用户纠正：只看 play_at 同秒，账号池不参与） ──────
 
     private val self2 = "100000002" // 本机另一个登录账号
 
-    /** ①两账号同秒各一局：从 A 看 B 不是 peer（own=A、peers 空），从 B 看 A 同理，互不串号。 */
+    /**
+     * ①两账号同秒各一局：从 A 看 B 是**同玩者**（公开数据），从 B 看 A 同理。
+     * 🔴 旧口径按 selfUids 把对方整行排除是错的——登录过某人 ≠ 与他始终同玩，
+     *    但同秒真同玩的那一局必须相互可见（本地实证两个真实账号恰有 1 局被旧口径隐藏）。
+     */
     @Test
-    fun groupGamesTreatsOtherSelfAccountAsNotPeer() {
+    fun groupGamesOtherLocalAccountOnSameSecondIsPeer() {
         val t = sec(day1, 20)
         val rows = listOf(
             match(self, t, kill = 5, result = "WIN"),
             match(self2, t, kill = 3, result = "LOSE"),
         )
-        val both = setOf(self, self2)
 
-        val fromA = groupGames(day1, boundaryHour = 0, self, both, rows, noProfile)
+        val fromA = groupGames(day1, boundaryHour = 0, self, rows, noProfile)
         assertEquals(1, fromA.size)
         assertEquals(self, fromA[0].own.gameUid)
-        assertTrue(fromA[0].peers.isEmpty())
+        assertEquals(listOf(self2), fromA[0].peers.map { it.gameUid })
 
-        val fromB = groupGames(day1, boundaryHour = 0, self2, both, rows, noProfile)
+        val fromB = groupGames(day1, boundaryHour = 0, self2, rows, noProfile)
         assertEquals(1, fromB.size)
         assertEquals(self2, fromB[0].own.gameUid)
-        assertTrue(fromB[0].peers.isEmpty())
+        assertEquals(listOf(self), fromB[0].peers.map { it.gameUid })
     }
 
-    /** ②真实第三方 peer 同秒：即使集合含两自己账号，peer 仍正常显示，另一自己账号被忽略。 */
+    /** ②自己永不进 peers（own 只取当前 uid），第三方照常显示。 */
     @Test
-    fun groupShowsRealPeerWhileExcludingBothSelfAccounts() {
+    fun groupNeverShowsCurrentUidInPeers() {
         val t = sec(day1, 20)
         val rows = listOf(
             match(self, t, result = "WIN"),
             match(self2, t, result = "LOSE"),
             match("p1", t, result = "FINISHED"),
         )
-        val groups = groupGames(day1, boundaryHour = 0, self, setOf(self, self2), rows, noProfile)
+        val groups = groupGames(day1, boundaryHour = 0, self, rows, noProfile)
         assertEquals(1, groups.size)
         assertEquals(self, groups[0].own.gameUid)
-        assertEquals(listOf("p1"), groups[0].peers.map { it.gameUid })
+        assertEquals(setOf(self2, "p1"), groups[0].peers.map { it.gameUid }.toSet())
     }
 
-    /** ③单账号行为与旧版一致：selfUids 仅含当前 uid 时，同秒他人全算 peer。 */
+    /** ③单账号行为与旧版一致：同秒他人全算 peer。 */
     @Test
     fun groupGamesSingleAccountMatchesLegacyBehaviour() {
         val t = sec(day1, 20)
         val rows = listOf(match(self, t), match("p1", t), match("p2", t))
-        val groups = groupGames(day1, boundaryHour = 0, self, setOf(self), rows, noProfile)
+        val groups = groupGames(day1, boundaryHour = 0, self, rows, noProfile)
         assertEquals(1, groups.size)
         assertEquals(2, groups[0].peers.size)
     }
 
-    /** filterVisibleRows：忽略完成局时本机两账号的 FINISHED 行都隐藏，第三方 peer 的 FINISHED 保留。 */
+    /**
+     * filterVisibleRows：忽略完成局时只隐藏**当前活跃账号**的 FINISHED 行。
+     * 账号池内另一账号（含已登出）与第三方 peer 的 FINISHED 行都保留——同玩者公开数据始终可见。
+     */
     @Test
-    fun filterVisibleRowsHidesAllSelfAccountsFinished() {
+    fun filterVisibleRowsHidesOnlyCurrentAccountFinished() {
         val t = sec(day1, 20)
         val rows = listOf(
             match(self, t, result = "FINISHED"),
@@ -236,8 +241,8 @@ class RecordsContractTest {
             match("p1", t, result = "FINISHED"),
             match(self, sec(day1, 18), result = "WIN"),
         )
-        val visible = filterVisibleRows(rows, setOf(self, self2), ignoreFinished = true)
-        assertEquals(listOf("p1", self), visible.map { it.gameUid })
+        val visible = filterVisibleRows(rows, self, ignoreFinished = true)
+        assertEquals(listOf(self2, "p1", self), visible.map { it.gameUid })
     }
 
     // ── 分数列 / KDA 列展示（F8a 拆列）─────────────────────────────
@@ -263,7 +268,7 @@ class RecordsContractTest {
     fun groupGamesLeaveScoreAfterNullByDefault() {
         val t = sec(day1, 14)
         val rows = listOf(match(self, t, result = "WIN"))
-        val groups = groupGames(day1, boundaryHour = 0, self, setOf(self), rows, noProfile)
+        val groups = groupGames(day1, boundaryHour = 0, self, rows, noProfile)
         assertEquals(1, groups.size)
         assertNull(groups[0].scoreAfter)
     }

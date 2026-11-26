@@ -28,6 +28,8 @@ class AndroidCloudResultStore(context: Context) : CloudResultStore {
             .putString(key(gameUid, KEY_MSG), message?.take(120))
             .putString(key(gameUid, KEY_CODE), code?.toString())
             .apply()
+        // apply() 已同步更新内存副本 ⇒ 监听方此刻 snapshot 必定读到新值。
+        CloudResultEvents.notifyChanged()
     }
 
     override fun snapshot(gameUid: String): CloudResultStore.LastUpload? {

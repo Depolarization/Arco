@@ -35,6 +35,7 @@ class DesktopCloudResultStore(private val file: File) : CloudResultStore {
             file.parentFile?.mkdirs()
             file.outputStream().use { props.store(it, "arco cloud result") }
         }
+        CloudResultEvents.notifyChanged()
     }
 
     override fun snapshot(gameUid: String): CloudResultStore.LastUpload? {

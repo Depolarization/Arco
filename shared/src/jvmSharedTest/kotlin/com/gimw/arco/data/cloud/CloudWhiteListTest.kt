@@ -33,7 +33,7 @@ class CloudWhiteListTest {
         assertNoCredential(
             "arco_matches",
             mapOf(
-                "kill" to 3, "playAt" to 1_730_000_000L, "rawKv" to "[]",
+                "kill" to 3, "playAt" to 1_730_000_000L, "source" to "official",
                 "gameUid" to "261958214", "cloudUid" to "u-1", "schemaVersion" to 2,
             ),
         )

@@ -4,11 +4,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
+import com.gimw.arco.data.heat.createHeatRepository
 import com.gimw.arco.data.sync.EventSyncTrigger
+import com.gimw.arco.data.window.WindowSelection
+import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.ui.login.AppGate
+import com.gimw.arco.ui.screens.home.HeatCard
+import com.gimw.arco.ui.screens.home.HeatCardKind
+import com.gimw.arco.ui.screens.home.LocalHeatCard
+import com.gimw.arco.ui.screens.home.RateCard
 import com.gimw.arco.ui.theme.ArcoTheme
 import kotlinx.coroutines.launch
 
@@ -19,7 +29,27 @@ class MainActivity : ComponentActivity() {
         setContent {
             ArcoTheme {
                 // 🔴 W5e：MyScreen 已在共享层，ArcoNavHost 直接引用 ⇒ W5d 的「我的」页注入槽删除。
-                AppGate()
+                // 🔴 2026-11-03：两张官方指标卡（热度趋势 / 推荐率）由本层注入。已从「我的」页迁到
+                //    **游玩页最下方**。
+                // 🔴 2026-11-04：卡片与数据层下沉到 jvmSharedMain（Windows 版补齐同一组卡）⇒
+                //    这里只剩「创建实例 + 注入槽」。工厂无参：ArcoDatabase 的 android actual 已对
+                //    null Context 容错（退化到 ArcoApp 的 applicationContext），与 DesktopAppRoot 同签名。
+                //    · 仓库在这里创建一次，两张卡共用 ⇒ 不会各自建库、也不会重复拉云端。
+                //    · 槽带 (kind, selection, window)：kind 决定画哪张，后两者决定横轴与摘要措辞。
+                //    · remember 让槽值跨重组保持同一实例，避免 HomeScreen 每次重组都收到新 lambda。
+                val heatRepo = remember { createHeatRepository() }
+                val heatCard: @Composable (HeatCardKind, WindowSelection, TimeWindow) -> Unit =
+                    remember(heatRepo) {
+                        { kind, selection, window ->
+                            when (kind) {
+                                HeatCardKind.TREND -> HeatCard(heatRepo, selection, window)
+                                HeatCardKind.RATE -> RateCard(heatRepo, selection, window)
+                            }
+                        }
+                    }
+                CompositionLocalProvider(LocalHeatCard provides heatCard) {
+                    AppGate()
+                }
             }
         }
 

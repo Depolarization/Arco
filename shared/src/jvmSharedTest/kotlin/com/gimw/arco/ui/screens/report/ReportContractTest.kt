@@ -192,7 +192,6 @@ class ReportContractTest {
         assist = a,
         result = if (k == null) "FINISHED" else "WIN",
         resultRaw = if (k == null) null else 1,
-        rawKv = "{}",
         schemaVersion = 1,
         syncedAt = playAt,
         cloudSynced = false,

@@ -34,6 +34,15 @@ internal object DsSigner {
     /** `ct=5` 的 salt，官方长期未变（实测可用样本）。 */
     const val SALT_CT5 = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
 
+    /**
+     * 米游社 2.118.1 passport SDK 的 DS salt（从安装包反汇编取值 + 真机请求实测通过）。
+     *
+     * 用途只有一个：`passport-api.mihoyo.com/account/ma-cn-session/app/exchange`
+     * （stoken → V1 `cookie_token`）。与上面两组盐**不可混用**：那两组属于 QR/UGC 链路，
+     * 换 token 端点校验的是 passport SDK 这一组（错盐会被服务端拒答）。
+     */
+    const val SALT_PASSPORT_SDK = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
+
     private const val ALNUM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
     private const val RANDOM_LEN = 6
     private const val RANDOM_INT_MIN = 100_001
@@ -60,6 +69,22 @@ internal object DsSigner {
         val r = RANDOM_INT_MIN + random.nextInt(RANDOM_INT_MAX - RANDOM_INT_MIN + 1)
         return "$nowSec,$r,${md5Hex("salt=$salt&t=$nowSec&r=$r&b=$body&q=$query")}"
     }
+
+    /**
+     * passport SDK 的 DS2 变体：`r` 是 6 位字母数字（DS1 形态），摘要仍覆盖 body 且 `q` 固定为空。
+     *
+     * 与 [ds2] 的差别**只有 `r` 的形态**：UGC/QR 链路的 DS2 用 100001..200000 的整数，
+     * passport SDK 反汇编实现用的是 6 位字母数字。该端点实测只接受后者形态的签名输入，
+     * 因此另开一个函数而不是给 [ds2] 加开关，避免调用方误用错盐/错随机形态。
+     *
+     * [body] 必须是**实际发出的那段 JSON 原文**（本工程由 [buildCookieTokenExchangeBody] 生成），
+     * 逐字符一致，否则签名校验失败。
+     */
+    fun ds2Passport(
+        body: String,
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+        r: String = randomAlnum(),
+    ): String = "$nowSec,$r,${md5Hex("salt=$SALT_PASSPORT_SDK&t=$nowSec&r=$r&b=$body&q=")}"
 
     private fun randomAlnum(): String {
         val sb = StringBuilder(RANDOM_LEN)

@@ -61,12 +61,19 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
         private const val PREF_UID_PREFIX = "uid_"
         private const val GCM_TAG_BITS = 128
         private const val ACCOUNT_KEY_HEX_LEN = 64
+
+        /**
+         * 🔴 进程级锁（2026-10-25 审计 A3，照桌面 [com.gimw.arco.data.auth.DesktopCredentialStore] 粒度）：
+         * 工厂每次 new 实例（AppGate / RecordsViewModel / AvatarToolSheet / SyncOrchestrator android actual
+         * 各持一个），但**同写一份 prefs 文件** ⇒ 实例级 Mutex 跨实例不互斥，读-改-写会互相覆盖。
+         * 判定与写入的原子性（[saveForRefresh]）依赖这把锁是进程唯一的。
+         */
+        private val mutex = Mutex()
     }
 
     private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val mutex = Mutex()
 
     // ------------------------------------------------------------------ 账户键
 
@@ -125,6 +132,28 @@ class AndroidCredentialStore(context: Context) : CredentialStore {
     override suspend fun save(credential: StoredCredential): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock { saveLocked(credential) }
     }
+
+    /**
+     * 刷新路径专用写入（契约见 [CredentialStore.saveForRefresh]）。必须在持锁时判定+写入：
+     * 「盘上无此键拒绝 / 陈旧快照拒绝」与 [persistLocked] 的原子性由 companion 的进程级 [mutex] 保证。
+     * [baseUpdatedAt] = 调用方**读快照时刻**的盘上 updatedAt（复审阻断项修正：不得用写盘时刻）。
+     */
+    override suspend fun saveForRefresh(credential: StoredCredential, baseUpdatedAt: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                when (val existing = loadStateLocked(credential.accountKey)) {
+                    // A1：盘上无此键（已登出/已移除）⇒ 在飞续期不得复活凭据（obtainKey 会重新生成密钥）。
+                    is CredentialState.Ok ->
+                        // A2：盘上比快照新 ⇒ 待写整条已过时，拒绝（重登刚写入的新 stoken 不被回退）。
+                        if (existing.credential.updatedAt > baseUpdatedAt) {
+                            false
+                        } else {
+                            persistLocked(credential)
+                        }
+                    else -> false
+                }
+            }
+        }
 
     /**
      * 🔴 **只清 `ugc_token`** 的原子操作（R12A10 / M5）。

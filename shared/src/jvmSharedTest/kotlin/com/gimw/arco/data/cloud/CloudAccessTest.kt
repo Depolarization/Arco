@@ -1,10 +1,13 @@
 package com.gimw.arco.data.cloud
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,10 +20,12 @@ class CloudAccessTest {
     ) : ArcoAuthHttp {
         var calls = 0
         var lastCredential: ScanCredential? = null
+        var lastEvidence: AttestEvidence? = null
 
-        override suspend fun fetchJwt(credential: ScanCredential): CloudToken {
+        override suspend fun fetchJwt(credential: ScanCredential, evidence: AttestEvidence?): CloudToken {
             calls++
             lastCredential = credential
+            lastEvidence = evidence
             val signed = result.fold({ it }, { throw it })
             // sub 由凭据归属决定（真函数就是这么签的），否则按 uid 分区的用例测不出东西
             return signed.copy(jwt = "${signed.jwt}#$calls", uid = cloudUsername(credential.gameUid))
@@ -33,7 +38,7 @@ class CloudAccessTest {
         private val failure: CloudException = CloudException.InvalidCredentials(401),
     ) : ArcoAuthHttp {
         var calls = 0
-        override suspend fun fetchJwt(credential: ScanCredential): CloudToken {
+        override suspend fun fetchJwt(credential: ScanCredential, evidence: AttestEvidence?): CloudToken {
             calls++
             release.await()
             throw failure
@@ -45,11 +50,21 @@ class CloudAccessTest {
         fun advanceMs(delta: Long) { millis += delta }
     }
 
+    /** v9 预检 fake：默认恒 Ok（既有用例语义零变化）；按用例注入 Dead/NetworkError 断言门槛行为。 */
+    private class FakePreflight(private val result: PreflightResult = PreflightResult.Ok(EVIDENCE)) : CloudPreflight {
+        var calls = 0
+        override suspend fun check(credential: ScanCredential): PreflightResult {
+            calls++
+            return result
+        }
+    }
+
     private fun access(
         auth: ArcoAuthHttp,
         clock: Clock,
         credential: ScanCredential? = CRED,
-    ): CloudAccess = CloudAccess(auth, clock::now).apply {
+        preflight: CloudPreflight = FakePreflight(),
+    ): CloudAccess = CloudAccess(auth, preflight, clock::now).apply {
         if (credential != null) useCredentialSource { uid -> credential.copy(gameUid = uid) }
     }
 
@@ -143,6 +158,38 @@ class CloudAccessTest {
         assertEquals(1, auth.calls)
     }
 
+    // ------------------------------------------------------------------ 通道校验（陈旧失败自愈）
+
+    /**
+     * 🔴 2026-10-26 切号幽灵失败回归：负缓存会让校验重放旧失败；
+     * `ignoreCooldown = true` 必须先清掉它再真取一次票，否则“网络已恢复”也永远清不掉回执。
+     */
+    @Test
+    fun verifyChannel_ignoreCooldown_reallyRetries_andClearsNegativeCache() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.Transport(503)))
+        val cloud = access(auth, Clock())
+
+        assertFalse(cloud.verifyChannel(GAME_UID))
+        assertEquals(1, auth.calls)
+        assertTrue(cloud.isCoolingDown(GAME_UID))
+
+        assertFalse("冷却期内普通校验只重放旧失败", cloud.verifyChannel(GAME_UID))
+        assertEquals(1, auth.calls)
+
+        auth.result = Result.success(CloudToken("jwt-2", "u$GAME_UID", EXPIRES_AT_SEC))
+        assertTrue(cloud.verifyChannel(GAME_UID, ignoreCooldown = true))
+        assertEquals("忽略冷却必须真的再换一次票", 2, auth.calls)
+        assertFalse(cloud.isCoolingDown(GAME_UID))
+    }
+
+    @Test
+    fun verifyChannel_blankUid_isFalseWithoutNetwork() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        assertFalse(cloud.verifyChannel(""))
+        assertEquals(0, auth.calls)
+    }
+
     @Test
     fun missingCredential_isDisabled_neverHitsNetwork_andNeverEntersCooldown() = runTest {
         val auth = FakeAuth()
@@ -158,7 +205,7 @@ class CloudAccessTest {
     @Test
     fun credentialSourceAbsent_isDisabled() = runTest {
         val auth = FakeAuth()
-        val cloud = CloudAccess(auth, Clock()::now)
+        val cloud = CloudAccess(auth, FakePreflight(), Clock()::now)
         val thrown = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
         assertEquals(CloudException.Disabled, thrown)
         assertEquals(0, auth.calls)
@@ -263,9 +310,137 @@ class CloudAccessTest {
         assertEquals(CRED, auth.lastCredential)
     }
 
+    // ------------------------------------------------------------------ v9 换票下放预检
+
+    /** 预检 Dead ⇒ 本地判死抛 GameLoginDead，且**绝不发换票请求**（下放的核心收益）。 */
+    @Test
+    fun preflight_dead_blocksMint_withoutCallingFetchJwt() = runTest {
+        val auth = FakeAuth()
+        val preflight = FakePreflight(PreflightResult.Dead)
+        val cloud = access(auth, Clock(), preflight = preflight)
+        val thrown = runCatching { cloud.token(GAME_UID) }.exceptionOrNull()
+        assertTrue(thrown.toString(), thrown is CloudException.GameLoginDead)
+        assertEquals("预检判死后不得再打 Edge Function", 0, auth.calls)
+        assertEquals(1, preflight.calls)
+        assertFalse(cloud.cachedAvailable())
+    }
+
+    /** 预检判死也进冷却：60s 内重复取票直接重放，不再重复预检（与凭据类失败同口径）。 */
+    @Test
+    fun preflight_dead_coolsDown() = runTest {
+        val auth = FakeAuth()
+        val preflight = FakePreflight(PreflightResult.Dead)
+        val cloud = access(auth, Clock(), preflight = preflight)
+        repeat(3) { runCatching { cloud.token(GAME_UID) } }
+        assertEquals(1, preflight.calls)
+        assertEquals(0, auth.calls)
+    }
+
+    /** 预检 NetworkError（预检自身连不上米哈游）⇒ 不拦换票：绑定命中时换票可成功。 */
+    @Test
+    fun preflight_networkError_doesNotBlockMint() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock(), preflight = FakePreflight(PreflightResult.NetworkError))
+        val token = cloud.token(GAME_UID)
+        assertEquals(1, auth.calls)
+        assertEquals("u$GAME_UID", token.uid)
+    }
+
+    /** v10：预检 Ok 的证据必须**原样随票上报**（服务端未绑定凭据据此零上游签发 attested 票）。 */
+    @Test
+    fun preflight_ok_attachesEvidenceToMint() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock())
+        cloud.token(GAME_UID)
+        assertEquals(1, auth.calls)
+        assertEquals(EVIDENCE, auth.lastEvidence)
+    }
+
+    /** v10：预检 NetworkError ⇒ 换票不带证据（服务端对未绑定凭据回 verify_unavailable）。 */
+    @Test
+    fun preflight_networkError_mintCarriesNoEvidence() = runTest {
+        val auth = FakeAuth()
+        val cloud = access(auth, Clock(), preflight = FakePreflight(PreflightResult.NetworkError))
+        cloud.token(GAME_UID)
+        assertNull("无证据时绝不编造空摘要随票上报", auth.lastEvidence)
+    }
+
+    // ------------------------------------------------------------------ v9 瞬时短退避
+
+    /** Transport（503 瞬时）冷却 = 15s：16s 后即可重试，而凭据类仍要等满 60s。 */
+    @Test
+    fun transportCooldown_isShorterThanCredentialsCooldown() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.Transport(503)))
+        val clock = Clock()
+        val cloud = access(auth, clock)
+        runCatching { cloud.token(GAME_UID) }
+        assertEquals(1, auth.calls)
+
+        clock.advanceMs(16_000L)
+        runCatching { cloud.token(GAME_UID) }
+        assertEquals("瞬时失败 15s 后就该允许重试", 2, auth.calls)
+
+        // 凭据类对照：60s 内绝不放行（既有口径不回归）
+        val credAuth = FakeAuth(Result.failure(CloudException.InvalidCredentials(401)))
+        val credCloud = access(credAuth, clock)
+        runCatching { credCloud.token(GAME_UID) }
+        clock.advanceMs(16_000L)
+        runCatching { credCloud.token(GAME_UID) }
+        assertEquals("凭据类失败必须仍按 60s 冷却", 1, credAuth.calls)
+    }
+
+    /**
+     * Transport 失败 ⇒ 冷却到期后自动重试一次（「云端繁忙，将自动重试」的机制本体）。
+     * 🔴 断言只用「调用次数单调不减」：Unconfined 启动 + 手动时钟 + 虚拟 delay 的交织下，
+     *    精确次数不确定（重试若再失败会续排），机制存在性才是本测的本体。
+     */
+    @Test
+    fun transportFailure_retriesAutomaticallyAfterCooldown() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.Transport(503)))
+        val clock = Clock()
+        val cloud = access(auth, clock)
+        cloud.useRetryScope(CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
+        runCatching { cloud.token(GAME_UID) }
+        assertEquals(1, auth.calls)
+
+        clock.advanceMs(16_000L)
+        testScheduler.advanceUntilIdle()
+        assertTrue("短退避到期必须自动重试（调用次数必须增长）", auth.calls >= 2)
+    }
+
+    /** 凭据类失败不自动重试（重试无意义；只有用户重扫/时钟推移才可能恢复）。 */
+    @Test
+    fun credentialsFailure_doesNotAutoRetry() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.InvalidCredentials(401)))
+        val cloud = access(auth, Clock())
+        cloud.useRetryScope(CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
+        runCatching { cloud.token(GAME_UID) }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, auth.calls)
+    }
+
+    /** Transport 失败 + 自动重试成功 ⇒ 通道恢复（短退避闭环的正路径）。 */
+    @Test
+    fun transportRetry_recoversChannelWhenAuthRecovers() = runTest {
+        val auth = FakeAuth(Result.failure(CloudException.Transport(503)))
+        val clock = Clock()
+        val cloud = access(auth, clock)
+        cloud.useRetryScope(CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
+        runCatching { cloud.token(GAME_UID) }
+
+        auth.result = Result.success(CloudToken("jwt-retry", "u$GAME_UID", EXPIRES_AT_SEC))
+        clock.advanceMs(16_000L)
+        testScheduler.advanceUntilIdle()
+        assertTrue("重试拿到新票后必须恢复取票", cloud.cachedAvailable())
+        assertTrue("恢复后必须能真正取到票", runCatching { cloud.token(GAME_UID) }.isSuccess)
+    }
+
     private companion object {
         const val GAME_UID = "261958214"
         val CRED = ScanCredential("cookie-token-value-0123456789", "100878814", GAME_UID)
+
+        /** v10 预检证据（FakePreflight 默认 Ok 携带）：retcode=0 + 本 uid 角色。 */
+        val EVIDENCE = AttestEvidence(0, listOf(AttestEvidence.RoleRef(GAME_UID, "hk4e_cn")))
 
         /** 假票到期时刻：起点墙钟之后 12h（与函数默认 TTL 同量级）。 */
         val EXPIRES_AT_SEC = 1_730_000_000L + 12 * 60 * 60

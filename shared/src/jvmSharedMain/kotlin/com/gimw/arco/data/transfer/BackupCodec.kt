@@ -8,6 +8,10 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `.arco` 备份容器编解码（R4 §6.2）：纯 JCA + kotlinx.serialization，无 Room/UI/网络。
@@ -46,7 +50,9 @@ object BackupCodec {
     private const val KDF_ITERATIONS = 100_000
     private const val KDF_KEY_BITS = 256
 
-    private val json = Json { ignoreUnknownKeys = true }
+    // encodeDefaults=true：schema 字段与 MatchEntity 的 source/fetchedByUid 必须显式落盘，
+    // 不能依赖 decode 侧默认值（v1 旧备份曾省略 schema，靠默认 1 兜底）。
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val secureRandom = SecureRandom()
 
     sealed class BackupException(message: String) : Exception(message)
@@ -62,11 +68,14 @@ object BackupCodec {
     class TamperedOrNotOursException :
         BackupException("文件损坏或非法：解密校验未通过")
 
-    fun encode(payload: BackupPayload): ByteArray {
-        val plaintext = json.encodeToString(BackupPayload.serializer(), payload)
-            .toByteArray(Charsets.UTF_8)
+    fun encode(payload: BackupPayload): ByteArray =
+        encodePlaintext(json.encodeToString(BackupPayload.serializer(), payload))
+
+    /** 同模块测试/迁移工具：把任意明文 JSON 封进 v1 容器（用于构造旧版样本）。 */
+    internal fun encodePlaintext(plaintext: String): ByteArray {
+        val bytes = plaintext.toByteArray(Charsets.UTF_8)
         val nonce = ByteArray(NONCE_LEN).also(secureRandom::nextBytes)
-        val ciphertext = aesGcm(Cipher.ENCRYPT_MODE, nonce).doFinal(plaintext)
+        val ciphertext = aesGcm(Cipher.ENCRYPT_MODE, nonce).doFinal(bytes)
 
         val out = ByteBuffer.allocate(MAGIC.size + nonce.size + LEN_FIELD_LEN + ciphertext.size)
         out.put(MAGIC).put(nonce).putInt(ciphertext.size).put(ciphertext)
@@ -97,8 +106,26 @@ object BackupCodec {
             throw TamperedOrNotOursException()
         }
 
+        val root = try {
+            json.parseToJsonElement(String(plaintext, Charsets.UTF_8)) as? JsonObject
+                ?: throw TamperedOrNotOursException()
+        } catch (e: TamperedOrNotOursException) {
+            throw e
+        } catch (e: Exception) {
+            throw TamperedOrNotOursException()
+        }
+        // 🔴 旧 App 的 Json 未开 encodeDefaults ⇒ 历史备份可能**没有 schema 字段**；
+        //    按 v1 兼容模型解析（旧备份本来就是 v1）。
+        val schema = root["schema"]?.jsonPrimitive?.intOrNull ?: 1
         val payload = try {
-            json.decodeFromString(BackupPayload.serializer(), String(plaintext, Charsets.UTF_8))
+            when (schema) {
+                // v1 旧备份：匹配 rawKv 兼容模型，导入时一次性还原 source。
+                1 -> json.decodeFromJsonElement(LegacyBackupPayloadV1.serializer(), root).toPayload()
+                SCHEMA_CURRENT -> json.decodeFromJsonElement(BackupPayload.serializer(), root)
+                else -> throw UnsupportedVersionException(schema ?: -1)
+            }
+        } catch (e: UnsupportedVersionException) {
+            throw e
         } catch (e: Exception) {
             throw TamperedOrNotOursException()
         }

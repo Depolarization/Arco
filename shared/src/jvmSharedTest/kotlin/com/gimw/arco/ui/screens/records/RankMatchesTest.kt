@@ -263,7 +263,6 @@ class RankMatchesTest {
         assist = a,
         result = result,
         resultRaw = null,
-        rawKv = "",
         schemaVersion = 1,
         syncedAt = 0L,
         cloudSynced = false,

@@ -6,6 +6,15 @@
 
 - 架构：`:app`（壳）· `:shared`（commonMain / jvmSharedMain / androidMain / desktopMain）· `:desktop`。
 - **打包命令**：`./gradlew --offline :desktop:packageGreenZip -x :downloadWix -x :unzipWix`
+- 🔴 **必须带 `_JAVA_OPTIONS='-Dfile.encoding=UTF-8'`**（2026-11-04 实测）：JDK 17 的 `jpackage` 用平台默认编码
+  （GBK）读 Gradle 以 UTF-8 写的 `createDistributable.args.txt`，撞上 `description` 里的中文就抛
+  `Input length = 1`（`MalformedInputException`），`createDistributable` 直接失败。
+  JDK 25（Android Studio JBR）能绕过，但 **Gradle 8.14.5 拒绝 JDK 25**（只报一行 `25.0.2`）。
+  ⇒ 正解只有「JDK 17 + `_JAVA_OPTIONS=-Dfile.encoding=UTF-8`」：
+  ```bash
+  _JAVA_OPTIONS='-Dfile.encoding=UTF-8' JAVA_HOME='<jdk17>' \
+    ./gradlew --offline :desktop:packageGreenZip -x :downloadWix -x :unzipWix
+  ```
 - 🔴 **jlink 运行时 ≠ 完整 JDK** ⇒ 改 runtime 模块集必须用 **ZIP/exe 复验**，不许用 `gradlew run` 代替。
 - 双回归闸双绿才准发布：`verify_runtime_modules.py`、`verify_no_stub_bindings.py`。
 - 🔴 **androidx `*-jvmstubs`** 同签名顶级函数会静默遮蔽 CMP 真实现（编译零告警、运行期崩）⇒ 已排除 `ui-graphics-jvmstubs` + `navigation-compose-jvmstubs`。
@@ -18,11 +27,14 @@
 3. `desktop/build.gradle.kts` 的 `arcoVersionName`
 4. **断言**：`shared/src/desktopTest/.../DesktopPlatformEnvTest.kt`（漏改这里测试必红）
 
-当前基线：**1.0.3 / versionCode 9**。
+当前基线：**1.0.4 / versionCode 58**（2026-11-04 强制更新基线；桌面与 Android 同号）。
 
 ## 交付
 
-- 解包目录 `app/Arco/` 与 `greenZip/*.zip`（日期化）**各拷到 `C:\Users\oscur\Desktop\Arco-Windows\`**。
+- 🔴 交付落点（用户 2026-10-25 口径，取代旧「各拷到 Arco-Windows\」）：
+  日期化 zip（`greenZip/*.zip`）→ **`C:\Users\oscur\Desktop\`（桌面根）**；
+  解包目录内容（`compose/binaries/main/app/Arco/` 的 Arco.exe/app/runtime）→ **`C:\Users\oscur\Desktop\Arco-Windows\Arco\`**（固定一份，替换前先停该目录下运行中的进程）；
+  APK → **`C:\Users\oscur\Desktop\Arco-Windows\`**。
 - 🔴 **启动**用 `Start-Process -FilePath <exe> -WorkingDirectory <dir>`（`cmd //c start` 静默无效）；**判新版看进程 Path，不看窗口标题**。
 - 数据目录 `%APPDATA%\Arco`；凭据 DPAPI fail-fast；`device_id` 与 Android 逐字一致。
 

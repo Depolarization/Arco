@@ -93,7 +93,7 @@ class CloudBaseHttpImplTest {
             http.pgInsert("tok", "arco_matches", listOf(buildJsonObject { put("game_uid", "1") }))
             assertTrue("should have thrown", false)
         } catch (e: CloudException.Transport) {
-            assertEquals("云请求失败（HTTP 500）", e.message)
+            assertEquals(CloudException.Transport(500).message, e.message)
         }
     }
 

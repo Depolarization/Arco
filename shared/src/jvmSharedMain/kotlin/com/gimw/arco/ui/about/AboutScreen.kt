@@ -213,6 +213,27 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                 }
             }
 
+            // 战绩记录范围（2026-11-04 用户要求）：game_records 真实上限 = 300 条/关卡，
+            // 30 天只是外层约束；段位说明的「局限」指向本节。对用户只讲能取到多少，不讲接口细节。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Column {
+                    Text(
+                        stringResource(Res.string.about_records_note_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.about_records_note_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -288,6 +309,27 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         stringResource(Res.string.about_ladder_note_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 热度数据说明（2026-11-03 用户裁决）：卡片内只放动态摘要，所有常量说明统一落在这里。
+            // 三段分别承担：官方口径 / 趋势是本地采样且缺口不补 / 记录起点。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ArcoSpacing.lg, vertical = ArcoSpacing.md),
+            ) {
+                Column {
+                    Text(
+                        stringResource(Res.string.about_heat_note_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.about_heat_note_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

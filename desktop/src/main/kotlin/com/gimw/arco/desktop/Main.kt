@@ -67,28 +67,10 @@ fun main(args: Array<String>) {
     // 平台环境必须**最早**安装：任何共享 DataStore / SyncOrchestrator 工厂在构造前都要读 ArcoRuntime.platform，
     // 未装即 fail-fast（见 PlatformEnv.install 契约）。幂等：只装首个。
     ArcoRuntime.install(DesktopPlatformEnv())
-    // 验证专用离屏截图模式（非运行期行为）：`:desktop:run --args="--screenshot <dir>"` 渲染真实组合树成 PNG 后退出。
-    val shotIdx = args.indexOf("--screenshot")
-    if (shotIdx >= 0) {
-        runScreenshotHarness(args.getOrElse(shotIdx + 1) { "W7c-screens" })
-        return
-    }
-    // 🔴 凭据直写注入（取证/复测专用）：`:desktop:run --args="--inject-credential <session.json>"`
-    //    用 stoken 驱动与扫码完全相同的 AuthManager.login()，用来在无法配合扫码时复现/分辨
-    //    「登录后 credential.bin 未落盘」这个 P0。不进运行期路径。
-    val injIdx = args.indexOf("--inject-credential")
-    if (injIdx >= 0) {
-        runCredentialInjector(args.getOrElse(injIdx + 1) { ".agent_work/kv_capture/session.json" })
-        return
-    }
-    // 🔴 同步直通诊断（2026-10-17，用户报「立即同步出加载但无同步无报错」取证专用）：
-    //    `Arco.exe --sync-now` 绕过 UI 直跑同一 SyncOrchestrator 栈，
-    //    把 outcome / 异常完整打 stdout——分辨「Orchestrator 层挂/抛」还是「UI 层守卫/节流吞」。
-    val syncIdx = args.indexOf("--sync-now")
-    if (syncIdx >= 0) {
-        runSyncProbe()
-        return
-    }
+    // 调试入口（--screenshot / --inject-credential / --sync-now）只在 devTools 源集里，发布包无此类。
+    // 注意：--ticker-ms / --ticker-force 不在此列——它们只改窗口内 SyncTicker 的周期/force，属无害的
+    // 验证开关（不涉及凭据与数据面），故保留在 main 源集。
+    if (runDevToolsIfPresent(args)) return
     application {
         Window(
             onCloseRequest = ::exitApplication,
@@ -137,6 +119,27 @@ fun main(args: Array<String>) {
             }
         }
     }
+}
+
+/**
+ * 调试入口在 devTools 源集（-ParcoDevTools=true 才编译）；发布包没有该类 ⇒ 直接返回 false。
+ * 这样生产二进制里既没有 --inject-credential 的行为，也没有对应实现类。
+ *
+ * 🔴 `invoke` 的第二形参是 Java `Object...`：直接把 `args` 递过去会被当成 vararg 数组本身拆包
+ *    （每个元素一个形参）⇒ `run(String[])` 恒抛 IllegalArgumentException。必须用
+ *    `*arrayOf<Any?>(args)` 把整个数组作为**一个**实参包一层。
+ * 🔴 两类失败不能混：`ClassNotFoundException` = 发布包本来就没入口（正常）；其余异常 =
+ *    开发包入口存在却没跑起来，静默吞掉等于取证链当场断掉，必须留痕。
+ */
+private fun runDevToolsIfPresent(args: Array<String>): Boolean = try {
+    val cls = Class.forName("com.gimw.arco.desktop.DevToolsMain")
+    cls.getMethod("run", Array<String>::class.java).invoke(null, *arrayOf<Any?>(args)) as Boolean
+} catch (_: ClassNotFoundException) {
+    false
+} catch (e: Throwable) {
+    // 只打异常类名，不打 message/堆栈：devTools 里有一条链会碰凭据，日志不许带出去。
+    ArcoLog.e(TAG, "DevTools 入口存在但调用失败（调试参数被忽略）：${e.javaClass.simpleName}")
+    false
 }
 
 /**

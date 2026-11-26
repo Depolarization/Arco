@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +45,7 @@ import com.gimw.arco.ui.components.ArcoShapes
 import com.gimw.arco.ui.components.ArcoSpacing
 import com.gimw.arco.ui.components.RankBadge
 import com.gimw.arco.ui.components.tabularNumbers
+import com.gimw.arco.ui.components.tierColorOf
 import com.gimw.arco.ui.components.tierNameOf
 import com.gimw.arco.ui.login.LocalAccounts
 import com.gimw.arco.ui.sync.LocalSyncActions
@@ -63,40 +63,9 @@ private const val SECONDS_PER_HOUR = 3600L
 private const val SECONDS_PER_DAY = 86_400L
 
 private val HeroBadgeSize = 160.dp
-private val HistoryBadgeSize = 24.dp
+private val HistoryBadgeSize = 40.dp
 
-/**
- * 档位色（§3.4 + F2 项2.1）：只用于段位名 / 进度条 / 徽章旁强调，不铺大面积底色（§6）。
- * 新星、中坚、宗师三档官方 `tier_color` 未取到，色值由图标像素反推，属近似值。
- * F2 对比度修正：保留各档色相，按主题分两档调色——
- * 亮档在 Card 容器（light #E6E0E9）上做文本色，WCAG 对比度全部 ≥4.5:1（3.9→最深 4.59~5.50 区间实测）；
- * 暗档在 dark #36343B 上做文本色，对比度 5.5~7.2:1。选档按当前 colorScheme.surface 亮度判定，不引新常量。
- */
-private val TierColorsLight: List<Color> = listOf(
-    Color(0xFF355FB8), // 初程（旧 0xFF6F9AFF 对比 2.09，加深保色相）
-    Color(0xFF2C63B8), // 新星（旧 0xFF3E7AD9 对比 3.25）
-    Color(0xFFA03349), // 中坚（旧 0xFFB0475A 对比 4.16）
-    Color(0xFF9A5014), // 菁英（旧 0xFFFF954A 对比 1.68）
-    Color(0xFFA93F28), // 宗师（旧 0xFFC7593E 对比 3.29）
-    Color(0xFF6A35C7), // 巨匠（旧 0xFFA36AFF 对比 2.67）
-    Color(0xFFA62EAA), // 传奇（旧 0xFFDD54DD 对比 2.54）
-)
-
-private val TierColorsDark: List<Color> = listOf(
-    Color(0xFF9DBBFF), // 初程
-    Color(0xFF85B0F0), // 新星
-    Color(0xFFF093A6), // 中坚
-    Color(0xFFFFB784), // 菁英
-    Color(0xFFF2A48D), // 宗师
-    Color(0xFFC6A8FF), // 巨匠
-    Color(0xFFEC9BEA), // 传奇
-)
-
-@Composable
-private fun tierColorOf(tier: Int): Color {
-    val palette = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) TierColorsDark else TierColorsLight
-    return palette.getOrNull(tier) ?: Color.Unspecified
-}
+// 档位色与徽章同源共享（2026-10-28 下放至 ui/components/RankBadge.kt，天梯玩家详情对话框同用一份）。
 
 @Composable
 fun RankScreen() {
@@ -329,36 +298,67 @@ private fun HistoryCard(history: List<RankHistoryEntry>) {
     }
 }
 
+/**
+ * 历届赛季一行（设计 §3.4）。
+ *
+ * 2026-11-01 改版（用户反馈：大字体设备上赛季名被不合理省略）：
+ * 原来是「图标 + 赛季名 版本号 + 段位 星 · 分数」全挤在一行，四段文本抢同一条水平空间，
+ * fontScale 一大，赛季名只剩「雷霄赛季 …」。现在改成**两列上下结构**：
+ *
+ * ```
+ * [徽章]  雷霄赛季            传奇 90 星      ← 标题（titleSmall / 中权重）
+ *         7.1                 12060 分        ← 内容（bodySmall / 弱色）
+ * ```
+ *
+ * - 左列 `weight(1f)`：赛季名单独占一行，不再和版本号抢宽度；
+ * - 右列贴右：段位名与分数上下对齐，右边缘齐平；
+ * - 徽章从 24dp 增到 40dp，与两行文本的整体高度对齐（Row 垂直居中）。
+ */
 @Composable
 private fun HistoryRow(entry: RankHistoryEntry) {
-    val left = listOfNotNull(entry.seasonName, entry.versionLabel?.takeIf { it.isNotBlank() })
-        .joinToString(separator = " ")
-        .ifBlank { EM_DASH }
+    val seasonName = entry.seasonName?.takeIf { it.isNotBlank() } ?: EM_DASH
+    val version = entry.versionLabel?.takeIf { it.isNotBlank() } ?: EM_DASH
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(ArcoSpacing.md),
     ) {
         RankBadge(tier = entry.rank.tier, size = HistoryBadgeSize)
-        Text(
-            text = left,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Column(
             modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = stringResource(Res.string.rank_hero_tier_star, tierNameOf(entry.rank.tier), entry.rank.star),
-            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
-            color = tierColorOf(entry.rank.tier),
-            maxLines = 1,
-        )
-        Text(
-            text = stringResource(Res.string.rank_history_score, entry.endScore),
-            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = seasonName,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = version,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.rank_hero_tier_star, tierNameOf(entry.rank.tier), entry.rank.star),
+                style = MaterialTheme.typography.titleSmall.tabularNumbers(),
+                color = tierColorOf(entry.rank.tier),
+                maxLines = 1,
+            )
+            Text(
+                text = stringResource(Res.string.rank_history_score, entry.endScore),
+                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 

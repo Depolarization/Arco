@@ -13,14 +13,19 @@ import kotlin.math.sqrt
  * 标准 nice-number 刻度（1/2/5 × 10^k）：step = mag × (f≤1→1, f≤2→2, f≤5→5, 否则 10)。
  * 从 floor(min/step)·step 到 ceil(max/step)·step 逐 step 出刻度；max≤min 时只返回 [min]。
  * 浮点修正：累积用 k×step，再 BigDecimal 去掉 0.30000000000000004 一类的尾数。
+ *
+ * 🔴 [minStep]（2026-11-18）：刻度步长下限，默认 0 = 不干预（亚步长行为是 KDA 等分数域的
+ *    既有契约，见 ChartMathTest.niceTicksSubUnitStep）。整数计数域（BarChart 场次）传 1.0：
+ *    max=1/2 时默认算法给出 0.5 步长，中轴出现「0.500000」浮点刻度（真机 UID277195128 近七天复现）——
+ *    计数图没有半场，步长必须是 1 的倍数。
  */
-fun niceTicks(min: Double, max: Double, targetCount: Int = 4): List<Double> {
+fun niceTicks(min: Double, max: Double, targetCount: Int = 4, minStep: Double = 0.0): List<Double> {
     if (max <= min) return listOf(min)
     val tc = targetCount.coerceAtLeast(1)
     val rawStep = (max - min) / tc
     val mag = 10.0.pow(floor(log10(rawStep)))
     val f = rawStep / mag
-    val step = mag * (if (f <= 1.0) 1.0 else if (f <= 2.0) 2.0 else if (f <= 5.0) 5.0 else 10.0)
+    val step = maxOf(mag * (if (f <= 1.0) 1.0 else if (f <= 2.0) 2.0 else if (f <= 5.0) 5.0 else 10.0), minStep)
     val kStart = floor(min / step).toInt()
     val kEnd = ceil(max / step).toInt()
     return (kStart..kEnd).map { clean(it * step) }

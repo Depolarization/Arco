@@ -21,7 +21,7 @@ import java.util.Locale
  * 严格校验；若服务端拒绝，属于协议差异，应由 [AuthHttp] 的错误码暴露而不是伪造成功。
  *
  * 为什么落盘用 `commit()` 而不是 `apply()`、锁为什么挂在 companion 而不是实例：
- * - 工程里存在多个 [DeviceIdProvider] 实例（ui/login/OwnServices、data/sync/OwnRecordsSyncWorker），
+ * - 工程里存在多个 [DeviceIdProvider] 实例（各装配点自建，AuthManager / GateViewModel / RecordsViewModel 等），
  *   实例级 Mutex 跨实例不互斥；首次并发时两个实例都读到 null、各自生成并返回**不同的值**，
  *   磁盘只剩最后一个，直接违反「换取 token 与调用网关必须复用同一个持久化 device_id」。
  *   [PREFS_NAME] 本来就是同一个 prefs 文件，所以进程级（companion）锁才是正确的粒度。

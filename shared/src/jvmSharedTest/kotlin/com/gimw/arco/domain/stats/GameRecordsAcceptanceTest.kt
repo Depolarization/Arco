@@ -1,7 +1,6 @@
 package com.gimw.arco.domain.stats
 
 import com.gimw.arco.data.gateway.GameRecordsDecoder
-import com.gimw.arco.data.gateway.ProtoCodec
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.LEVEL_FIELD_MAPPINGS
 import com.gimw.arco.domain.model.TimeWindow
@@ -53,15 +52,21 @@ class GameRecordsAcceptanceTest {
     }
 
     @Test
-    fun `kv 第三位常量3原样保留在原始字段里——不参与映射但不丢`() {
-        val entries = decoded().entries
-        val kvMessages = entries.flatMap { it.rawKvFields }
-        assertEquals("76 局里只有 60 个胜负局带 kv，每局 3 个键", 180, kvMessages.size)
-        val thirdSlot = kvMessages.count { kvFields ->
-            kvFields.any { it.number == 3 && it.wireType == ProtoCodec.WIRE_LENGTH_DELIMITED && it.stringValue() == "3" }
-        }
-        assertEquals(kvMessages.size, thirdSlot)
-        val distinctKeys = entries.flatMap { it.record.kv.mapNotNull { kv -> kv.first } }.distinct().sorted()
+    fun `后端改名击败后仍解析出 K——兼容旧键击杀与新键击败`() {
+        val newKv = listOf("击败" to "12", "阵亡" to "7", "助攻" to "10")
+        val oldKv = listOf("击杀" to "9", "阵亡" to "3", "助攻" to "5")
+        assertEquals(12, matchSemanticValue(newKv, mapping.killKeys))
+        assertEquals(9, matchSemanticValue(oldKv, mapping.killKeys))
+        assertEquals(7, matchSemanticValue(newKv, mapping.deathKeys))
+        assertEquals(10, matchSemanticValue(newKv, mapping.assistKeys))
+    }
+
+    @Test
+    fun `kv 只保留语义键——击杀助攻阵亡`() {
+        val distinctKeys = decoded().records
+            .flatMap { record -> record.kv.mapNotNull { kv -> kv.first } }
+            .distinct()
+            .sorted()
         assertEquals(listOf("击杀", "助攻", "阵亡"), distinctKeys)
     }
 

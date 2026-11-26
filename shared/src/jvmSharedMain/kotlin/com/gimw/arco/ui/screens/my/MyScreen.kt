@@ -73,14 +73,17 @@ import com.gimw.arco.data.transfer.BACKUP_MIME
 import com.gimw.arco.data.transfer.BackupPayload
 import com.gimw.arco.data.transfer.BackupRepository
 import com.gimw.arco.data.transfer.BackupSummary
+import com.gimw.arco.data.transfer.checkImportAccountMatch
 import com.gimw.arco.data.transfer.copyBackupForShare
 import com.gimw.arco.data.transfer.rememberBackupExportPicker
 import com.gimw.arco.data.transfer.rememberBackupImportPicker
 import com.gimw.arco.data.transfer.rememberBackupShare
+import com.gimw.arco.data.transfer.selectImportAccounts
 import com.gimw.arco.platform.ArcoRuntime
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
+import com.gimw.arco.sdk.createBrokerAdmin
 import com.gimw.arco.shared.generated.Res
 import com.gimw.arco.shared.generated.*
 import org.jetbrains.compose.resources.getString
@@ -97,6 +100,19 @@ fun MyScreen(
     val current = accounts.firstOrNull { it.isCurrent }
     var logoutConfirmOpen by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    // 头像下载工具：弹层保存动作的 Snackbar 要在弹层关闭后发出（见 AvatarToolSheet.hostScope 注释），
+    // 故用页面级 scope 而非弹层自己的 rememberCoroutineScope。
+    val scope = rememberCoroutineScope()
+    var avatarToolOpen by remember { mutableStateOf(false) }
+    var avatarSheetUid by remember { mutableStateOf<String?>(null) }
+    // 登录SDK授权管理（报告 §7.1）：Android 真表 / 桌面 null（Windows 通道冻结）。
+    // grants 在页面级加载：空 ⇒ item 槽位整个不加（卡内 return 仍会留 spacedBy 的 12dp 间距）。
+    val brokerAdmin = remember { createBrokerAdmin() }
+    var brokerGrants by remember { mutableStateOf<List<com.gimw.arco.sdk.Grant>?>(null) }
+    var brokerReloadTick by remember { mutableStateOf(0) }
+    LaunchedEffect(brokerAdmin, brokerReloadTick) {
+        brokerGrants = brokerAdmin?.grants()
+    }
 
     // 云端上行失败唯一 UI 出口:此前 LocalCloudStatus 全 UI 零消费⇒失败静默。
     // 判定逻辑抽在纯函数 cloudFailureBanner()(可单测,不依赖真实失败)。
@@ -144,6 +160,17 @@ fun MyScreen(
                     AddAccountRow(onClick = { actions.addAccount() })
                     if (current != null) {
                         LogoutRow(onClick = { logoutConfirmOpen = true })
+                    }
+                }
+            }
+            if (brokerAdmin != null && !brokerGrants.isNullOrEmpty()) {
+                item(key = "broker_grants") {
+                    val admin = brokerAdmin!!
+                    BrokerGrantsCard(brokerGrants!!) { grant ->
+                        scope.launch {
+                            admin.revoke(grant.id)
+                            brokerReloadTick++
+                        }
                     }
                 }
             }
@@ -212,18 +239,28 @@ fun MyScreen(
             item(key = "cloud_sync") {
                 CloudSyncCard(currentUid = current?.gameUid)
             }
-            // 🔴 2026-10-16 用户裁决：**暂时隐藏「奇域热度」卡片**（与奇域详情入口同批隐藏，
-            //    均不在本版本更新内容内，未来可能再加回）。
-            //    ⇒ 只注释掉这一处 item 调用；MyHeatCard()、data/heat/ 数据层、arity_heat 云表
-            //       与 heat-sample.yml 每日采样 workflow **全部保留不删**。
-            // 🔴 死代码纪律：后续任何「未使用符号」清理，**不得移除 MyHeatCard / data.heat /
-            //    createHeatRepository / arco_level_heat / heat-sample.yml 相关内容**——
-            //    隐藏 ≠ 废弃。恢复方法 = 取消下面两行注释。
-            // item(key = "heat") {
-            //     MyHeatCard()
-            // }
+            // 🔴 2026-11-03：奇域热度卡片**迁往游玩页**（见 HomeScreen 的 `item(key="heat")`）。
+            //    理由：热度是关卡数据，与「我的」页的账号/设置语境不符；游玩页顶部就有时间区间
+            //    选择器，热度趋势的横轴要与它对齐 ⇒ 放那里语义连贯。
+            //    实现（MyHeatCard / data.heat / arco_level_heat / heat-sample.yml）**一行未删**，
+            //    只是消费方换成了 HomeScreen 经 `LocalHeatCard` 注入。
             item(key = "data") {
-                DataCard(snackbarHostState = snackbarHostState)
+                DataCard(snackbarHostState = snackbarHostState, currentUid = current?.gameUid)
+            }
+            // 头像下载工具（「工具」分区，2026-10-25）：数据管理之后、关于之前。
+            item(key = "tools") {
+                ToolsCard(onAvatarDownload = {
+                    // 决策⑤：未登录时卡片照常显示，点击 Snackbar 提示（不隐藏入口）。
+                    // 判据 = 没有任一「凭据可用」的账号（loggedIn=false 的 Keystore 坏账号同样查不了）。
+                    if (accounts.none { it.loggedIn }) {
+                        // 🔴 W4：非组合上下文用 suspend 的 getString，不在组合期预取。
+                        scope.launch {
+                            snackbarHostState.showSnackbar(getString(Res.string.avatar_need_login))
+                        }
+                    } else {
+                        avatarToolOpen = true
+                    }
+                })
             }
             item(key = "about") {
                 AboutEntryRow(onAbout = onAbout)
@@ -251,6 +288,25 @@ fun MyScreen(
                     Text(stringResource(Res.string.action_cancel))
                 }
             },
+        )
+    }
+
+    // 头像下载工具：UID 对话框 → 预览弹层两段式（提交即关对话框开弹层）。
+    if (avatarToolOpen) {
+        AvatarUidDialog(
+            onSubmit = { uid ->
+                avatarToolOpen = false
+                avatarSheetUid = uid
+            },
+            onClose = { avatarToolOpen = false },
+        )
+    }
+    avatarSheetUid?.let { uid ->
+        AvatarToolSheet(
+            uid = uid,
+            hostScope = scope,
+            snackbarHostState = snackbarHostState,
+            onDismiss = { avatarSheetUid = null },
         )
     }
 }
@@ -400,7 +456,11 @@ private fun CloudSyncCard(currentUid: String?) {
         //      上一版给了一个常驻 `heightIn(min=28.dp)` 的空盒子，结果卡片底部凭空多出 ~36dp 空白，
         //      被用户判为「距底被错误加大」。改为**只在失败时渲染**，恢复原有内边距。
         //      防抖动改在**源头**做：见下方「发布可见性前先比对目标值与上次已发值」。
-        val cloudBanner = cloudFailureBanner(LocalCloudStatus.current.lastUpload)
+        // 🔴 备份关闭时不得再展示云端上行失败：该行现在紧跟「参与端外天梯」开关，
+        //    用户会把一句「同步失败」读成天梯开关出错（原始客诉即此观感）。
+        val cloudBanner = cloudFailureBanner(
+            LocalCloudStatus.current.lastUpload.takeIf { backupEnabled },
+        )
         val syncFailed = syncState is SyncUiState.Failed
         val cloudFailed = cloudBanner is CloudFailureBanner.Show
         if (syncFailed || cloudFailed) {
@@ -457,7 +517,11 @@ private fun formatBackupDay(epochSecond: Long?): String =
  * 复制失败回退直接分享所选句柄）逐字保留，仅平台实现搬到 androidMain。
  */
 @Composable
-private fun DataCard(snackbarHostState: SnackbarHostState) {
+private fun DataCard(
+    snackbarHostState: SnackbarHostState,
+    // 🔴 2026-10-31 工单 B6：导入账号闸的判据口径 = MyScreen 里喂给 CloudSyncCard 的同一个 current。
+    currentUid: String?,
+) {
     val scope = rememberCoroutineScope()
     val repo = remember { BackupRepository() }
     // 🔴 2026-10-23：导入账号对应性闸用 —— 账号列表只来自凭据，与「库里有哪些 uid」是两件事。
@@ -465,12 +529,22 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
     // 文件名在点击时定，回调里复用同一名：写出、缓存复制、分享三者对齐
     var backupFileName by remember { mutableStateOf("") }
     var pendingImport by remember { mutableStateOf<Pair<BackupPayload, BackupSummary>?>(null) }
+    // 🔴 2026-10-31 B6 收口：一份多账号备份里被剔除的其它 uid，在确认框里点名，
+    //    免得用户把「只导了当前号」读成「我的另一个号数据没了」。
+    var pendingImportIgnored by remember { mutableStateOf<List<String>>(emptyList()) }
     val share = rememberBackupShare()
 
     val exportLauncher = rememberBackupExportPicker { handle ->
         scope.launch {
             runCatching {
-                val summary = repo.export(handle, ArcoRuntime.platform.versionName)
+                // 🔴 2026-10-25 审计 C1：只导出本机已登录账号——
+                //    同玩者缓存行不进备份，否则自产备份会被「未登录 uid 拒绝导入」闸整文件拒绝。
+                //    （2026-10-31 B6 后导入闸收窄为「只认当前登录账号」，导出集合保持「已登录全集」不变。）
+                val summary = repo.export(
+                    handle,
+                    ArcoRuntime.platform.versionName,
+                    accounts.mapTo(mutableSetOf()) { it.gameUid },
+                )
                 summary to copyBackupForShare(handle, backupFileName)
             }.onSuccess { (summary, cacheHandle) ->
                 // 🔴 W4：文案入 CMP ⇒ 非组合的协程上下文用 suspend 的 compose.resources.getString。
@@ -510,24 +584,33 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
             runCatching { repo.inspect(handle) }
                 .onSuccess { inspected ->
                     val (payload, summary) = inspected
-                    // 🔴 2026-10-23 用户裁决（最简解法）：账号对应性闸 —— 备份里若有**本机未登录**的 uid，
-                    //    一律**拒绝导入**，不弹确认框、不做部分导入。
-                    //    为什么必须挡：账号列表只来自凭据（AppGate.refreshAccounts 不再并入 profiles.keys），
-                    //    未登录账号的数据落库后 UI 没有任何入口 ⇒ 用户看到「导入成功」却找不到那批数据，
-                    //    会以为导入丢了。这是本次专项排查发现的可用性缺口。
-                    //    🔴 不新增对话框、不改摘要字段、不动 BackupRepository 的隔离纪律 —— 只在 UI 层挡。
-                    val loggedInUids = accounts.mapTo(mutableSetOf()) { it.gameUid }
-                    val missing = payload.accounts
-                        .map { it.profile.gameUid }
-                        .filter { it !in loggedInUids }
-                    if (missing.isNotEmpty()) {
-                        snackbarHostState.showSnackbar(
-                            getString(Res.string.my_import_need_login, missing.joinToString("、")),
-                            duration = SnackbarDuration.Long,
-                        )
+                    // 🔴 2026-10-31 用户裁决（工单 B6）：账号闸口径从「备份 uid ∈ 本机凭据集合」
+                    //    收窄为「只认当前登录账号」——多账号机器上前者等于没闸，
+                    //    伪造备份只要挂上本机任一号就能骗本人导入、再经下次同步上行到云并扩散。
+                    //    未登录（currentUid == null）一律拒绝。判据与 CloudSyncCard 同一个 current。
+                    // 🔴 同日的可用性收口（与 2026-10-23「命中即整文件拒绝」的旧口径不同）：
+                    //    导出恒把**全部已登录账号**打进一份文件（审计 C1 的既定行为），所以「文件里
+                    //    有别的号」是自产备份的常态而非攻击特征——整文件拒绝会让用户在任何一个号上
+                    //    都导不回自己的备份（等于废掉备份功能）。改为：**只留当前账号的条目、其余丢弃**，
+                    //    并在确认框里点名告知被丢的 uid。安全性质不变（落库的仍只有当前登录 uid）。
+                    val uidSet = payload.accounts.mapTo(mutableSetOf()) { it.profile.gameUid }
+                    val selection = selectImportAccounts(payload, summary, currentUid)
+                    if (selection.accounts.isEmpty()) {
+                        // 走到这里 = 文件里没有当前账号的任何数据：未登录 ⇒ 提示扫码登录；
+                        // 本机有凭据但不是当前账号 ⇒ 提示切号。
+                        val gate = checkImportAccountMatch(uidSet, currentUid, accounts.mapTo(mutableSetOf()) { it.gameUid })
+                        // 🔴 两桶都非空时**先说切号**：needSwitch 里的号本机有凭据，切过去就能导，
+                        //    是唯一可执行的路径；先报「请扫码登录」会把这条路藏起来（派单审查 A3）。
+                        val message = if (gate.needSwitchUids.isNotEmpty()) {
+                            getString(Res.string.my_import_need_switch, gate.needSwitchUids.joinToString("、"))
+                        } else {
+                            getString(Res.string.my_import_need_login, gate.needLoginUids.joinToString("、"))
+                        }
+                        snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
                         return@onSuccess
                     }
-                    pendingImport = payload to summary
+                    pendingImport = payload.copy(accounts = selection.accounts) to selection.summary
+                    pendingImportIgnored = selection.ignoredUids
                 }
                 .onFailure { e ->
                     snackbarHostState.showSnackbar(
@@ -560,23 +643,47 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
     }
 
     pendingImport?.let { (payload, summary) ->
+        // 🔴 2026-10-31 B6 收口：账号闸只放行「当前登录账号」的条目，同文件其余账号被 selectImportAccounts 丢弃；
+        //    丢弃必须点名，否则用户会以为另一个号的数据丢了。
+        val ignored = pendingImportIgnored
+        fun dismiss() {
+            pendingImport = null
+            pendingImportIgnored = emptyList()
+        }
         AlertDialog(
-            onDismissRequest = { pendingImport = null },
+            onDismissRequest = { dismiss() },
             title = { Text(stringResource(Res.string.my_import_confirm_title)) },
             text = {
-                Text(
-                    stringResource(
-                        Res.string.my_import_summary_body,
-                        summary.accountCount,
-                        summary.matchCount,
-                        formatBackupDay(summary.earliestPlayAt),
-                        formatBackupDay(summary.latestPlayAt),
-                    ),
-                )
+                // 🔴 2026-10-31 工单 F2（导入侧）：确认框补两件事——摘要点名 uid（局数/时间跨度原本就有），
+                //    以及明示「导入后这批数据会被推上该账号云端」，让用户知道自己正在吞什么、会扩散到哪。
+                Column(verticalArrangement = Arrangement.spacedBy(ArcoSpacing.sm)) {
+                    Text(
+                        stringResource(
+                            Res.string.my_import_summary_body,
+                            // 账号闸已保证只会导入 currentUid 名下的条目 ⇒ uid 直接取 currentUid（与判据同源，不另算）。
+                            currentUid ?: "—",
+                            summary.matchCount,
+                            formatBackupDay(summary.earliestPlayAt),
+                            formatBackupDay(summary.latestPlayAt),
+                        ),
+                    )
+                    if (ignored.isNotEmpty()) {
+                        Text(
+                            stringResource(Res.string.my_import_ignored_notice, ignored.joinToString("、")),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Text(
+                        stringResource(Res.string.my_import_upload_notice),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    pendingImport = null
+                    dismiss()
                     scope.launch {
                         runCatching { repo.merge(payload) }
                             .onSuccess { merged ->
@@ -599,7 +706,7 @@ private fun DataCard(snackbarHostState: SnackbarHostState) {
                 }) { Text(stringResource(Res.string.my_import_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImport = null }) {
+                TextButton(onClick = { dismiss() }) {
                     Text(stringResource(Res.string.my_import_cancel))
                 }
             },
@@ -638,54 +745,27 @@ private fun AccountRow(
     //    点击照旧走 switchAccount ⇒ AppGate 会置 reactivateUid 引导重新扫码，**绝不删密文**。
     //    文案复用既有 login_expired_notice（「登录已失效，请重新扫码」），不新增用户可见文案。
     val needsRelogin = !account.loggedIn
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !isCurrent || needsRelogin, onClick = onSwitch)
-            // 2026-10-17 实测反馈「加了上次同步后略显拥挤」⇒ 行内上下留白 10 → 12dp
-            .padding(horizontal = ArcoSpacing.lg, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ArcoAvatar(account.avatarType, account.avatarThumbKey, size = MyAccountAvatarSize)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-            // 昵称 / UID 两行之间给 2dp 呼吸，避免文字贴在一起
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            account.nickname?.takeIf { it.isNotEmpty() }?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.titleMedium,
-                    // 需重登的账号昵称降级为次要色，与正常账号拉开差别
-                    color = if (needsRelogin) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                stringResource(Res.string.account_uid, account.gameUid),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (needsRelogin) {
+    // 2026-10-31：行视觉抽到 [AccountCardRow]（与登录SDK授权页共用同一来源），本函数只保留语义。
+    AccountCardRow(
+        avatarType = account.avatarType,
+        avatarThumbKey = account.avatarThumbKey,
+        nickname = account.nickname,
+        uid = account.gameUid,
+        checked = isCurrent && !needsRelogin,
+        onClickEnabled = !isCurrent || needsRelogin,
+        onClick = onSwitch,
+        checkContentDescription = stringResource(Res.string.account_current),
+        nicknameDimmed = needsRelogin,
+        footer = if (needsRelogin) {
+            {
                 Text(
                     stringResource(Res.string.login_expired_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-        }
-        if (isCurrent && !needsRelogin) {
-            Icon(
-                imageVector = Icons.Outlined.Check,
-                contentDescription = stringResource(Res.string.account_current),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
+        } else null,
+    )
 }
 
 @Composable

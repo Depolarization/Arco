@@ -1,5 +1,7 @@
 package com.gimw.arco.data.local
 
+import com.gimw.arco.data.local.dao.CoPlayStat
+import com.gimw.arco.data.local.entity.LadderRankingCacheEntity
 import com.gimw.arco.data.local.entity.LevelStatEntity
 import com.gimw.arco.data.local.entity.MatchEntity
 import com.gimw.arco.data.local.entity.PlayProbeEntity
@@ -22,6 +24,28 @@ class LocalRepository(private val database: ArcoDatabase) {
 
     suspend fun countMatches(gameUid: String): Int = withContext(Dispatchers.IO) {
         database.matchDao().count(gameUid)
+    }
+
+    /** 本人行计数（`source <> 'peer'`）；云恢复「本机是否为空」判据专用（同玩占位行不算）。 */
+    suspend fun countOwnMatches(gameUid: String): Int = withContext(Dispatchers.IO) {
+        database.matchDao().countOwnMatches(gameUid)
+    }
+
+    /** 同玩统计（端外天梯玩家详情对话框；纯本地库 join，零服务器压力）。 */
+    suspend fun coPlayStat(playerUid: String, selfUid: String): CoPlayStat? =
+        database.matchDao().coPlayStat(playerUid, selfUid)
+
+    /** 同玩统计的 Flow 版：peer 行异步落库后对话框自动刷新（见 [com.gimw.arco.data.local.dao.MatchDao.observeCoPlayStat]）。 */
+    fun observeCoPlayStat(playerUid: String, selfUid: String): Flow<CoPlayStat> =
+        database.matchDao().observeCoPlayStat(playerUid, selfUid)
+
+    /** 「最近战绩」行数据源：本机可见的该玩家最新一局（epoch 秒）；无行 ⇒ null（展示层整行不渲染）。 */
+    fun observeMaxPlayAt(playerUid: String): Flow<Long?> =
+        database.matchDao().observeMaxPlayAt(playerUid)
+
+    /** 该账号本地最早一局（epoch 秒）；无数据 ⇒ null。全史补拉下界。 */
+    suspend fun earliestPlayAt(gameUid: String): Long? = withContext(Dispatchers.IO) {
+        database.matchDao().earliestPlayAt(gameUid)
     }
 
     // Room 的 Flow 查询自带后台线程 + 主线程投递，无需 withContext（M3 首页窗口条）
@@ -61,9 +85,12 @@ class LocalRepository(private val database: ArcoDatabase) {
     /**
      * 补源判据（带参形态）：「有昵称**且**仍在 TTL 内」的 uid = 算「已经补过」的。
      * 只有新鲜的才算补过 ⇒ 过期的会重新进补拉目标（[com.gimw.arco.data.peers.PeerStore] 的无参版同义）。
+     *
+     * 🔴 2026-10-28：此前误接 `uidsWithDataBefore`（返回的是**过期**集合）⇒ 补源层会把
+     *    「该刷新的人」当成新鲜而全部跳过，天梯过期资料永不重拉。现接 `uidsWithDataAfter`。
      */
     suspend fun freshProfileUids(staleBeforeMs: Long): List<String> = withContext(Dispatchers.IO) {
-        database.profileDao().uidsWithDataBefore(staleBeforeMs)
+        database.profileDao().uidsWithDataAfter(staleBeforeMs)
     }
 
     /** 「该刷新的人」：没昵称 / 没抓取时刻 / 已过 TTL。天梯页 stale-while-revalidate 用。 */
@@ -118,10 +145,38 @@ class LocalRepository(private val database: ArcoDatabase) {
             database.matchDao().deleteForGame(gameUid)
         }
 
-    // R11：「永不」档同玩者残留清洗（幂等：已清过 ⇒ 0）。selfUids = 本机全部凭据账号 uid。
+    // F1 混合集精确剪枝：按 playAt 删指定行（孪生判据见 ReplicaMatchRepairPolicy.isTwin）。
+    // playAts 可能上千（全量串号），SQL IN 有长度上限 ⇒ 500 一批，与 markMatchesCloudSynced 同规。
+    suspend fun deleteMatchesByPlayAts(gameUid: String, playAts: Set<Long>): Int =
+        withContext(Dispatchers.IO) {
+            playAts.chunked(500).sumOf { database.matchDao().deleteByPlayAts(gameUid, it) }
+        }
+
+    // R11：「永不」档同玩者残留清洗（幂等：已清过 ⇒ 0）。selfUids = 本机账号池 uid。
     suspend fun deletePeerMatches(selfUids: List<String>): Int =
         withContext(Dispatchers.IO) {
             database.matchDao().deletePeerRows(selfUids)
+        }
+
+    /** 账号池迁移：本机本人行（`source <> 'peer'`）的 uid。见 [com.gimw.arco.data.local.dao.MatchDao.ownLikeUids]。 */
+    suspend fun distinctOwnLikeUids(): List<String> = withContext(Dispatchers.IO) {
+        database.matchDao().ownLikeUids()
+    }
+
+    /** 「永不」档清洗：删账号池之外的资料行（池内账号含已登出，其资料是私人数据，永不清洗）。 */
+    suspend fun deletePeerProfiles(keepUids: List<String>): Int = withContext(Dispatchers.IO) {
+        if (keepUids.isEmpty()) 0
+        else database.profileDao().deleteOutside(keepUids)
+    }
+
+    /**
+     * 本人行落库前，清掉同键的 peer 占位行（`source='peer'`）。
+     * 只影响 `(gameUid, playAt)` 精确匹配的占位行，不碰任何 official/cloud 行。
+     */
+    suspend fun deletePeerPlaceholders(gameUid: String, playAts: List<Long>): Int =
+        withContext(Dispatchers.IO) {
+            if (playAts.isEmpty()) 0
+            else database.matchDao().deletePeerPlaceholders(gameUid, playAts)
         }
 
     // T11c：tier_scores 派生分读写。
@@ -134,6 +189,17 @@ class LocalRepository(private val database: ArcoDatabase) {
 
     suspend fun listTierScores(gameUid: String): List<TierScoreEntity> = withContext(Dispatchers.IO) {
         database.tierScoreDao().listForGame(gameUid)
+    }
+
+    /** 全局覆盖为最近一次成功拉榜；空列表也会清掉全部旧快照。 */
+    suspend fun replaceLadderRankingCache(rows: List<LadderRankingCacheEntity>) =
+        withContext(Dispatchers.IO) {
+            database.ladderRankingCacheDao().replaceSnapshot(rows)
+        }
+
+    /** 逐局记录玩家信息只读最近一次拉榜的本地快照，不走服务端兜底。 */
+    suspend fun cachedLadderScore(gameUid: String): Long? = withContext(Dispatchers.IO) {
+        database.ladderRankingCacheDao().scoreOf(gameUid)
     }
 
     // 段位页只读本地 Flow：该账号的全部局（最长连胜）。
@@ -207,10 +273,16 @@ class LocalRepository(private val database: ArcoDatabase) {
             database.matchDao().pendingCloud(gameUid)
         }
 
-    /** 该账号本机最新对局时刻(epoch 秒);无数据 ⇒ null。云下行增量水位用。 */
+    /** 该账号本机可见的最新对局时刻(epoch 秒，含同玩占位行);无数据 ⇒ null。 */
     suspend fun maxPlayAt(gameUid: String): Long? =
         withContext(Dispatchers.IO) {
             database.matchDao().maxPlayAt(gameUid)
+        }
+
+    /** 本人行最新对局时刻（`source <> 'peer'`）；云下行全量/增量水位判据专用（D-3）。 */
+    suspend fun maxOwnPlayAt(gameUid: String): Long? =
+        withContext(Dispatchers.IO) {
+            database.matchDao().maxOwnPlayAt(gameUid)
         }
 
     companion object {

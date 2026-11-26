@@ -27,7 +27,8 @@ val LEVEL_FIELD_MAPPINGS: Map<String, LevelFieldMapping> = mapOf(
             3 to "UNFINISHED",
             null to "FINISHED",
         ),
-        killKeys = listOf("击杀"),
+        // 米哈游后端 2026-11 将逐局 kv 键名由「击杀」改为「击败」；两者都保留以兼容历史批次。
+        killKeys = listOf("击杀", "击败"),
         deathKeys = listOf("阵亡"),
         assistKeys = listOf("助攻"),
         valueKind = ValueKind.PER_MATCH,

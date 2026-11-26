@@ -28,7 +28,7 @@ data class PlayTimeEntry(
 )
 
 /** game_records 条目内单个作者自定义 kv（f3 容器内的一项）。 */
-data class RawKvEntry(
+data class KvEntry(
     val key: String?,   // 条目 f1
     val value: String?, // 条目 f2
 )
@@ -37,9 +37,7 @@ data class RawKvEntry(
 data class GameRecord(
     val playAtUnixSec: Long?,   // 条目 f1：结算 unix 秒
     val resultRaw: Int?,        // 条目 f2：1胜/2负/3未完成/缺省=完成（缺省→null）
-    val kv: List<RawKvEntry>,   // 条目 f3 重复
-    /** 每个 f3 条目的完整字段 JSON（含 f3="3" 与任何未知字段）；永不丢字段。 */
-    val rawKvJson: String,
+    val kv: List<KvEntry>,      // 条目 f3 重复
 )
 
 data class GameRecordPage(

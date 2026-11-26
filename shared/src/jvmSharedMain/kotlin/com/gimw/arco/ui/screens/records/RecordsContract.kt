@@ -47,29 +47,37 @@ fun dayEntries(ownMatchesDesc: List<MatchEntity>, boundaryHour: Int): List<DayEn
         .sortedByDescending { it.day }
 
 /**
- * R-06 可见性过滤：忽略完成对局时，只移除「本机任一登录账号的 FINISHED 行」（整卡随之消失）；
+ * R-06 可见性过滤：忽略完成对局时，只移除**当前活跃账号**（[selfUid]）的 FINISHED 行（整卡随之消失）。
  * 他人（peer）任何结果一律保留（完成局仍上云，他人侧不受影响）。
- * selfUids = 本机全部登录账号 uid 集合（不止当前），同秒另一自己账号的 FINISHED 行同样被隐藏。
+ *
+ * 🔴 2026-10-28 起**只按当前活跃 uid**过滤，不再按账号池：账号池内其他账号（含已登出）的行
+ *    只以公开同玩者身份出现，同玩者数据始终可见，不受第一人称可见性开关影响。
  */
 fun filterVisibleRows(
     allRowsDesc: List<MatchEntity>,
-    selfUids: Set<String>,
+    selfUid: String,
     ignoreFinished: Boolean,
 ): List<MatchEntity> =
     if (!ignoreFinished) allRowsDesc
-    else allRowsDesc.filterNot { it.gameUid in selfUids && it.result == MatchResults.FINISHED }
+    else allRowsDesc.filterNot { it.gameUid == selfUid && it.result == MatchResults.FINISHED }
 
 /**
  * 选定天的对局分组（§6.3 精确秒、无容差）：先按 dayBoundsEpoch 闭区间裁行，再按 playAt 相等聚合。
- * own = 当前 uid（selfUid）那一行；peers = 同秒且 uid ∉ selfUids 的行（本机另一登录账号的同秒行
- * 不算同玩，直接忽略，不进 peers 也不丢 own）。资料查不到 ⇒ 三字段全 null，组照旧成立。
+ * own = 当前 uid（selfUid）那一行；peers = 同秒的**所有其他人**。
+ *
+ * 🔴 同玩者的定义（2026-10-28 用户纠正）：只看「同一 play_at 秒」这一条公开事实，
+ *    与多账号系统无必然关系。本机登录过别人的号 ≠ 与他始终同玩；反过来，登出的账号
+ *    （从多账户系统不可见）仍是这次对局的公开同玩者，必须照常出现。
+ *    ⇒ 这里**只排除当前活跃 uid**（[selfUid]，就是 own 本人），绝不按账号池排除。
+ *    旧实现按 selfUids 排除，会把同秒真同玩过的另一个自己账号整行抹掉（本地实证 1 局）。
+ *
+ * 资料查不到 ⇒ 三字段全 null，组照旧成立。
  * 没有 own 行（当前 uid 缺席）的秒不产出（防御：own 只会被自己写入，理论不会缺）。
  */
 fun groupGames(
     selectedDay: LocalDate,
     boundaryHour: Int,
     selfUid: String,
-    selfUids: Set<String>,
     allRowsDesc: List<MatchEntity>,
     profileOf: (String) -> ProfileEntity?,
 ): List<GameGroup> {
@@ -79,19 +87,99 @@ fun groupGames(
         .groupBy { it.playAt }
         .mapNotNull { (playAt, rows) ->
             val own = rows.firstOrNull { it.gameUid == selfUid } ?: return@mapNotNull null
-            val peers = rows.filter { it.gameUid !in selfUids }.map { row ->
-                val profile = profileOf(row.gameUid)
-                PeerPlayer(
-                    gameUid = row.gameUid,
-                    nickname = profile?.nickname,
-                    avatarType = profile?.avatarType,
-                    avatarThumbKey = profile?.avatarThumbKey,
-                    result = row.result,
-                )
-            }
+            val peers = rows
+                .filter { it.gameUid != selfUid }
+                .map { it.toPeerPlayer(profileOf) }
             GameGroup(playAt, own, peers)
         }
         .sortedByDescending { it.playAt }
+}
+
+/** 行 → 同玩者视图；资料查不到 ⇒ 三字段全 null（组/条目照旧成立）。 */
+private fun MatchEntity.toPeerPlayer(profileOf: (String) -> ProfileEntity?): PeerPlayer {
+    val profile = profileOf(gameUid)
+    return PeerPlayer(
+        gameUid = gameUid,
+        nickname = profile?.nickname,
+        avatarType = profile?.avatarType,
+        avatarThumbKey = profile?.avatarThumbKey,
+        result = result,
+    )
+}
+
+/**
+ * **全史** playAt → 同玩者（名次榜行详情用；时间视图仍看 [groupGames] 的当天分组）。
+ * 判据与 [groupGames] 的 peers 逐字一致：只排除当前活跃 uid（同秒公开事实，账号池不参与判定），
+ * 资料缺失三字段为 null。
+ * 🔴 不按选中天裁剪——名次榜跨天，旧实现只从当天分组取 ⇒ 跨天行的同玩恒为空。
+ */
+fun peersByPlayAt(
+    allRowsDesc: List<MatchEntity>,
+    selfUid: String,
+    profileOf: (String) -> ProfileEntity?,
+): Map<Long, List<PeerPlayer>> =
+    allRowsDesc
+        .asSequence()
+        .filter { it.gameUid != selfUid }
+        .groupBy({ it.playAt }, { it.toPeerPlayer(profileOf) })
+
+// ── 详情对话框 · 队友/对手分组（2026-10-28 可行性报告 §2 获批；纯函数供单测）──────────
+
+/** 分组结果：三组并集 = 入参 peers，互不相交；各组长保持原顺序。 */
+data class ClassifiedPeers(
+    val teammates: List<PeerPlayer>,
+    val opponents: List<PeerPlayer>,
+    val unclassified: List<PeerPlayer>,
+)
+
+/**
+ * 队友/对手判定（用户 2026-10-28 裁决：对方与自己胜负一致 = 队友，否则 = 对手）。
+ *
+ * 数据基础（ARCO-好友关系拓扑-可行性报告 §2 实测）：PeerPlayer.result 与自己行 result 同为
+ * 官方第一方结果按 play_at 精确对齐；房间半边制（8 人局 9/9 全部 4/4 分割）⇒ 同值 = 同队。
+ * 边界：自己行不在 {WIN, LOSE}（完成/未完成/未知）⇒ 全体不标注；
+ * 对方为 FINISHED/UNFINISHED/null 时无胜负语义 ⇒ 同样不标注（不误判成对手）。
+ */
+fun classifyPeers(ownResult: String?, peers: List<PeerPlayer>): ClassifiedPeers {
+    if (ownResult != MatchResults.WIN && ownResult != MatchResults.LOSE) {
+        return ClassifiedPeers(emptyList(), emptyList(), peers)
+    }
+    val teammates = peers.filter { it.result == ownResult }
+    val opponents = peers.filter {
+        it.result != ownResult && (it.result == MatchResults.WIN || it.result == MatchResults.LOSE)
+    }
+    val unclassified = peers.filterNot { it in teammates || it in opponents }
+    return ClassifiedPeers(teammates, opponents, unclassified)
+}
+
+// ── 详情对话框 · 上下两段（2026-10-28 用户裁决；纯函数供单测）──────────────
+
+/**
+ * 对局详情对话框的名单分段：[upperPeers] 与「自己」同段（自己行渲染在其上方），
+ * [lowerPeers] 在 1dp 分隔线之后。
+ *
+ * 规则（设计报告 §4.1）：
+ *  • 自己 WIN/LOSE ⇒ upper = 同胜负 peer，lower = 对手 + 无胜负语义；`showDivider = lower 非空`；
+ *  • 自己 FINISHED / UNFINISHED / null ⇒ 分组没有依据：全部 peer 进 upper，不画线；
+ *  • peers 为空 ⇒ 两段皆空、不画线。
+ */
+data class DetailSections(
+    val upperPeers: List<PeerPlayer>,
+    val lowerPeers: List<PeerPlayer>,
+    val showDivider: Boolean,
+)
+
+fun detailSections(ownResult: String?, peers: List<PeerPlayer>): DetailSections {
+    if (ownResult != MatchResults.WIN && ownResult != MatchResults.LOSE) {
+        return DetailSections(upperPeers = peers, lowerPeers = emptyList(), showDivider = false)
+    }
+    val classified = classifyPeers(ownResult, peers)
+    val lower = classified.opponents + classified.unclassified
+    return DetailSections(
+        upperPeers = classified.teammates,
+        lowerPeers = lower,
+        showDivider = lower.isNotEmpty(),
+    )
 }
 
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm", Locale.US)

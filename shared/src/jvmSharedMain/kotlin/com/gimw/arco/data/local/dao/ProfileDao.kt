@@ -63,16 +63,27 @@ interface ProfileDao {
     suspend fun uidsWithData(): List<String>
 
     /**
-     * [uidsWithData] 的**显式阈值**形态：阈值由调用方给（毫秒），可被单测逐条钉住。
+     * [uidsWithData] 的**显式阈值形态：返回「已过期」集合**（`fetchedAt < staleBeforeMs`），
+     * 供调用方自己算得出「当前时刻」的场合用（见 [staleUids] 的对比）。
      *
-     * 🔴 用 `uidsWithDataBefore` 而不是 [uidsWithData] 的场合 = 调用方自己算得出「当前时刻」的地方
-     *    （天梯页 / 单测）；平台接线的 RoomPeerStore 拿不到阈值，仍走无参版。
+     * 🔴 名字里的 Before 指「抓取时刻在阈值之前」= 过期，**不是**「新鲜集合」。
+     *    要新鲜集合用 [uidsWithDataAfter]。
      */
     @Query(
         "SELECT gameUid FROM profiles WHERE nickname IS NOT NULL " +
             "AND (fetchedAt IS NULL OR fetchedAt < :staleBeforeMs)"
     )
     suspend fun uidsWithDataBefore(staleBeforeMs: Long): List<String>
+
+    /**
+     * [uidsWithData] 的显式阈值形态：返回「有昵称**且仍在 TTL 内**」的 uid = 算「已经补过」的。
+     * 判据与 [uidsWithData] 同义，只是阈值由调用方给（毫秒），便于补源层按注入的时钟计算。
+     */
+    @Query(
+        "SELECT gameUid FROM profiles WHERE nickname IS NOT NULL " +
+            "AND fetchedAt IS NOT NULL AND fetchedAt >= :freshAfterMs"
+    )
+    suspend fun uidsWithDataAfter(freshAfterMs: Long): List<String>
 
     /**
      * 「该刷新的人」：天梯页 stale-while-revalidate 的目标集合。
@@ -122,4 +133,11 @@ interface ProfileDao {
     // 首页个人信息卡：与 level_stats 同一口径，返回单行 List 而非可空 Flow（Room 的可空 Flow 支持不作依赖假设）。
     @Query("SELECT * FROM profiles WHERE gameUid = :gameUid LIMIT 1")
     fun observeOne(gameUid: String): Flow<List<ProfileEntity>>
+
+    /**
+     * 「永不」档清洗：删**账号池之外**的资料行（幂等）。
+     * 🔴 池内账号（含已主动登出）的资料是私人数据，永不清洗；调用方保证 [keepUids] 非空。
+     */
+    @Query("DELETE FROM profiles WHERE gameUid NOT IN (:keepUids)")
+    suspend fun deleteOutside(keepUids: List<String>): Int
 }

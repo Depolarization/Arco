@@ -38,7 +38,15 @@ internal actual fun rememberBackupImportPicker(onPicked: (Any?) -> Unit): (Array
 
 internal actual suspend fun readBackupBytes(handle: Any?): ByteArray = withContext(Dispatchers.IO) {
     val uri = handle as? Uri ?: error("备份句柄不是 Android Uri：$handle")
-    checkNotNull(appContextOf(null).contentResolver.openInputStream(uri)).use { it.readBytes() }
+    val resolver = appContextOf(null).contentResolver
+    // 🔴 2026-10-25 审计 C5：读入内存前先查声明长度，超大文件直接拒绝（OOM 防线，契约见 BACKUP_MAX_BYTES）。
+    //    声明长度不可得（-1，个别 provider）时放行——容器 magic/长度自洽校验在 BackupCodec 兜底。
+    resolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+        if (afd.length > BACKUP_MAX_BYTES) {
+            error("备份文件超过大小上限")
+        }
+    }
+    checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
 }
 
 /** "wt" 截断重写模式为既有行为（R4 §6.3），逐字保留。 */

@@ -11,19 +11,48 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.gimw.arco.data.heat.createHeatRepository
+import com.gimw.arco.data.window.WindowSelection
+import com.gimw.arco.domain.model.TimeWindow
+import com.gimw.arco.ui.screens.home.HeatCard
+import com.gimw.arco.ui.screens.home.HeatCardKind
+import com.gimw.arco.ui.screens.home.LocalHeatCard
+import com.gimw.arco.ui.screens.home.RateCard
 
 /**
  * 桌面组合根（W7c）：补齐 `viewModel()` / `collectAsStateWithLifecycle()` 运行期需要的两个 owner，
- * 然后渲染**与 [com.gimw.arco.MainActivity] 完全相同的组合树** `AppGate()` —— 壳里零 UI/业务代码复制。
+ * 注入游玩页的官方指标卡（热度趋势 / 推荐率），然后渲染**与 [com.gimw.arco.MainActivity]
+ * 完全相同的组合树** `AppGate()` —— 壳里零 UI/业务代码复制。
  *
  * 🔴 为什么放在 shared/desktopMain 而非 :desktop：`viewModel()` 在无 owner 的桌面会直接抛
  * "No ViewModelStoreOwner was provided"（MainActivity 靠 ComponentActivity 隐式提供，桌面没有 Activity）。
  * 提供 owner 要引用 `androidx.lifecycle.*`，而这些在 shared 里是 **implementation**（不外露给 :desktop 的
- * 编译类路径）⇒ 只能在本模块内装配。这里只做「装 owner」这一件平台装配的事，不触碰任何 UI/数据逻辑。
+ * 编译类路径）⇒ 只能在本模块内装配。这里只做「装 owner + 注入数据层实例」这两件平台装配的事，
+ * 不触碰任何 UI/业务逻辑。
+ *
+ * 🔴 2026-11-04 用户裁决「Windows 版补齐热度卡片」：热度数据层与卡片已下沉到 `jvmSharedMain`，
+ *    本处按与 `MainActivity` 完全同构的方式注入 —— 仓库 `remember` 一次、两张卡共用，
+ *    槽值同样 `remember(heatRepo)`，避免每次重组生成新 lambda。此前 Windows 不显示这两张卡，
+ *    是因为当时数据层留在 `:app` 且桌面没有等价实现（2026-10-16 裁决，仅就热度作废）。
  */
 @Composable
 fun DesktopAppRoot() {
-    DesktopOwners { AppGate() }
+    // 🔴 必须在组合根创建一次：两张卡共用一个 HeatRepository ⇒ 一次云端刷新、一个 Room 实例。
+    //    `ArcoDatabase.getInstance()` 的 desktop actual 忽略 Context，只按 ArcoRuntime 装的路径建库；
+    //    Main.kt 的 `ArcoRuntime.install(DesktopPlatformEnv())` 早于 application{}，此处时序安全。
+    val heatRepo = remember { createHeatRepository() }
+    val heatCard: @Composable (HeatCardKind, WindowSelection, TimeWindow) -> Unit =
+        remember(heatRepo) {
+            { kind, selection, window ->
+                when (kind) {
+                    HeatCardKind.TREND -> HeatCard(heatRepo, selection, window)
+                    HeatCardKind.RATE -> RateCard(heatRepo, selection, window)
+                }
+            }
+        }
+    CompositionLocalProvider(LocalHeatCard provides heatCard) {
+        DesktopOwners { AppGate() }
+    }
 }
 
 /**

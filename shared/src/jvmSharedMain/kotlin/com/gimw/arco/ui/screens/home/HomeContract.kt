@@ -1,4 +1,4 @@
-// 首页「游玩」的展示契约（规格 §8.3）：UI 状态 + 纯计算件（趋势分桶 / 按天分组 / 数字格式化 / rawKv 美化）。
+// 首页「游玩」的展示契约（规格 §8.3）：UI 状态 + 纯计算件（趋势分桶 / 按天分组 / 数字格式化）。
 // 🔴 全部纯函数、不碰 Room / 网络 / Context：数字一律来自 summarize 或实体本身（§6.1 可追溯），
 //    本文件不产生任何 §6.2 禁止指标。中文文案一律不在此（走 strings.xml，由 HomeScreen 传参）。
 package com.gimw.arco.ui.screens.home
@@ -15,8 +15,6 @@ import com.gimw.arco.domain.rank.locate
 import com.gimw.arco.domain.stats.Match
 import com.gimw.arco.domain.stats.MatchStatsSummary
 import com.gimw.arco.domain.stats.summarize
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -194,13 +192,6 @@ fun buildProfileCard(
     officialMatchCount = latestStat?.officialPlayedCnt,
     tierScore = tierScore,
 )
-
-private val prettyJson = Json { prettyPrint = true }
-
-/** 分区 D 展开的原始 kv：解析成功就 pretty-print，失败原样回显（透明性优先，不编造、不吞数据）。 */
-fun prettyRawKv(raw: String): String = runCatching {
-    prettyJson.encodeToString(JsonElement.serializer(), prettyJson.parseToJsonElement(raw))
-}.getOrDefault(raw)
 
 /** 首页 UI 状态（§8.3 状态表的输入）。 */
 data class HomeUiState(

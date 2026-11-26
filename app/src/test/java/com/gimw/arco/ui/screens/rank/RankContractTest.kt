@@ -30,7 +30,6 @@ class RankContractTest {
         assist = 1,
         result = result,
         resultRaw = null,
-        rawKv = "",
         schemaVersion = ArcoConstants.MAPPING_SCHEMA_VERSION,
         syncedAt = 0L,
         cloudSynced = true,

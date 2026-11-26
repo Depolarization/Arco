@@ -58,6 +58,26 @@ interface CredentialStore {
     /** 加密写入整条凭据；不改活跃账户。返回是否落盘成功。 */
     suspend fun save(credential: StoredCredential): Boolean
 
+    /**
+     * 🔴 刷新路径专用的加密写入（2026-10-25 审计 A1/A2，存储层原子闸）。
+     *
+     * 与 [save]（登录路径，允许新账号落盘）的差别是两条拒绝规则，且判定必须与写入
+     * 在**同一把进程级锁内**原子完成：
+     * 1. 盘上**无此键** ⇒ 拒绝写入 —— 在飞续期不得复活已登出/已移除的账号
+     *    （否则 `obtainKey` 会重新生成 Keystore 密钥，把含长期 stoken 的完整凭据写回盘上）；
+     * 2. 盘上记录的 updatedAt **严格晚于** [baseUpdatedAt] ⇒ 拒绝写入 ——
+     *    陈旧快照不得覆盖新状态（重登刚写入的新 stoken 不被在飞旧续期整条回退）。
+     *
+     * 🔴 [baseUpdatedAt] 必须传**读快照时刻**盘上记录的 updatedAt（发起续期网络请求**之前**取的值），
+     *    不是写盘时刻 —— 复审 2026-10-26 阻断项：调用方在网络返回后才打 `now()` 戳的话，
+     *    该戳恒新于重登写入，陈旧判定会完全失效。
+     *    时钟回拨导致误拒的代价只是少存一次 token、下轮续期自愈，可接受。
+     *
+     * 返回是否落盘成功；拒绝写入返回 false（调用方按既有 PersistFailed 分支处理）。
+     */
+    suspend fun saveForRefresh(credential: StoredCredential, baseUpdatedAt: Long = credential.updatedAt): Boolean =
+        save(credential)
+
     /** 只清 `ugc_token` 的非破坏性原子操作；返回是否真的改变了盘上状态。 */
     suspend fun clearUgcToken(accountKey: String? = null): Boolean
 

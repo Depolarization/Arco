@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -68,6 +70,14 @@ class QrLoginSession(
          */
         private const val PATH_CREATE_QR = "/account/ma-cn-passport/app/createQRLogin"
         private const val PATH_QUERY_STATUS = "/account/ma-cn-passport/app/queryQRLoginStatus"
+
+        /**
+         * 「以已登录账号确认别人的登录码」两段端点（2026-11-01 扫码授权 · 形态 A 实测）：
+         * 官方状态机是 **Created →（scanQRLogin）→ Scanned →（confirmQRLogin）→ Confirmed**，
+         * 少走 scan 直接 confirm 会被服务端拒为 `-3001 参数不合法`（本轮实测）。
+         */
+        private const val PATH_SCAN_QR = "/account/ma-cn-passport/app/scanQRLogin"
+        private const val PATH_CONFIRM_QR = "/account/ma-cn-passport/app/confirmQRLogin"
 
         /**
          * App 版请求头里的客户端版本。与 [DsSigner.SALT_APP_CT2] 同属「实测可用样本」的一组取值；
@@ -430,6 +440,48 @@ class QrLoginSession(
             headers["x-rpc-device_id"] = it.deviceId()
         }
         return http.credentialHeaders(AuthHttp.HOST_PASSPORT, *headers.toList().toTypedArray())
+    }
+
+    /**
+     * 形态 A · 确认接力：以**本机已登录账号**确认一个外来登录票据（兄弟应用出的登录码）。
+     *
+     * 与 [runSession] 是**相反方向**：那条链路里我们是出码方（拿 ticket 换凭据），
+     * 这里我们是确认方（用自己的 stoken 把票据绑到当前账号），凭据全程不出本机。
+     *
+     * 官方三段状态机（2026-11-01 实测）：
+     * ```
+     * Created --scanQRLogin--> Scanned --confirmQRLogin--> Confirmed
+     * ```
+     * 直接调 confirm 会得到 `-3001 参数不合法`（票据还没进入 Scanned）⇒ 两段都必须发。
+     * body 必须带 `token_types`（与出码方二维码 URL 里的一致，缺它同样 `-3001`）。
+     *
+     * 🔴 签名：这两段是**带 body 的写调用**，DS 用 [DsSigner.ds2]（签名覆盖 body 原文），
+     *    且签名输入必须是**实际发出的那段 JSON**——所以先序列化再签，不能签完再变体。
+     * 🔴 票据/凭据不进日志：这里只记 retcode。
+     *
+     * @param ticket 出码方二维码里的 `tk`
+     * @param stokenCookie 当前账号的 5 字段 stoken cookie（确认方身份）
+     * @param tokenTypes 出码方二维码里的 `token_types`，缺省 1（= stoken）
+     */
+    suspend fun confirmLoginTicket(
+        ticket: String,
+        stokenCookie: String,
+        tokenTypes: Int = TOKEN_TYPE_STOKEN,
+    ) {
+        val body = buildJsonObject {
+            put("ticket", ticket)
+            put("token_types", buildJsonArray { add(JsonPrimitive(tokenTypes)) })
+        }
+        // DS2 覆盖 body：签的必须与发的是同一段字节（body.toString() 对同一实例是稳定的）。
+        val headers = rpcHeaders().toMutableMap().apply {
+            this["Cookie"] = stokenCookie
+            this["DS"] = DsSigner.ds2(DsSigner.SALT_APP_CT2, body = body.toString())
+        }
+        val scanned = http.postJson(AuthHttp.HOST_PASSPORT, PATH_SCAN_QR, body, headers)
+        http.requireRetcode(scanned)
+        val confirmed = http.postJson(AuthHttp.HOST_PASSPORT, PATH_CONFIRM_QR, body, headers)
+        http.requireRetcode(confirmed)
+        ArcoLog.i(QR_LOG_TAG, "确认接力：scan+confirm 均 rc=0（票据已绑到当前账号）")
     }
 
     /**

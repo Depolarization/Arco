@@ -60,7 +60,7 @@ class RankSimulationTest {
 
     @Test
     fun twoSeasonInheritanceChain() {
-        // 🔴 两个赛季都必须有对局，才能验继承链（零对局赛季不产出行，见 zeroMatchSeasonProducesNoRow...）
+        // 🔴 两个赛季都必须有对局，才能验继承链（零对局赛季现在也产继承行，见 zeroMatchSeasonAfterFirstPlayed...）
         // 链 A：s1 窗口 0..1000 内有 24 局 WIN（playAt=1..24）→ endScore = 0 + 24*80 = 1920
         //       playAt=1500 那局落在 s2（1001..2000），是本季唯一的对局，贡献 +80。
         val winsA = (1..24).map { MatchInput(it.toLong(), "WIN") } + MatchInput(1500, "WIN")
@@ -123,8 +123,8 @@ class RankSimulationTest {
 
     @Test
     fun nullBoundarySeasonSkipped() {
-        // 🔴 2026-10-18 改语义：两端点缺失的赛季**不产出行、也不推进继承链**
-        //（旧行为是产出 delta=0 的一行并让下季继承它的 1100 → 下季被拉到 500，已作废）
+        // 🔴 两端点缺失的赛季（数据不全）⇒ 不产出行、也不推进继承链。
+        //    与「零对局赛季」不同：后者会产出 delta=0 的继承行（2026-11-04 裁决）。
         val seasons = listOf(
             SeasonInput("nullSeason", null, null),
             SeasonInput("real", 100L, 200L),
@@ -141,26 +141,67 @@ class RankSimulationTest {
         assertEquals(emptyList<SeasonRankResult>(), simulate(listOf(SeasonInput("only", null, null)), emptyList()))
     }
 
-    /** 🔴 回归闸（2026-10-18 事故）：零对局赛季不得产出行，也不得推进继承链。 */
+    /**
+     * 🔴 2026-11-04 裁决（取代 2026-10-18「整季跳过」）：首个有对局赛季**之后**的零对局赛季
+     * 必须产出一行 `delta = 0` 的继承行，并推进继承链。
+     */
     @Test
-    fun zeroMatchSeasonProducesNoRowAndDoesNotAdvanceChain() {
+    fun zeroMatchSeasonAfterFirstPlayedEmitsInheritedRow() {
         val seasons = listOf(SeasonInput("s1", 0L, 1000L), SeasonInput("s2", 1001L, 2000L))
 
-        // 只在 s2 打过 ⇒ 只有 s2 一行，且起点是 初程 0 星（"上赛季没玩就是没玩"）
+        // 新用户：只在 s2 打过 ⇒ s1（首个有对局赛季之前）不产出，s2 起点 = 初程 0 星
         val newUser = simulate(seasons, listOf(MatchInput(1500, "WIN")))
         assertEquals(1, newUser.size)
         assertEquals("s2", newUser.single().seasonKey)
         assertEquals(0L, newUser.single().startScore)
         assertEquals(80L, newUser.single().endScore)
 
-        // 老用户：只在 s1 打过，s2 刚开还没打 ⇒ 只保留 s1 一行，不得凭空产出 s2 的继承行
+        // 老用户：只在 s1 打过，s2 零对局 ⇒ **两行**；s2 是 delta=0 的继承行
         val oldUser = simulate(seasons, listOf(MatchInput(500, "WIN")))
-        assertEquals(1, oldUser.size)
-        assertEquals("s1", oldUser.single().seasonKey)
-        assertEquals(80L, oldUser.single().endScore)
+        assertEquals(listOf("s1", "s2"), oldUser.map { it.seasonKey })
+        assertEquals(80L, oldUser[0].endScore)
+        // locate(80) = 初程 0 星 → inherit = 初程 0 星 → 0
+        assertEquals(0L, oldUser[1].startScore)
+        assertEquals(0L, oldUser[1].delta)
+        assertEquals(0L, oldUser[1].endScore)
 
-        // 完全零对局 ⇒ 零行（否则会让「一场没打却有分」的条目被上报到天梯）
+        // 全生命周期零对局 ⇒ 仍零行（T11「0 场账号」空态不得被打穿）
         assertEquals(emptyList<SeasonRankResult>(), simulate(seasons, emptyList()))
+    }
+
+    /** 🔴 边界：首个有对局赛季**之前**的赛季一行都不产出（保护 0 场账号空态）。 */
+    @Test
+    fun seasonsBeforeFirstPlayedProduceNoRow() {
+        val seasons = listOf(
+            SeasonInput("s1", 0L, 1000L),
+            SeasonInput("s2", 1001L, 2000L),
+            SeasonInput("s3", 2001L, 3000L),
+        )
+        // 只在 s3 打过 ⇒ s1/s2 不产出，s3 从 初程 0 星起
+        val result = simulate(seasons, listOf(MatchInput(2500, "WIN")))
+        assertEquals(listOf("s3"), result.map { it.seasonKey })
+        assertEquals(0L, result.single().startScore)
+        assertEquals(80L, result.single().endScore)
+    }
+
+    /**
+     * 🔴 连续空季**逐季降档**（继承表逐季映射的必然结果）：
+     * 传奇 5040 → 1100（中坚3星）→ 500（新星1星）→ 200（初程2星）→ 0 → 0。
+     */
+    @Test
+    fun consecutiveEmptySeasonsDegradeToZero() {
+        val seasons = (0..5).map { i ->
+            SeasonInput("s$i", i * 1000L, i * 1000L + 999L)
+        }
+        // s0：63 胜 = 5040（传奇 20 星）；其后 5 季全空
+        val matches = (1..63).map { MatchInput(it.toLong(), "WIN") }
+        val result = simulate(seasons, matches)
+
+        assertEquals((0..5).map { "s$it" }, result.map { it.seasonKey })
+        assertEquals(5040L, result[0].endScore)
+        assertEquals(listOf(1100L, 500L, 200L, 0L, 0L), result.drop(1).map { it.endScore })
+        assertEquals(listOf(1100L, 500L, 200L, 0L, 0L), result.drop(1).map { it.startScore })
+        assertEquals(0L, result.drop(1).sumOf { it.delta })
     }
 
     /**
@@ -207,21 +248,27 @@ class RankSimulationTest {
         assertEquals(80L, result.endScore)
     }
 
-    /** 🔴 继承链只在**有对局的相邻赛季**之间传递，跨过零对局赛季仍取上一个真打过的赛季。 */
+    /** 🔴 2026-11-04：空季不再被跳过，而是**逐季降档**（空季也按继承表映射一次）。 */
     @Test
-    fun inheritanceSkipsOverEmptyMiddleSeason() {
+    fun emptyMiddleSeasonDegradesByInheritTable() {
         val seasons = listOf(
             SeasonInput("s1", 0L, 1000L),
             SeasonInput("s2", 1001L, 2000L),   // 空
             SeasonInput("s3", 2001L, 3000L),
         )
-        // s1 打 20 个 WIN → 1600 → 菁英3星 → 继承 中坚0星 = 800
+        // s1 打 20 个 WIN → 1600 → 菁英3星 → 空季继承 中坚0星 = 800
         val matches = (1..20).map { MatchInput(it.toLong(), "WIN") } + MatchInput(2500, "WIN")
         val result = simulate(seasons, matches)
-        assertEquals(listOf("s1", "s3"), result.map { it.seasonKey })
+
+        assertEquals(listOf("s1", "s2", "s3"), result.map { it.seasonKey })
         assertEquals(1600L, result[0].endScore)
+        // 空季 s2：delta=0，起点 = inherit(菁英3星) = 中坚0星 = 800
         assertEquals(800L, result[1].startScore)
-        assertEquals(880L, result[1].endScore)
+        assertEquals(0L, result[1].delta)
+        assertEquals(800L, result[1].endScore)
+        // s3：从 s2 的 800 再继承一次 = inherit(中坚0星) = 新星0星 = 400，再 +80
+        assertEquals(400L, result[2].startScore)
+        assertEquals(480L, result[2].endScore)
     }
 
     @Test
@@ -231,11 +278,15 @@ class RankSimulationTest {
             SeasonInput("early", 0L, 1000L),
         )
         val result = simulate(seasons, listOf(MatchInput(500, "WIN")))
-        // 「late」零对局 ⇒ 只剩 early 一行
-        assertEquals(listOf("early"), result.map { it.seasonKey })
+        // 「late」零对局但在首个有对局赛季之后 ⇒ 产出 delta=0 的继承行
+        assertEquals(listOf("early", "late"), result.map { it.seasonKey })
         assertEquals(80L, result[0].endScore)
+        // locate(80) = 初程 0 星 → 继承 初程 0 星 → 0
+        assertEquals(0L, result[1].startScore)
+        assertEquals(0L, result[1].delta)
+        assertEquals(0L, result[1].endScore)
 
-        // 两季都有对局时才输出两行，且顺序按 playStart 升序
+        // 两季都有对局时同样输出两行，且顺序按 playStart 升序
         val both = simulate(seasons, listOf(MatchInput(500, "WIN"), MatchInput(2500, "WIN")))
         assertEquals(listOf("early", "late"), both.map { it.seasonKey })
         // locate(80)=初程0星 → 继承 初程0星 → 0

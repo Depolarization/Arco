@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 🔴 2026-10-19 起更新清单**必须验签**（`WIN-SECURITY` §6.1）：`fetchUpdateInfo` 要发「清单 + `.sig`」
+ * 🔴 2026-10-19 起更新清单**必须验签**（`WIN-SECURITY` §6.1）：`fetchVerifiedManifests` 要发「清单 + `.sig`」
  *    两次请求且验签失败即抛异常 ⇒ 这两个用例无法再用「单条 enqueue」假装镜像可用（队列耗尽还会
  *    阻塞），改用 `Dispatcher` 按路径应答。生产私钥只在校验单测里现生成，本文件拿不到可签的
  *    镜像清单，故**镜像路径的验签用例在 `UpdateManifestSignatureTest`**。

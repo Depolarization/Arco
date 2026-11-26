@@ -83,6 +83,28 @@ class DesktopCredentialStore(private val file: File) : CredentialStore {
     }
 
     /**
+     * 刷新路径专用写入（契约见 [CredentialStore.saveForRefresh]）。判定与写入同锁原子：
+     * 盘上无此键（已登出）⇒ 拒绝；盘上 updatedAt 严格晚于 [baseUpdatedAt]（读快照时刻）⇒ 拒绝陈旧快照。
+     * 🔴 容器整份读失败（Err，DPAPI 解不开/损坏）也视为「无此键」⇒ false——读不出来就无从判定
+     *    新鲜度，宁可不写（复审建议2：原实现会把 Err 抛出，与契约注释矛盾）。
+     */
+    override suspend fun saveForRefresh(credential: StoredCredential, baseUpdatedAt: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val c = runCatching { readContainer() }.getOrNull() ?: return@withLock false
+                val existing = c.records[credential.accountKey] ?: return@withLock false
+                if (existing.updatedAt > baseUpdatedAt) {
+                    false
+                } else {
+                    runCatching {
+                        c.records[credential.accountKey] = credential
+                        writeContainer(c)
+                    }.getOrDefault(false)
+                }
+            }
+        }
+
+    /**
      * 🔴 非破坏性：只清 ugc_token 对，其余字段原样写回；已是失效态/读不到 → false。
      * 与 Android 同语义 —— 作废 token 不该因一次写盘失败毁掉仍完好的登录凭据，故失败**绝不删文件**。
      */
