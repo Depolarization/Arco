@@ -43,6 +43,7 @@
 | **1.0.2** | **26** | **2026-10-27** | `v1.0.2`（target_commitish `a386b72`，Release id 425479537） | `Arco-1.0.2.apk` 4,800,338<br>`Arco-1.0.2-windows-x64.zip` 71,954,644 | apk `ebda93fd3d0acfe3`<br>zip `06238ccb8146b806` |
 | **1.0.5** | **63** | **2026-11-16** | `v1.0.5`（Release id 446078737，已公开） | `Arco-1.0.5.apk` 5,048,518<br>`Arco-1.0.5-windows-x64-20261116.zip` 72,560,895 | apk `dbf6fe3799d93756`<br>zip `22bd48fec0419b99` |
 | **1.1.0** | **66** | **2026-11-19** | `v1.1.0`（Release id 451165785，target_commitish `fbaf081` 运维线，已公开） | `Arco-1.1.0.apk` 5,064,902（**Android-only，Windows 版已终止不交付**） | apk `bc4e31a264e8160387` |
+| **1.1.1** | **67** | **2026-11-29** | `v1.1.1`（Release id 462321036，target_commitish `d7ba81e2` 运维线，已公开） | `Arco-1.1.1.apk` 5,064,898（**Android-only**） | apk `eb599edac34acf46` |
 
 - 1.0.1 对应 manifest：`arco-update.json` = `1.0.1 / 19 / force:false`，links 四条（android 2 + windows 2）。
 - 🔴 **2026-10-27 发 1.0.2 前实测远端异常**：GitHub 上 `v1.0.1` Release（含两个资产）已不存在（404），
@@ -62,6 +63,17 @@
   按「每次构建递增、永不回退」⇒ 26。**不要**按 versionName 的小数位推算 versionCode。
   冒烟：设备 `2162f16c`（Redmi K30 5G / Android 10），C1–C5 全 PASS，FATAL/ANR 为空，证据在
   `D:\Agent\tmp\arco-smoke-102\`。⚠️ Windows 包**尚未构建**，发布前需补 `packageGreenZip`。
+
+### 1.1.1 / vc67 正式发布（2026-11-29，Android-only，常规更新 `force:false`）
+
+- **背景**：cookie_token 旧派生端点 `getCookieAccountInfoBySToken?stoken=&uid=` 长期 `-464`，导致首页官方总局数取不到、显示横杠。米游社 2.118.1 现行 SDK 走 `passport-api.mihoyo.com/account/ma-cn-session/app/exchange`（扫码 stoken + mid → V1 cookie_token + account_id）。Arco 换用同一链路，保持 `full/info` 接口不变。逐局 K 字段兼容后端「击杀」→「击败」改名。
+- **构建**：APK 5,064,898B，SHA-256 `eb599edac34acf4620dd80a9d603ae609cc5b56c4bebf20e9d4f8e15200215a3`；签名证书 `2a7a0b6e…0a9d80`（CN=Arco，同 key）；`apksigner verify` v1=false/v2=true、1 签名者；badging `versionCode='67' versionName='1.1.1'`。`:shared:desktopTest` 全量重编 BUILD SUCCESSFUL（首次增量编译的 expect/actual 报错为缓存假阳性）。K30 覆盖安装冒烟：UID 318557423 总局数 2716、K 列正常、无 crash。
+- **清单**：`versionName=1.1.1 / versionCode=67 / force=false / publishedAt=2026-11-29T12:07:36Z / keyId=k1`；`assets[]` 仅 Android 一条（apk sha256+size）；links 三条、镜像置前（githubproxy.cc / ghfast.top / 官方直链），全部白名单 host。
+- **签名**：K1 分离签名（`arco-update-key-K1-pkcs8.pem`）；`VerifyUpdateManifest`（内置公钥）与 openssl + `arco-update-pub-K1.pem` 双重 `PASS/Verified OK`。签名 base64 留档：
+  `MEQCIE+Ehxk6Ysi+DN1Lw6ppUunEGetjqkBOM7YI/vr0Api1AiAiaoaFqtyWsFdBFQTGAknC4vOzRlz9bHBpQY6sfdSp3A==`
+- **推送**：Contents API 推 `.sig`（commit `a5037d3c`）与 json（commit `73888255`）到 `main`，逐字节 GET 复核一致；未 `git push origin master`。Release v1.1.1 target_commitish `d7ba81e2`，先草稿传资产再发布。
+- **四镜像实测（2026-11-29）**：jsDelivr / ghfast.top / ghproxy.net 的客户端路径返回 `1.1.1/67/force:false`、JSON sha256 `d26a4530cf2b9009…`、K1 验签 PASS。`gh-proxy.com` 的客户端路径 `/main/` 该次仍供 1.1.0 旧字节（验签自洽但陈旧）；同域 `/refs/heads/main/` 路径返回新字节、sha256 一致、验签 PASS ⇒ 确认是 GitHub 分支名解析缓存（与 jsDelivr `@main` 同类），非清单/签名错误。客户端四镜像竞速择优按 `publishedAt` 取最新，3/4 新鲜清单足以确保用户收到更新；待该镜像自然刷新后复验。`.json`/`.sig` 各 GET purge 一次（status `finished`，CF/FY true）；四个下载入口 HEAD 均 200 且 `Content-Length=5064898`。
+- **强更闸**：`ARCO_MIN_BUILD=63` 不变，vc67 直接过闸。
 
 ### 1.1.0 / vc66 正式发布（2026-11-19，Android-only，常规更新 `force:false`）
 
@@ -213,6 +225,6 @@
 
 ## §7 强更与降级口径
 
-- `force: true` ⇒ 强制更新（单按钮、不可关闭，2026-10-14 真机验证过）。**当前 1.1.0/vc66 为 `force: false`（常规更新）**；
+- `force: true` ⇒ 强制更新（单按钮、不可关闭，2026-10-14 真机验证过）。**当前 1.1.1/vc67 为 `force: false`（常规更新）**；
   上一次 1.0.5/vc63 为 `force: true`（全量强更，唯一一次）；更早的 1.0.2/1.0.4 为 `force: false`。
 - 验签失败（清单在但签名不对/缺失）⇒ 客户端**拒绝降级**到未签名的 Release API 路径，最终 `NoSource` ⇒ 手动检查显示「检查失败」，**不会**误报「已是最新」。
