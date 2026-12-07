@@ -1,33 +1,33 @@
 {
-  "versionName": "1.1.1",
-  "versionCode": 67,
+  "versionName": "1.1.2",
+  "versionCode": 68,
   "force": false,
-  "publishedAt": "2026-11-29T12:07:36Z",
+  "publishedAt": "2026-12-07T10:27:28Z",
   "keyId": "k1",
-  "body": "1.1.1：修复首页官方总局数长期显示横杠——cookie_token 派生改走米游社现行 passport exchange 链路（扫码 stoken + mid 直接换 V1 cookie_token，无需手动导出 Cookie），总局数恢复官方实时显示；逐局 K/D/A 兼容后端「击杀」→「击败」改名，K 列不再空白。K30 真机覆盖安装冒烟通过。本次为常规更新，不强制。官方链接为 GitHub 直链，国内较慢；下载缓慢请用「备用线路」条目中的镜像地址（复制到浏览器打开）。Windows 版已停止交付。",
+  "body": "1.1.2：修复部分米游社账号扫码登录失败——角色发现改用现行 passport SDK 派生 V2 登录凭据，不再被旧换票接口以 1002 拒绝；同时收敛 V1/V2 凭据配对、历史登录态续期与云通道失败分类，避免网络异常被误报为凭据失效。本次为常规更新，不强制。官方链接为 GitHub 直链，国内较慢；下载缓慢请用「备用线路」条目中的镜像地址（复制到浏览器打开）。Windows 版已停止交付。",
   "assets": [
     {
       "platform": "android",
-      "url": "https://github.com/Depolarization/Arco/releases/download/v1.1.1/Arco-1.1.1.apk",
-      "sha256": "eb599edac34acf4620dd80a9d603ae609cc5b56c4bebf20e9d4f8e15200215a3",
-      "size": 5064898
+      "url": "https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk",
+      "sha256": "cde0375c7bd0bbc9516807b8d29b0c3fe52e4fe9f02aad76d61ce1630aab977a",
+      "size": 5064902
     }
   ],
   "links": [
     {
       "platform": "android",
-      "label": "安卓版备用线路①（复制到浏览器打开）：githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.1.1/Arco-1.1.1.apk",
-      "url": "https://githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.1.1/Arco-1.1.1.apk"
+      "label": "安卓版备用线路①（复制到浏览器打开）：githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk",
+      "url": "https://githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk"
     },
     {
       "platform": "android",
-      "label": "安卓版备用线路②（复制到浏览器打开）：ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.1.1/Arco-1.1.1.apk",
-      "url": "https://ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.1.1/Arco-1.1.1.apk"
+      "label": "安卓版备用线路②（复制到浏览器打开）：ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk",
+      "url": "https://ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk"
     },
     {
       "platform": "android",
       "label": "安卓版下载（官方 GitHub 直链）",
-      "url": "https://github.com/Depolarization/Arco/releases/download/v1.1.1/Arco-1.1.1.apk"
+      "url": "https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk"
     }
   ]
 }
