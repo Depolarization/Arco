@@ -65,7 +65,7 @@ workflow。若只改常量，仍在每天 05:05 UTC 跑的旧 workflow 会把**�
 |---|---|---|
 | 关卡 GUID | 常量单源 + 新 mapping（f2=结果，kv 击杀/击败/阵亡/助攻）+ `LevelFieldMappingTest` | `sync_log`：12:50:29 起 `levelId=33023432589`，`fetched=3 / inserted=3 / ok=1`；逐局记录三行 K/D/A 与官方一致（2/4/6、9/1/4、7/3/2） |
 | 首刷不被吞 | 删 90s 缓存复用，每次非 force 同步实发一次 `levels/play_time` | `play_probe` 单行已刷新为 (1797091706, 1268s)；官方 `played_cnt=3`、`totalPlaySeconds=1268` 已入库 |
-| 热度自愈 | `heatCacheLevelId` 代际标记 → 不一致即 `clearAll()`；落库显式 levelId；DAO 按 levelId 过滤 | 真机 `level_heat` 表**只剩 1 行**（新关卡 12-13 / 54 / null），旧 55 行已物理清除 |
+| 热度自愈 | `heatCacheLevelId` 代际标记 → 不一致即 `clearAll()`；落库显式 levelId；DAO 按 levelId 过滤 | 真机 `level_heat` 表**只剩 1 行**（新关卡 12-13 / 54 / null），旧 55 行已物理清除；DataStore `arco_settings` 中 `heat_cache_level_id = "33023432589"`（bin:`…evel_id\x12\r*\x0b33023432589`），证明「清空 + 改写标记」这一次真的执行过 |
 | 热度读面 | `GET /rest/v1/arco_heat_public?select=sampled_day,hot_score,good_rate_pct` | 首页热度趋势只画 12-13 单点、y 轴 54，摘要「记录以来热度 54。仅 1 天记录，暂无法对比变化。」；无 268 / 68 旧曲线 |
 | 赛季数据源 | `playEnd` 主源 → 展示期 null → 官方 `>0` 才 fallback；不用 `wholeEnd` | 见 §5-C4（真机把 `playEnd` 拨到过去实测） |
 | `is_favorited` | 停止上行；下行恒 null | 云端 `arco_level_stats` 最新一行（12:51:02，新客户端）`is_favorited=null`，旧行仍 `true`；3 条新关卡对局已落云（`play_at` 1797090652/124/706） |
@@ -83,7 +83,7 @@ workflow。若只改常量，仍在每天 05:05 UTC 跑的旧 workflow 会把**�
 | **C5 新关卡曲线** | 新关卡独立曲线（或空态），不出现旧关卡形态 | 单点 12-13 = 54，x 轴从 12-13 起算 | `k30_post_09_heat3.png` |
 | **C6 前端版式不变** | 与 vc68 首页一致；无「统计中」（RateCard 仍隐藏） | 总览 6 格 + 净胜/KDA + 总/场均 K/D/A + 胜负条布局与安装前一致；首页无新文案 | `k30_pre_02_home.png` vs `k30_post_06.png` |
 | **C7 稳定性** | crash 缓冲区无新增；无 ANR | 安装前 0 B、安装后 0 B（逐字节一致） | `k30_crash_before.txt` / `k30_crash_final.txt` |
-| **C8 版本** | 1.2.0 / vc69，同证书可覆盖安装 | `versionCode=69 versionName=1.2.0`，签名证书 `2a7a0b6e…0a9d80`（CN=Arco） | `aapt2 dump badging` / `apksigner verify` |
+| **C8 版本** | 1.2.0 / vc69，同证书可覆盖安装 | `versionCode=69 versionName=1.2.0`，签名证书 `2a7a0b6e…0a9d80`（CN=Arco）；HEAD 构建 5,064,914 B / SHA-256 `7E29DC9B5C2326F9D7E22A04ECD6639DE8384318F88617EDEEF5CCA4768624E8`，装回设备后首页数字与 C2 完全一致、crash 缓冲区仍 0 B | `aapt2 dump badging` / `apksigner verify` |
 | **C9 单测** | 全绿 | `:shared:desktopTest` **883** + `:app:testDebugUnitTest` **57** = **940 项，0 失败**（较 vc68 基线 923 增 17） | `gradle_test_2.log` |
 
 ### 已知环境坑（下次别重踩）
@@ -132,7 +132,7 @@ GRANT EXECUTE ON FUNCTION public.arco_heat_series(integer) TO anon;
 - `D:\AndroidStudioProjects\Arco\.agent_work\m1\20261213\backend_cutover.sql` / `backend_cutover_evidence.txt`
 - `D:\AndroidStudioProjects\Arco\.agent_work\m1\20261213\gradle_test_2.log`（940 项全绿）
 
-真机截图（同名目录）：`k30_pre_02_home.png`（迁移前）、`k30_post_06.png`（迁移后首页）、`k30_post_09_heat3.png`（热度）、`k30_post_10_records.png`（新关卡 3 局）、`k30_post_11_rank.png`（赛季倒计时）、`k30_season_showperiod.png` / `k30_season_restored.png`（展示期）、`k30_logcat_after_install.txt`、`k30_crash_before.txt` / `k30_crash_final.txt`（均 0 B）。
+真机截图（同名目录）：`k30_pre_02_home.png`（迁移前）、`k30_final_home.png`（HEAD APK 首页）、`k30_post_09_heat3.png`（热度）、`k30_post_10_records.png`（新关卡 3 局）、`k30_post_11_rank.png`（赛季倒计时）、`k30_season_showperiod.png` / `k30_season_restored.png`（展示期）、`k30_logcat_after_install.txt`、`k30_crash_before.txt` / `k30_crash_head.txt`（均 0 B）、`settings.pb`（DataStore 代际标记）。
 
 > ⚠️ 冒烟所用 APK = 本分支 + **上一轮尚未提交的 v11 换票下放改动**（工作区已有、未由本次提交）。
 > 复现同一 APK 需连同那批改动一起构建。
