@@ -152,7 +152,7 @@ GRANT EXECUTE ON FUNCTION public.arco_heat_series(integer) TO anon;
 - **提交**：`081a69d` `fix(auth) v11 换票：角色发现改用 exchange V2 ltoken_v2/ltmid_v2`
   仅含 6 个文件：`AuthManager.kt`(+172)、`V1CookieDerivation.kt`(+67)、`ArcoAuthClient.kt`(+11)、`CloudAccess.kt`(+2)、`V1CookieDerivationTest.kt`(+74)、`CloudAccessTest.kt`(+13)，共 288 增 / 51 删。
 - **单测**：`.\gradlew.bat :shared:desktopTest --tests "*V1CookieDerivationTest" --tests "*CloudAccessTest"` → **BUILD SUCCESSFUL**，`V1CookieDerivationTest` 10 项、`CloudAccessTest` 27 项，0 失败 0 错误。
-- **push**：`origin/migrate/level-33023432589`（远端此前只有 `main` 清单线，代码线首次上远端）。分支 HEAD = `081a69d`。
+- **push**：`origin/migrate/level-33023432589`（远端此前只有 `main` 清单线，代码线首次上远端）。补录提交 `081a69d` 首发上远端；随后的发版提交远端为 **`cf994a7`**（内容与本地 `cf57a09` 逐字节等价——本地 `git push` 因 `github.com:443` 时段性不可达，改走 Git Data API 落盘）。⚠️ 下轮联网后先 `git fetch origin && git reset --hard origin/migrate/level-33023432589` 对齐本地引用。
 
 ### 9.2 `heat-sample.yml` 上默认分支，每日采样恢复
 
