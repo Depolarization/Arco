@@ -1,33 +1,33 @@
 {
-  "versionName": "1.1.2",
-  "versionCode": 68,
-  "force": false,
-  "publishedAt": "2026-12-07T10:27:28Z",
+  "versionName": "1.2.0",
+  "versionCode": 69,
+  "force": true,
+  "publishedAt": "2026-12-13T05:59:34Z",
   "keyId": "k1",
-  "body": "1.1.2：修复部分米游社账号扫码登录失败——角色发现改用现行 passport SDK 派生 V2 登录凭据，不再被旧换票接口以 1002 拒绝；同时收敛 V1/V2 凭据配对、历史登录态续期与云通道失败分类，避免网络异常被误报为凭据失效。本次为常规更新，不强制。官方链接为 GitHub 直链，国内较慢；下载缓慢请用「备用线路」条目中的镜像地址（复制到浏览器打开）。Windows 版已停止交付。",
+  "body": "1.2.0：官方切换新关卡「元素战争：猛弓！」（GUID 33023432589），旧版关卡数据源已失效，本版为强制更新。新增新关卡热度、逐局战绩与详情字段映射；热度卡空态改为「统计中」，热度改为官方只读视图按天截断；赛季倒计时主源改为赛季表，展示期不再回退旧时长；修复切关首刷被缓存吞掉；云端停止上行 is_favorited。官方链接为 GitHub 直链，国内较慢；下载缓慢请用「备用线路」条目中的镜像地址（复制到浏览器打开）。Windows 版已停止交付。",
   "assets": [
     {
       "platform": "android",
-      "url": "https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk",
-      "sha256": "cde0375c7bd0bbc9516807b8d29b0c3fe52e4fe9f02aad76d61ce1630aab977a",
-      "size": 5064902
+      "url": "https://github.com/Depolarization/Arco/releases/download/v1.2.0/Arco-1.2.0.apk",
+      "sha256": "7e29dc9b5c2326f9d7e22a04ecd6639de8384318f88617edeef5cca4768624e8",
+      "size": 5064914
     }
   ],
   "links": [
     {
       "platform": "android",
-      "label": "安卓版备用线路①（复制到浏览器打开）：githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk",
-      "url": "https://githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk"
+      "label": "安卓版备用线路①（复制到浏览器打开）：githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.2.0/Arco-1.2.0.apk",
+      "url": "https://githubproxy.cc/https://github.com/Depolarization/Arco/releases/download/v1.2.0/Arco-1.2.0.apk"
     },
     {
       "platform": "android",
-      "label": "安卓版备用线路②（复制到浏览器打开）：ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk",
-      "url": "https://ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk"
+      "label": "安卓版备用线路②（复制到浏览器打开）：ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.2.0/Arco-1.2.0.apk",
+      "url": "https://ghfast.top/https://github.com/Depolarization/Arco/releases/download/v1.2.0/Arco-1.2.0.apk"
     },
     {
       "platform": "android",
       "label": "安卓版下载（官方 GitHub 直链）",
-      "url": "https://github.com/Depolarization/Arco/releases/download/v1.1.2/Arco-1.1.2.apk"
+      "url": "https://github.com/Depolarization/Arco/releases/download/v1.2.0/Arco-1.2.0.apk"
     }
   ]
 }
