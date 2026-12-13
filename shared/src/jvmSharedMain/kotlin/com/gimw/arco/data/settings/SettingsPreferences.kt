@@ -301,6 +301,20 @@ class SettingsPreferences internal constructor() {
     suspend fun setPeerBackfillAtMs(gameUid: String, atMs: Long) {
         store.edit { prefs -> prefs[Keys.peerBackfillAt(gameUid)] = atMs }
     }
+
+    /**
+     * 本地 `level_heat` 缓存属于哪个关卡（缓存代际标记，2026-12-13 新关卡迁移）。
+     *
+     * 🔴 为什么不复用 `ArcoConstants.LEVEL_ID` 直接比：这个键记的是「库里那批行当初是为哪个关卡落的」，
+     *    与当前常量是两件事。切关后第一次读热度时 `marker != LEVEL_ID` ⇒ 清空本地缓存并改写标记，
+     *    从零开始画新曲线；旧行即使物理还在也不会再显示（DAO 另有 levelId 过滤兜底）。
+     * 🔴 缺失（老用户升级）= 视为未知代际 ⇒ 同样触发一次清空，代价只是重拉一次序列。
+     */
+    val heatCacheLevelId: Flow<String?> = store.data.map { prefs -> prefs[Keys.HEAT_CACHE_LEVEL_ID] }
+
+    suspend fun setHeatCacheLevelId(levelId: String) {
+        store.edit { prefs -> prefs[Keys.HEAT_CACHE_LEVEL_ID] = levelId }
+    }
 }
 
 /**
@@ -376,6 +390,12 @@ private object Keys {
 
     /** 动态键：每个 gameUid 一份好友上报云端镜像；只在提交成功后更新。 */
     fun friendReportSnapshot(gameUid: String) = stringPreferencesKey("friend_report_snapshot_v1_$gameUid")
+
+    /**
+     * 本地 `level_heat` 缓存代际标记（2026-12-13 新关卡迁移）：值 = 落库时的关卡 ID。
+     * 键缺失 = 老用户升级（未知代际）⇒ 首次读热度时清空一次并补写。
+     */
+    val HEAT_CACHE_LEVEL_ID = stringPreferencesKey("heat_cache_level_id")
 }
 
 /**
