@@ -228,9 +228,11 @@ class CloudBaseGatewayTest {
             columns[CloudBaseGateway.TABLE_MATCHES],
         )
         assertEquals(
+            // 🔴 2026-12-13：`is_favorited` 已停止上行（云端列在旧版写入被硬拒绝后才删；
+            //    在此之前列必须保留，否则线上 vc68 的 insert 会因未知键 400）。
             setOf(
                 "cloud_uid", "game_uid", "captured_at",
-                "last_play_at", "is_favorited",
+                "last_play_at",
             ),
             columns[CloudBaseGateway.TABLE_LEVEL_STATS],
         )

@@ -508,13 +508,20 @@ class CloudBaseGateway(
     /**
      * 官方权威量（累计时长 / 官方总局数）不落云库——每次同步都从官方现拉、以本地最新一行为准，
      * 上行过去只会多一条随时可能过期的副本（用户裁决 2026-10-11）。
+     *
+     * 🔴 2026-12-13（`level_stats` 瘦身）：**不再上行 `is_favorited`**。
+     *    「该关卡是否被收藏」只用于本地展示，云端没有任何 reader 依赖它；
+     *    但它是一个会被 PostgREST 校验的列名——所以**删列是分两步的**：
+     *      ① 本版先停止上行（旧版仍在发，列必须保留）；
+     *      ② 等 `ARCO_MIN_BUILD=69` + 轮换 JWT 签名密钥生效、旧版云写入被硬拒绝之后，
+     *         才 `ALTER TABLE ... DROP COLUMN is_favorited`。
+     *    顺序反了会让线上 vc68 云备份直接 400（`CloudBaseGateway.kt` 里未知键 400 的老坑）。
      */
     private fun levelStatRow(s: LevelStatEntity, uid: String) = buildJsonObject {
         put("cloud_uid", uid)
         put("game_uid", s.gameUid)
         put("captured_at", s.capturedAt)
         put("last_play_at", s.lastPlayAt)
-        put("is_favorited", s.isFavorited)
     }
 
     /**

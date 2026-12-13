@@ -179,7 +179,8 @@ class CloudDataMapperTest {
         assertNull(s.totalPlaySeconds)
         assertEquals(900L, s.lastPlayAt)
         assertNull(s.officialTotalMatches)
-        assertEquals(true, s.isFavorited)
+        // 🔴 2026-12-13：云端 `is_favorited` 已停止上行 ⇒ 下行恒 null（旧行残留也不许读回本地）。
+        assertNull(s.isFavorited)
     }
 
     @Test

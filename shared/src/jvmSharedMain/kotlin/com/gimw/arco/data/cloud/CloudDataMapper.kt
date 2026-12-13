@@ -59,7 +59,9 @@ object CloudDataMapper {
                 totalPlaySeconds = null,
                 lastPlayAt = row.asLong("last_play_at"),
                 officialTotalMatches = null,
-                isFavorited = row["is_favorited"] as? Boolean,
+                // 🔴 2026-12-13：云端不再存 `is_favorited`（已停止上行，后续会随 vc69 删列），
+                //    下行恒 null。本地收藏态只由官方收藏列表在同步时现取，不从云恢复。
+                isFavorited = null,
             )
         }
     }
