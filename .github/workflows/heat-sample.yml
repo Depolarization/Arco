@@ -48,7 +48,7 @@ jobs:
               -H "x-rpc-app_version: 2.115.0" \
               -H "User-Agent: Mozilla/5.0" \
               -H "x-rpc-device_id: 00000000-0000-0000-0000-000000000000" \
-              -d '{"region":"cn_gf01","level_id":"7027512957","agg_req_list":[{"api_name":"level_detail"}]}' \
+              -d '{"region":"cn_gf01","level_id":"33023432589","agg_req_list":[{"api_name":"level_detail"}]}' \
               "https://bbs-api.miyoushe.com/community/ugc_community/web/api/level/full/info") || resp=""
             bytes=$(printf '%s' "$resp" | wc -c)
             rc=$(printf '%s' "$resp" | jq -r '.retcode // "none"' 2>/dev/null || echo none)
@@ -93,13 +93,19 @@ jobs:
         run: |
           hot=${{ steps.parse.outputs.hot }}
           good=${{ steps.parse.outputs.good }}
+          # 🔴 2026-12-13（新关卡迁移）：写 RPC 的 level_id 改为**必填参数**，
+          #    不再由函数内部硬编码。两处必须同时改（本文件的取值 + 这里传的 p_level_id），
+          #    只改一处就会「停旧 workflow 之后一条也写不进」或「把旧关卡数值写进新关卡行」。
+          #    缺 p_level_id 的旧调用会被 PostgREST 判 404（函数不存在），这是**故意的**隔离：
+          #    本文件没 push 到默认分支之前，采样整体停摆，而不是悄悄污染新关卡。
           body=$(jq -cn \
             --argjson hot "$hot" \
             --argjson good "$good" \
             --arg rawh "${{ steps.parse.outputs.raw_hot }}" \
             --arg rawg "${{ steps.parse.outputs.raw_good }}" \
             --arg src "gh" \
-            '{p_hot: $hot, p_good: $good, p_raw_hot: $rawh, p_raw_good: $rawg, p_source: $src}')
+            --arg lid "33023432589" \
+            '{p_hot: $hot, p_good: $good, p_raw_hot: $rawh, p_raw_good: $rawg, p_source: $src, p_level_id: $lid}')
           echo "RPC body=${body}"
           http=$(curl -sS -o /tmp/rpc_out.txt -w '%{http_code}' --max-time 30 \
             -X POST "${SUPABASE_URL}/rest/v1/rpc/arco_sample_heat" \
