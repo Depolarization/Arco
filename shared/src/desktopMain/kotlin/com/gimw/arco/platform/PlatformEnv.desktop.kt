@@ -10,8 +10,8 @@ import java.net.URI
 //    ① :app defaultConfig；② 本文件两个 DESKTOP_* 常量；
 //    ③ desktopTest `DesktopPlatformEnvTest.platformContractValues` 里断言的那个数字。
 // 桌面走 release 基线，不带 Android debug 变体的 "-debug" 后缀。
-private const val DESKTOP_VERSION_NAME = "1.1.1"
-private const val DESKTOP_VERSION_CODE = 67
+private const val DESKTOP_VERSION_NAME = "1.2.0"
+private const val DESKTOP_VERSION_CODE = 69
 
 /**
  * 桌面（Windows）平台环境 actual（W7a）。

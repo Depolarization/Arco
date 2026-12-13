@@ -41,12 +41,13 @@ android {
         applicationId = "com.gimw.arco"
         minSdk = 24
         targetSdk = 36
-        // 🔴 1.1.1/vc67（2026-11-26）：cookie_token 派生改走现行 passport SDK
-        //   /account/ma-cn-session/app/exchange（stoken+mid → V1 cookie_token+account_id），
-        //   修复首页官方总局数横杠；逐局 K 字段兼容「击败」新键名。
-        //   vc67 ≥ ARCO_MIN_BUILD(63) 过闸。
-        versionCode = 67
-        versionName = "1.1.1"
+        // 🔴 1.2.0/vc69（2026-12-13）：关卡 GUID 7027512957 → 33023432589（元素战争：猛弓！）。
+        //   本轮：新关卡 mapping / play_probe 删 90s 复用 / 本地 level_heat 自愈 + 只读视图
+        //   arco_heat_public / 赛季改 SeasonEntity.playEnd 主源 / 停止上行 is_favorited。
+        //   🔴 开闸顺序：先让本版可换票 → 再设 ARCO_MIN_BUILD=69 + 轮换 JWT 签名密钥
+        //   （旧版换票 503、旧票 401）。顺序反了本版自己也会被拦。
+        versionCode = 69
+        versionName = "1.2.0"
         testInstrumentationRunner = "com.gimw.arco.debug.DebugCredentialInjector"
         // debug 共存：debug 包名加 .debug 后缀，与正式版同机共存；启动器标签一并区分
         manifestPlaceholders["appLabel"] = "Arco"
