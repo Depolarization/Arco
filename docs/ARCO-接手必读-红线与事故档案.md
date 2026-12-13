@@ -245,3 +245,15 @@ adb -s 2162f16c shell "dumpsys display | grep mScreenState"   # ON
      `app/.../data/detail/**` + `StageDetailClient`/`CommentClient` + 双端 NavHost 停用路由（2026-10-16 裁决）。
   恢复方法都写在各自注释块里；本条 2026-10-28 复核过两处完好，**2026-11-04 复核：详情页仍完整保留在
   `:app`，热度一支已按新裁决解冻并下沉共享层**。
+
+### 六.2 2026-12-13 · 新裁决（「元素战争·猛弓」新关卡迁移，冻结 v5）
+
+> 出处：`ARCO-元素战争猛弓-新关卡迁移影响评估-2026-12-13.md`（已冻结，本次唯一口径）。
+> 以下为不可违背的红线；施工中若与代码冲突，先回报告重新冻结，不得静默降标、不得擅自改前端版式。
+
+1. 🔴 **赛季倒计时主源 = `SeasonEntity.playEnd`**（`SeasonCapture` 抓官方活动公告 `getAnnList` 千星奇域分组 + 赛季 HTML，全局、与关卡无关）。官方 `level/full/info.season_status_left_time` **仅 fallback**：只在 `SeasonEntity` 缺失 / `playEnd` 为空且 `> 0` 时采用；`playEnd` 已过（展示期）整段省略、置 null，**不得回退**官方字段；0 / 负数 / 缺失一律不显示；**不许用 `wholeEnd` 算倒计时**。`RankScreen` / `RankHero` 字段与渲染不变。
+2. 🔴 **关卡 GUID 由 `7027512957` 切到 `33023432589`**：`ArcoConstants.LEVEL_ID`、`LevelFullInfoClient` 私有 ID、`LEVEL_FIELD_MAPPINGS` 三处同步改；旧 ID 常量不得残留。
+3. 🔴 **热度读面**：删 `arco_heat_series` 读 RPC；改 anon 只读视图 `arco_heat_public`，只暴露 `sampled_day / hot_score / good_rate_pct` 三列；**不加 `level_id` 过滤参数**；不给基表 anon 权限；不留无参兼容壳。
+4. 🔴 **热度表只保留新关卡**：旧 `arco_level_heat` 55 行先导出归档，再清空表；备份表不得留在 public 可读面；不得把旧曲线回灌成新关卡数据；清空动作夹在「停旧 workflow」与「启用新 workflow」之间。
+5. 🔴 **旧版强制更新（vc69）**：裁决口径 `versionCode 69 / force=true`，`ARCO_MIN_BUILD=69` + 轮换 JWT 签名密钥；旧版云读写都拒绝（旧票 401、旧版换票 503）。**顺序不能反**：先让新版可换票，再开 69 闸 + 轮换密钥。
+6. 🔴 **首页版式不动**：`RateCard` 继续隐藏；唯一前端文本改动是空态文案 `rate_pending` =「统计中」，走 `strings.xml`；不启用卡片、不加布局、不硬编码或拼字符串。

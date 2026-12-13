@@ -21,7 +21,7 @@
 | 7 | 进度条边界 | 传奇满星（999 星 / 102900+ 分）显示「已达本玩法段位上限」，无进度条 |
 | 8 | 手动操作 | **仅下拉刷新**（force=true，落库后重算）；无页面按钮；🔴 **同步加载态统一用下拉圆圈，禁止横向进度条**（主页同步改造，见 §5.3） |
 | 9 | 徽章/色彩 | 14 张 PNG 内置 `res/drawable-nodpi/`；英雄区用大卡图、历届行用主图；段位名/强调用 §3.4 档位色 |
-| 10 | 赛季信息 | 英雄区小字「霄练赛季 · 7.1 · 距赛季结束 N 天」（剩余时间取自 season_status_left_time） |
+| 10 | 赛季信息 | 英雄区小字「霄练赛季 · 7.1 · 距赛季结束 N 天」（🔴 2026-12-13 裁决：主源 `SeasonEntity.playEnd`；官方 `level/full/info.season_status_left_time` 仅在 `SeasonEntity` 缺失 / `playEnd` 为空且 `> 0` 时 fallback；展示期省略，`wholeEnd` 不参与倒计时） |
 
 无需裁决、按文档执行：关于页加段位推算说明；残缺数据照常展示、「—」占位、不加额外提示；全文禁「历史最高」。
 
@@ -64,9 +64,12 @@
 
 - 呈现格式严格按 §11：「xx 段位 xx 星，xx 分」。段位名与分两行显示（小屏可读），语义为同一句。
 - 传奇档：「传奇 43 星 / 7360 分」，规则与其他档位完全一致，零特判。
-- 距赛季结束：
-  - `season_status_left_time` 可得时换算为天（≥1 天显示「N 天」，<1 天显示「N 小时」）。
-  - 字段缺失 → 该片段省略，不显示「—」以外的编造值（整句降级为「霄练赛季 · 7.1」）。
+- 距赛季结束（🔴 2026-12-13 裁决，口径与数据获取文档一致）：
+  - 🔴 **主源**是 `SeasonEntity.playEnd`（来自 `SeasonCapture` 抓官方活动公告 `getAnnList` 的千星奇域分组 + 赛季 HTML，全局、与关卡无关）；`level/full/info` 的 `season_status_left_time` 是**全局当前赛季剩余秒数**，**不是关卡级赛季**，仅作为 fallback。
+  - fallback 条件：仅当 `SeasonEntity` 缺失 / `playEnd` 为空时，才采用官方字段，且必须 `> 0` 才采用；0 / 负数 / 缺失一律不显示。
+  - 取值可得时换算为天（≥1 天显示「N 天」，<1 天显示「N 小时」）。
+  - `playEnd` 已过（展示期）⇒ 「距赛季结束」整段省略、置 null，**不得回退**到官方字段；字段缺失同样省略，不显示「—」以外的编造值（整句降级为「霄练赛季 · 7.1」）。
+  - 🔴 **`wholeEnd` 不参与倒计时**：展示期 `playEnd` 已过、`wholeEnd` 未过，用 `wholeEnd` 会显示错误倒计时。
 - 背景：卡片用 `surface`；大卡图 PNG 自带档位底色，亮/暗模式均直接使用，不做二次着色。
 
 ### 3.2 距下一星进度
@@ -198,7 +201,7 @@ sequenceDiagram
 | 最长连胜 | 逐局记录重算（与我的页同口径） |
 | 历届列表 | tier_scores + 赛季表 join |
 | 赛季名 / 版本 | season 表（公告流水线） |
-| 距赛季结束 | level/full/info 的 season_status_left_time（米游社域，cookie+Referer） |
+| 距赛季结束 | 🔴 主源 `SeasonEntity.playEnd`（公告抓取，全局、与关卡无关）；`level/full/info.season_status_left_time` 仅在 `SeasonEntity` 缺失 / `playEnd` 为空且 `> 0` 时 fallback（米游社域，cookie+Referer）；展示期省略、不回退，不用 `wholeEnd` |
 | 总场次 played_cnt | level/full/info（同步入库备用） |
 
 - 新表：`tier_scores(gameUid, seasonKey, startScore, delta, endScore, computedAt)`，DB 迁移（Room version 3→4，禁 destructive）。
