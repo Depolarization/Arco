@@ -99,6 +99,8 @@ fun HeatCard(repo: HeatRepository, selection: WindowSelection, window: TimeWindo
         //    ⇒ 出现两根 "1" 刻度。fmtTick 对分数刻度显示 "0.5"，整数刻度与原 "%.0f" 逐字一致。
         yLabel = ::fmtTick,
         summaryOf = { w -> heatSummaryText(selection, window, w) },
+        // 空态文案保持原样（热度卡文案不动）。
+        emptyTextRes = Res.string.heat_empty,
     )
 }
 
@@ -117,6 +119,9 @@ fun RateCard(repo: HeatRepository, selection: WindowSelection, window: TimeWindo
         yLabel = { String.format(Locale.US, "%.1f%%", it) },
         minHalfSpan = RATE_MIN_HALF_SPAN,
         summaryOf = { w -> rateSummaryText(selection, window, w) },
+        // 🔴 2026-12-13（唯一允许的前端文本改动）：官方不给好评率时显示「统计中」，
+        //    不再是「暂无热度数据」那种热度口径的话术。文案走 `strings.xml`，本文件只引用资源键。
+        emptyTextRes = Res.string.rate_pending,
     )
 }
 
@@ -135,6 +140,12 @@ private fun TrendCardScaffold(
     yLabel: (Double) -> String,
     minHalfSpan: Double? = null,
     summaryOf: @Composable (SeriesWindow) -> AnnotatedString,
+    /**
+     * 空态文案资源（2026-12-13 新参数）。
+     * 热度卡传 `heat_empty`（原样），推荐率卡传 `rate_pending`（「统计中」）。
+     * 🔴 必须是 `StringResource` 而不是 `String`：文案一律走 `strings.xml`，禁止硬编码中文。
+     */
+    emptyTextRes: StringResource = Res.string.heat_empty,
 ) {
     ArcoSectionCard(titleRes) {
         if (loading) {
@@ -167,10 +178,10 @@ private fun TrendCardScaffold(
                 // 🔴 > 0 时画起点虚线：左侧那段空是「窗口早于数据起点」，不是加载失败。
                 dataStartIndex = view.dataStartIndex,
                 yLabel = yLabel,
-                emptyContent = { TrendEmptyText() },
+                emptyContent = { TrendEmptyText(emptyTextRes) },
             )
         } else {
-            TrendEmptyText()
+            TrendEmptyText(emptyTextRes)
         }
 
         Text(
@@ -345,15 +356,15 @@ private fun signedPp(pp: Double): String {
 /** 百分比数值一位小数（不带符号）：`68.0` / `67.9`。 */
 private fun pct1(value: Double): String = String.format(Locale.US, "%.1f", value)
 
-/** 趋势空态：图表同宽居中一行文案。 */
+/** 趋势空态：图表同宽居中一行文案（文案由调用方指定，热度卡/推荐率卡不同）。 */
 @Composable
-private fun TrendEmptyText() {
+private fun TrendEmptyText(textRes: StringResource) {
     Box(
         Modifier.fillMaxWidth().padding(vertical = ArcoSpacing.xl),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            stringResource(Res.string.heat_empty),
+            stringResource(textRes),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
