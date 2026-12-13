@@ -98,6 +98,8 @@ workflow。若只改常量，仍在每天 05:05 UTC 跑的旧 workflow 会把**�
 
 ## 6. 未完成（需要人或需要 GitHub 网络）
 
+> 🔴 **本节四项已于同日全部关闭**，执行时间、提交 SHA、回执与证据见 §9。
+
 1. **`heat-sample.yml` 推到默认分支** —— 在此之前热度采样停摆（写入被 404 挡住，不会污染）。这是恢复每日采样的唯一动作。
 2. **发版清单与签名** —— `arco-update.json`（`1.2.0 / 69 / force=true`）+ `.sig` 需 K1 私钥签名，`.sig` 先推。本次**未改**这两个文件，避免出现无签名/错签名的清单把线上更新打坏。
 3. **开闸三连（顺序不可反）** —— ①确认 vc69 能换票；②`ARCO_MIN_BUILD=69` + 轮换 JWT 签名密钥（旧版换票 503、旧票 401）；③`ALTER TABLE public.arco_level_stats DROP COLUMN is_favorited`（此时旧版已写不进来）。
@@ -136,3 +138,80 @@ GRANT EXECUTE ON FUNCTION public.arco_heat_series(integer) TO anon;
 
 > ⚠️ 冒烟所用 APK = 本分支 + **上一轮尚未提交的 v11 换票下放改动**（工作区已有、未由本次提交）。
 > 复现同一 APK 需连同那批改动一起构建。
+
+---
+
+## 9. 发版闭环回执（2026-12-13 收口）
+
+> 本节记录 §6 四项未完成的关闭过程。执行环境：本机（Windows），设备 `2162f16c`（Redmi K30 5G / Android 10 / Magisk root）。
+> 所有对外动作的 SHA、URL、哈希均可独立复核。
+
+### 9.1 上一发行版遗留的 v11 换票改动单独提交
+
+- **性质**：1.1.2/vc68 是**用工作区未提交的源码**构建发布的，`master`/远端都没有这批改动。本次单独补录，**不与**新关卡迁移改动混提交。
+- **提交**：`081a69d` `fix(auth) v11 换票：角色发现改用 exchange V2 ltoken_v2/ltmid_v2`
+  仅含 6 个文件：`AuthManager.kt`(+172)、`V1CookieDerivation.kt`(+67)、`ArcoAuthClient.kt`(+11)、`CloudAccess.kt`(+2)、`V1CookieDerivationTest.kt`(+74)、`CloudAccessTest.kt`(+13)，共 288 增 / 51 删。
+- **单测**：`.\gradlew.bat :shared:desktopTest --tests "*V1CookieDerivationTest" --tests "*CloudAccessTest"` → **BUILD SUCCESSFUL**，`V1CookieDerivationTest` 10 项、`CloudAccessTest` 27 项，0 失败 0 错误。
+- **push**：`origin/migrate/level-33023432589`（远端此前只有 `main` 清单线，代码线首次上远端）。分支 HEAD = `081a69d`。
+
+### 9.2 `heat-sample.yml` 上默认分支，每日采样恢复
+
+- **main 提交**：`225ecb5` `ops(heat): 每日热度采样切到新关卡 33023432589 并传 p_level_id`（8 增 / 2 删）。
+- **CI**：`workflow_dispatch`（ref=main, head=`225ecb5`）run id **`49072704065`** → `completed/success`，步骤 Fetch level_detail / Parse hot_score / **Store via RPC** / Complete job 全 success。
+- **落库回执**（`arco_level_heat`，采样时刻 `2026-12-13 05:39:38Z`）：
+  `level_id=33023432589 / sampled_day=2026-12-13 / hot_score=54 / good_rate_pct=null / raw_hot="54" / raw_good="--" / source=gh`；
+  表内 **仅此 1 行、仅此 1 个关卡**（旧关卡 55 行未被污染，符合"官方无数据存 NULL、不写 0"）。
+- 结论：每日 05:05 UTC 采样已恢复，且写入键随 `p_level_id` 走新关卡。
+
+### 9.3 Release 与更新清单（1.2.0 / vc69 / force=true）
+
+| 项 | 值 |
+|---|---|
+| Release | **`v1.2.0`**，id `480125898`，`https://github.com/Depolarization/Arco/releases/tag/v1.2.0`，已公开（published_at `2026-12-13T05:41:04Z`） |
+| 资产 | `Arco-1.2.0.apk`，**5,064,914 B**；GitHub 侧 asset digest `sha256:7e29dc9b…624e8` 与本地构建产物逐字节一致 |
+| 下载验证 | 官方直链 `curl -sIL` 302→**200**、`Content-Length: 5064914`；经 `githubproxy.cc` 完整下载得 5,064,914 B、SHA-256 `7e29dc9b5c2326f9d7e22a04ecd6639de8384318f88617edeef5cca4768624e8`（= 构建产物） |
+| 清单 | `versionName=1.2.0 / versionCode=69 / force=true / publishedAt=2026-12-13T05:59:34Z / keyId=k1`，assets/links 均 Android-only（沿 1.1.0–1.1.2 口径） |
+| 清单字节 | **1,857 B**，SHA-256 `edbda0a753a97e251dc4f77504fca11abe05c48975381fca82f367cc49a2d808`（LF、无 BOM） |
+| 签名 | K1 私钥 `D:/Agent/tmp/arco-sign/arco-update-key-K1-pkcs8.pem`，`SignUpdateManifest` 签 → `VerifyUpdateManifest`（与 `ArcoConstants.UPDATE_PUBKEYS["k1"]` 同一公钥）**PASS**；签名 base64：`MEQCIEvhaLvEN2pA7grfh+W5kw/br0kJOp9awIObA/6cKOy9AiAMAZLC+CfJIawGdPwGjaq+DNGy8781ybkF9ik7L7JOtw==` |
+| 推送顺序 | main：`.sig` 先（`6eccc26`）→ json 后（`019c771`，Contents API）；两端文件字节与签名对象一致 |
+| 镜像复验 | jsDelivr / gh-proxy.com / ghfast.top / ghproxy.net **4/4** 均 `versionCode=69`、清单 SHA-256 同为 `edbda0a7…`、独立验签 **PASS**；jsDelivr 两个文件 purge 均 `status: finished`（CF/FY 双节点） |
+
+### 9.4 开闸三连（严格按冻结报告 §7.3 / §6.2 顺序）
+
+1. **先确认 vc69 能换票**（`ARCO_MIN_BUILD` 仍为 63 时）：`POST /functions/v1/arco-auth`，`build=69` → **200**，token header `kid=e001ec08-…`；用该票 `GET /rest/v1/arco_level_stats` → **200**（anon 同 query 返回 `[]`），说明新版可换票且票可用。
+2. **`ARCO_MIN_BUILD` 63 → 69**（Management API secrets，digest `c75cb66a…` = sha256("69")）：`build=68` → **503 `update_required`**；`build=69` → **200**。
+3. **轮换 JWT 签名密钥**：
+   - 新 ES256 密钥对在本地生成，`kid=37bd4894-e559-4397-9abf-1fdc07c8aed8`；私有 JWK 经 `POST /config/auth/signing-keys {"algorithm":"ES256","private_jwk":…}` 导入 → 提升 `in_use`；Supabase 侧旧 `e001ec08-…` 自动降为 `previously_used` 后再 **revoke**。
+   - edge secrets 同步：`ARCO_JWT_PRIVATE_KEY`（新私钥）、`ARCO_JWT_KID=37bd4894-…`。
+   - **验收**：`arco-auth` 签出的票 header `kid=37bd4894-…` → PostgREST **200**；用**旧私钥**手搓的旧票（kid=e001ec08）→ **401 `PGRST301 No suitable key was found`**；旧版换票 → **503**。
+   - 另清理历史密钥：`3d821d3b`(ES256) 与误建的 standby `442c3bbb` 已 revoke（Supabase 限制 3 个 previously_used，物理删除须等 2027-01-12）。
+4. **验证"旧 vc68 读写被拒"**（真机，见 §9.6）：vc68 冷启后 `ArcoCloud: submit ladder score failed / UpdateRequired(build=503)`，即云通道被 503 挡在换票前；旧票路径为 401。
+
+### 9.5 `is_favorited` 备份后删列
+
+- 删列前：`arco_level_stats` **555 行**，`is_favorited` 非空 554（true 529）。依赖检查：无视图、无函数、无 RLS 策略引用该列（0 条）。
+- 备份：`public.arco_level_stats_bak_20261213`（555 行 / 529 true，RLS 开启、`REVOKE ALL FROM anon,authenticated`，anon 读 **401**）+ CSV `level_stats_backup_20261213.csv`（555 行，SHA-256 `3540EE8194113F1DD36E29FA0047AB9E1BDC150456D78811E63E0482C1522152`）。
+- 执行：`ALTER TABLE public.arco_level_stats DROP COLUMN is_favorited` → 现存列 `cloud_uid,game_uid,captured_at,last_play_at,arco_added_at`，**555 行不变**。
+- 写路径回归：用 vc69 票按新 5 列 payload `POST /rest/v1/arco_level_stats` → **201**（测试行已删除，行数回到 555）；RLS 仍按 `cloud_uid = sub` 拦截错误账号（403）。
+
+### 9.6 K30 复验（开闸后）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| vc68 强更链路 | 冷启弹「**必须更新** 版本 1.1.2 → 1.2.0」，正文为本次清单 body，仅一个「立即更新」按钮（不可关闭） | `k30_vc68_forceupdate.png` |
+| vc68 云写入 | logcat：`ArcoCloud: submit ladder score failed` + `UpdateRequired(build=503)` | 同轮 logcat |
+| vc69 覆盖回装 | `pm install -r` 成功，`versionCode=69 versionName=1.2.0`，数据未清 | `dumpsys package com.gimw.arco` |
+| 首页 | 21 分钟 / 3 局 / 场次 664 / 345 胜 / 316 负，无更新弹窗 | `k30_postgate_home4.png` / `k30_postgate_vc69_restored.png` |
+| 逐局记录 | 新关卡 3 行：00:08 胜 2/4/6 8860、23:58 胜 9/1/4 8780、23:50 负 7/3/2 8700 | `k30_postgate_records.png` |
+| 段位 | 「覆音赛季 · 7.2 · 距赛季结束 1 天」，无回退 | `k30_postgate_rank.png` |
+| 云端写入（新 key 生效后） | 14:19（本地）两次 `arco_level_stats` 新行落库（`cloud_uid=u261958214`，`arco_added_at=1797142747293 / 1797142794722`） | 数据库回查 |
+| crash | 全程无 FATAL/ANR；运行日志仅有一条 `ArcoCloud` 告警（来自 vc68 测试段） | logcat |
+
+### 9.7 过程中的偏差与坑（供下次照抄）
+
+1. **清单 links 只有 Android 三条**：SOP §5 第 3 步写的"links 必须含 windows 两条"是 1.0.x 口径；1.1.0 起 Windows 停止交付，1.1.0/1.1.1/1.1.2 实际都只有 Android，本次沿用。
+2. **`git push` 中途不可用**：github.com:443 在本轮多次超时，但 `api.github.com` 稳定 ⇒ 清单改走 **Contents API**（SOP 本来就这么要求），代码分支等网络恢复后 push 成功。
+3. **新 ES256 私钥必须是 openssl 风格 PKCS#8（带公钥位）**：Java `KeyPair.getPrivate().getEncoded()` 的精简 PKCS#8 会让 `arco-auth` 的 `jose.importPKCS8` 抛错 ⇒ 首次轮换窗口内 `arco-auth` 返回 **500 `server_config_missing`**。按 SEC1+公钥位重打包后恢复 200。**下次轮换直接生成带公钥位的 PKCS#8。**
+4. **签名密钥名额**：Supabase 限制 3 个 `previously_used`；`POST {"algorithm":"ES256"}` 会在服务端生成一对**拿不到私钥**的 standby 密钥（本轮误建 `442c3bbb`，已 revoke，物理删除等 2027-01-12）。轮换前先 revoke 一个旧 previously_used 腾名额。
+5. **MIUI 阻止 `adb install`**（`INSTALL_FAILED_USER_RESTRICTED`）：需 `adb shell "su -c 'pm install -r -d /data/local/tmp/xxx.apk'"`；`input tap` 同样要 `su -c` 才能注入。
+6. **屏幕休眠会让截图全黑**：`adb shell input keyevent 26` 两次 + `svc power stayon true` 才能拿到有效截图。

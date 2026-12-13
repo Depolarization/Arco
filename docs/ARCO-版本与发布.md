@@ -44,6 +44,8 @@
 | **1.0.5** | **63** | **2026-11-16** | `v1.0.5`（Release id 446078737，已公开） | `Arco-1.0.5.apk` 5,048,518<br>`Arco-1.0.5-windows-x64-20261116.zip` 72,560,895 | apk `dbf6fe3799d93756`<br>zip `22bd48fec0419b99` |
 | **1.1.0** | **66** | **2026-11-19** | `v1.1.0`（Release id 451165785，target_commitish `fbaf081` 运维线，已公开） | `Arco-1.1.0.apk` 5,064,902（**Android-only，Windows 版已终止不交付**） | apk `bc4e31a264e8160387` |
 | **1.1.1** | **67** | **2026-11-29** | `v1.1.1`（Release id 462321036，target_commitish `d7ba81e2` 运维线，已公开） | `Arco-1.1.1.apk` 5,064,898（**Android-only**） | apk `eb599edac34acf46` |
+| **1.1.2** | **68** | **2026-12-07** | `v1.1.2`（Release id 472127212，target_commitish `73888255` 运维线，已公开） | `Arco-1.1.2.apk` 5,064,902（**Android-only**） | apk `cde0375c7bd0bbc9` |
+| **1.2.0** | **69** | **2026-12-13** | `v1.1.2` 之后的 `v1.2.0`（Release id 480125898，`https://github.com/Depolarization/Arco/releases/tag/v1.2.0`，已公开，target_commitish `main`） | `Arco-1.2.0.apk` 5,064,914（**Android-only，强制更新**） | apk `7e29dc9b5c2326f9` |
 
 - 1.0.1 对应 manifest：`arco-update.json` = `1.0.1 / 19 / force:false`，links 四条（android 2 + windows 2）。
 - 🔴 **2026-10-27 发 1.0.2 前实测远端异常**：GitHub 上 `v1.0.1` Release（含两个资产）已不存在（404），
@@ -63,6 +65,29 @@
   按「每次构建递增、永不回退」⇒ 26。**不要**按 versionName 的小数位推算 versionCode。
   冒烟：设备 `2162f16c`（Redmi K30 5G / Android 10），C1–C5 全 PASS，FATAL/ANR 为空，证据在
   `D:\Agent\tmp\arco-smoke-102\`。⚠️ Windows 包**尚未构建**，发布前需补 `packageGreenZip`。
+
+### 1.2.0 / vc69 正式发布（2026-12-13，Android-only，**强制更新 force:true**）
+
+- **背景**：官方切关，旧关卡数据源失效。关卡 GUID `7027512957` → `33023432589`（「元素战争：猛弓！」），旧版不升级即无数据可用，故本版 `force:true`，并用 `ARCO_MIN_BUILD=69` + JWT 签名密钥轮换硬拒绝旧版云读写。
+- **代码基线**：分支 `migrate/level-33023432589`，10 个迁移提交 + `081a69d`（v11 换票补录，1.1.2 曾以未提交源码发布）。完整施工与验收见 `docs/ARCO-元素战争猛弓-1.2.0施工与真机验收记录-2026-12-13.md`。
+- **构建**：APK 5,064,914 B，SHA-256 `7e29dc9b5c2326f9d7e22a04ecd6639de8384318f88617edeef5cca4768624e8`，证书 `2a7a0b6e…0a9d80`（CN=Arco，同 key），`vc69 / 1.2.0`。
+- **Release**：id `480125898`，target_commitish `main`；草稿传 APK（资产名 `Arco-1.2.0.apk`）后公开，GitHub asset digest `sha256:7e29dc9b…` 与本地一致；官方直链 `curl -sIL` 200 / `Content-Length: 5064914`；经 githubproxy.cc 完整下载逐字节一致。
+- **清单**：`1.2.0 / 69 / force=true / publishedAt=2026-12-13T05:59:34Z / keyId=k1`，Android-only（assets 1 + links 3）；1,857 B，SHA-256 `edbda0a753a97e251dc4f77504fca11abe05c48975381fca82f367cc49a2d808`；`.sig` 先推（`6eccc26`）、json 后推（`019c771`，Contents API）。K1 签名 base64 `MEQCIEvhaLvEN2pA7grfh+W5kw/br0kJOp9awIObA/6cKOy9AiAMAZLC+CfJIawGdPwGjaq+DNGy8781ybkF9ik7L7JOtw==`。
+- **镜像**：jsDelivr / gh-proxy.com / ghfast.top / ghproxy.net 4/4 均为 1.2.0 且验签 PASS；jsDelivr 两文件 purge 完成。
+- **新鲜度采样**：`heat-sample.yml` 已在 main（`225ecb5`）并跑通（run `49072704065`），每日 05:05 UTC 写新关卡。
+- **开闸**：`ARCO_MIN_BUILD` 63→69；JWT 签名密钥旧 `e001ec08` revoke、新 `37bd4894` in_use。vc68 换票 503 / 旧票 401；vc69 换票 200 且读写正常。`arco_level_stats.is_favorited` 备份后已删列。
+- **真机**：K30 `2162f16c` 上 vc68 弹「必须更新」并报 `UpdateRequired(build=503)`；回装 vc69 后首页/逐局/段位正常、云写入恢复。
+
+### 1.1.2 / vc68 正式发布（2026-12-07，Android-only，常规更新 `force:false`）
+
+- **背景**：部分扫码账号能完成二维码认证，却在角色发现阶段被旧 `getLTokenBySToken` 端点以正数 `1002` 拒绝；线上失败发生在 Supabase 换票之前（同轮 27 次 `arco-auth` 全部 HTTP 200、`mint ok`）。角色发现改为现行 passport SDK 的 `app/exchange` V2 LToken 派生（`stoken + mid → ltoken_v2 + ltmid_v2`），V1 CookieToken 链路保持不变。
+- **配套收敛**：V1 解析只接受 `data.ltoken + ltuid`，不再把 V2 或泛化 `token` 当作 V1；续期统一重建五字段 SToken Cookie，记录中的 stoken/account_id 优先于陈旧 Cookie；V2 派生失败不再回退旧 V1 或裸 SToken；显式 retcode 与网络不可达分开判定；L1 Cookie 仅走 V1 派生；云端凭据派生失败保留「已拒绝 / 网络不可达」分类并进入既有冷却。
+- **构建**：APK 5,064,902B，SHA-256 `cde0375c7bd0bbc9516807b8d29b0c3fe52e4fe9f02aad76d61ce1630aab977a`；签名证书 `2a7a0b6e…0a9d80`（CN=Arco，同 key）；`apksigner verify` v1=false/v2=true、1 签名者；badging `versionCode='68' versionName='1.1.2'`。`:shared:desktopTest` 871 项、`:app:testDebugUnitTest` 52 项，共 923 项全绿。
+- **真机冒烟**：设备 `2162f16c`（Redmi K30 5G / Android 10）从 1.1.1/vc67 覆盖安装到 1.1.2/vc68，未卸载/清数据；当前 UID `260755955` 与六个账号列表完整保留，游玩/逐局记录/段位/端外天梯/我的均正常，关于页显示 1.1.2；`cookie_token 派生成功`，crash 缓冲区安装前后逐字节一致（9,467B，无新增 FATAL/ANR）。证据在 `D:\Agent\tmp\arco-smoke-112\`。
+- **Release**：`v1.1.2`，Release id `472127212`，target_commitish `738882554028e795affa1008c5b1a9da0c89f61c`；先建草稿传 APK 再公开，资产 API digest 与本地 SHA-256 一致。
+- **清单**：`versionName=1.1.2 / versionCode=68 / force=false / publishedAt=2026-12-07T10:27:28Z / keyId=k1`；仅 Android APK 资产。Contents API 先推 `.sig`（commit `f6e4edc8`）再推 json（commit `03c6cf90`），远端字节逐字节复核一致。K1 分离签名经 openssl 与 App 内置公钥独立验签均 `Verified OK / PASS`，签名 base64：`MEYCIQCIlPSCUVm4Tchk3GFKhQeBhJDZuIz22kj3sfn5mB/kyAIhAJ53HxOSIC5OY6xC8n5s6Y6OEEHNeGkx9J7ZP+3qSGHN`。
+- **镜像与下载**：jsDelivr / ghfast.top / ghproxy.net 三镜像均为 1.1.2/68 且 K1 验签通过；gh-proxy.com 的 `/main/` 路径仍供 1.1.1 旧字节，`/refs/heads/main/` 路径已返回新字节。jsDelivr 两路径 purge 均 HTTP 200。经 githubproxy.cc 与 ghfast.top 完整下载 APK，均为 5,064,902B、SHA-256 与本地一致；匿名 `/releases/latest` 已返回 `v1.1.2`。
+- **强更闸**：`ARCO_MIN_BUILD=63` 不变，vc68 直接过闸。
 
 ### 1.1.1 / vc67 正式发布（2026-11-29，Android-only，常规更新 `force:false`）
 
@@ -225,6 +250,6 @@
 
 ## §7 强更与降级口径
 
-- `force: true` ⇒ 强制更新（单按钮、不可关闭，2026-10-14 真机验证过）。**当前 1.1.1/vc67 为 `force: false`（常规更新）**；
-  上一次 1.0.5/vc63 为 `force: true`（全量强更，唯一一次）；更早的 1.0.2/1.0.4 为 `force: false`。
+- `force: true` ⇒ 强制更新（单按钮、不可关闭，2026-10-14 真机验证过）。**当前 1.2.0/vc69 为 `force: true`（强制更新，2026-12-13 真机复验）**；
+  上一次 1.1.2/vc68 为 `force: false`（常规更新），1.1.1/vc67 同为 `force: false`；
 - 验签失败（清单在但签名不对/缺失）⇒ 客户端**拒绝降级**到未签名的 Release API 路径，最终 `NoSource` ⇒ 手动检查显示「检查失败」，**不会**误报「已是最新」。
