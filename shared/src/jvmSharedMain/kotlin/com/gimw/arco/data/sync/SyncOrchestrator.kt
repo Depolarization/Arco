@@ -270,38 +270,38 @@ class SyncOrchestrator internal constructor(
             // （2026-10-27 Windows 实测「切号后首刷必败、重试必成」的静态结论）。
             // ⇒ 探测失败不再终局本轮，降级为强制全量：runOnce 自带 L1 退避重试 + L2 token 自愈，
             //   瞬失败会被吸收；持续性故障由 runOnce 的失败归档如实上报，语义不劣化。
-            // 探测失败时 current 保持 null ⇒ 不写探测缓存（空快照会毒化 90s 缓存）。
+            // 🔴 2026-12-13（新关卡迁移）：**删掉「90s 内复用缓存快照」分支**。
+            //    旧实现 90s 内不发探测、直接拿 cachedProbe 当本次观测 ⇒ 切关后的首次同步会拿
+            //    「旧关卡 f4/f5」与新关卡 cached 比较（两者都来自旧关卡）而判「无变化」，
+            //    首刷被旧快照吞掉（报告 §3.2 / §7.4）。
+            //    现在每次 sync(force=false) 都实发一次 `levels/play_time` 探测：
+            //      · 无变化 ⇒ 仍只花 1 个请求，跳过 S1–S7（省 6–8 个请求）；
+            //      · 有新关卡数据 ⇒ f4/f5 与旧缓存必然不同 ⇒ 判 CHANGED 走全量。
+            //    **不要**因此把 `play_probe` 整体移除：没有它 `cached=null` 会让每次
+            //    `decideFullSync` 都判 FIRST_RUN 全量，米哈游侧请求量反而涨 6–8 倍。
             var current: ProbeSnapshot? = null
-            if (cachedProbe != null &&
-                startedMs - cachedProbe.probedAtMs < ArcoConstants.PROBE_MIN_INTERVAL_MS
-            ) {
-                // 90s 内不重复发探测请求（防前后台切来切去）；
-                // SEASON_GAP / FORCED_12H 等强制条件仍会被本地判据抓到。
-                current = cachedProbe.toSnapshot()
-            } else {
-                try {
-                    val probeEntry = records.playTime(listOf(levelId.toLong()))
-                        .find { it.levelId.toString() == levelId }
-                    local.upsertPlayProbe(
-                        PlayProbeEntity(
-                            gameUid = gameUid,
-                            lastPlayAtSec = probeEntry?.lastPlayAtUnixSec,
-                            totalPlaySeconds = probeEntry?.totalPlaySeconds,
-                            probedAtMs = startedMs,
-                        )
+            try {
+                val probeEntry = records.playTime(listOf(levelId.toLong()))
+                    .find { it.levelId.toString() == levelId }
+                local.upsertPlayProbe(
+                    PlayProbeEntity(
+                        gameUid = gameUid,
+                        lastPlayAtSec = probeEntry?.lastPlayAtUnixSec,
+                        totalPlaySeconds = probeEntry?.totalPlaySeconds,
+                        probedAtMs = startedMs,
                     )
-                    current = ProbeSnapshot(
-                        probeEntry?.lastPlayAtUnixSec,
-                        probeEntry?.totalPlaySeconds,
-                        startedMs,
-                    )
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: GatewayClient.GatewayException) {
-                    ArcoLog.w(TAG, "探测失败 ⇒ 降级全量：${e.message ?: "probe gateway failure"}")
-                } catch (e: IOException) {
-                    ArcoLog.w(TAG, "探测失败 ⇒ 降级全量：${e.message ?: "probe network failure"}")
-                }
+                )
+                current = ProbeSnapshot(
+                    probeEntry?.lastPlayAtUnixSec,
+                    probeEntry?.totalPlaySeconds,
+                    startedMs,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: GatewayClient.GatewayException) {
+                ArcoLog.w(TAG, "探测失败 ⇒ 降级全量：${e.message ?: "probe gateway failure"}")
+            } catch (e: IOException) {
+                ArcoLog.w(TAG, "探测失败 ⇒ 降级全量：${e.message ?: "probe network failure"}")
             }
             if (current == null) forceNow = true
 
