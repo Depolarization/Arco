@@ -23,8 +23,14 @@ import kotlinx.serialization.json.put
 
 /** 请求体 JSON 原文；DS 签名必须与这段字符串逐字符一致。 */
 internal fun buildCookieTokenExchangeBody(stoken: String, mid: String): String =
+    buildTokenExchangeBody(TOKEN_TYPE_COOKIE_TOKEN, stoken, mid)
+
+internal fun buildLTokenV2ExchangeBody(stoken: String, mid: String): String =
+    buildTokenExchangeBody(TOKEN_TYPE_LTOKEN_V2, stoken, mid)
+
+private fun buildTokenExchangeBody(dstTokenType: Int, stoken: String, mid: String): String =
     buildJsonObject {
-        put("dst_token_type", TOKEN_TYPE_COOKIE_TOKEN)
+        put("dst_token_type", dstTokenType)
         put("src_token", buildJsonObject {
             put("token", stoken)
             put("token_type", QrLoginSession.TOKEN_TYPE_STOKEN)
@@ -55,4 +61,63 @@ internal fun parseCookieTokenExchange(
     return "cookie_token=$cookieToken; account_id=$accountId"
 }
 
+/** 从 exchange 响应提取 V2 角色发现 Cookie；V2 token 必须配 mid 名。 */
+internal fun parseLTokenV2Exchange(
+    root: JsonObject,
+    fallbackMid: String? = null,
+): String? {
+    val data = root.objOf("data") ?: return null
+    val tokenObj = data.objOf("token") ?: return null
+    val tokenType = tokenObj.intOf("token_type")
+    if (tokenType != null && tokenType != TOKEN_TYPE_LTOKEN_V2) return null
+    val token = tokenObj.firstNonEmpty("token")?.takeIf { it.isNotBlank() } ?: return null
+    val mid = data.objOf("user_info")?.stringOf("mid")?.takeIf { it.isNotBlank() }
+        ?: fallbackMid?.takeIf { it.isNotBlank() }
+        ?: return null
+    return "ltoken_v2=$token; ltmid_v2=$mid"
+}
+
+internal fun parseLTokenV1Exchange(
+    root: JsonObject,
+    fallbackAccountId: String? = null,
+): String? {
+    val data = root.objOf("data") ?: return null
+    val token = data.stringOf("ltoken")?.takeIf { it.isNotBlank() } ?: return null
+    val accountId = data.stringOf("ltuid")?.takeIf { it.isNotBlank() }
+        ?: fallbackAccountId?.takeIf { it.isNotBlank() }
+        ?: return null
+    return "ltoken=$token; ltuid=$accountId"
+}
+
+internal fun buildRenewalStokenCookie(
+    stokenCookie: String?,
+    stoken: String?,
+    cookieString: String?,
+    accountId: String?,
+): String? {
+    fun value(source: String?, vararg names: String): String? {
+        if (source.isNullOrBlank()) return null
+        return names.firstNotNullOfOrNull { name ->
+            QrLoginSession.extractCookieValue(source, name)?.takeIf { it.isNotBlank() }
+        }
+    }
+    val token = stoken?.takeIf { it.isNotBlank() } ?: value(stokenCookie, "stoken") ?: return null
+    val aid = accountId?.takeIf { it.isNotBlank() }
+        ?: value(stokenCookie, "stuid", "account_id") ?: return null
+    val mid = value(stokenCookie, "mid", "account_mid_v2")
+        ?: value(cookieString, "mid", "account_mid_v2")
+        ?: return null
+    return QrLoginSession.buildStokenCookie(token, mid, aid)
+}
+
+internal fun isValidRoleDiscoveryCookie(cookie: String?): Boolean {
+    if (cookie.isNullOrBlank()) return false
+    val v2 = QrLoginSession.extractCookieValue(cookie, "ltoken_v2") != null &&
+        QrLoginSession.extractCookieValue(cookie, "ltmid_v2") != null
+    val v1 = QrLoginSession.extractCookieValue(cookie, "ltoken") != null &&
+        QrLoginSession.extractCookieValue(cookie, "ltuid") != null
+    return v1 || v2
+}
+
 private const val TOKEN_TYPE_COOKIE_TOKEN = 4
+private const val TOKEN_TYPE_LTOKEN_V2 = 2

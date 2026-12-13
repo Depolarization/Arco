@@ -113,8 +113,8 @@ class CloudAccess(
         return mutex.withLock {
             liveToken(gameUid)?.let { return it }
             rethrowCooldown(gameUid)?.let { throw it }
-            val credential = credentialSource?.invoke(gameUid) ?: throw CloudException.Disabled
             val fresh = try {
+                val credential = credentialSource?.invoke(gameUid) ?: throw CloudException.Disabled
                 val evidence = runPreflight(gameUid, credential)
                 auth.fetchJwt(credential, evidence)
             } catch (e: CancellationException) {

@@ -1,5 +1,6 @@
 package com.gimw.arco.data.cloud
 
+import com.gimw.arco.data.auth.DerivationVerdict
 import com.gimw.arco.data.auth.AuthManager
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.platform.ArcoRuntime
@@ -266,6 +267,14 @@ fun credentialSourceFromAuth(auth: AuthManager): suspend (String) -> ScanCredent
             .firstOrNull { key ->
                 auth.loadCredential(key)?.gameUid?.takeIf { it.isNotBlank() } == gameUid
             }
-            ?.let { key -> ScanCredential.fromCreatorCookie(auth.creatorCallCredentialFor(key)?.cookie, gameUid) }
+            ?.let { key ->
+                val derived = auth.creatorCenterCookieFor(key)
+                when (derived.verdict) {
+                    DerivationVerdict.Absent -> null
+                    DerivationVerdict.Rejected -> throw CloudException.GameLoginDead
+                    DerivationVerdict.Transient -> throw CloudException.Transport(null)
+                    DerivationVerdict.Derived -> ScanCredential.fromCreatorCookie(derived.value, gameUid)
+                }
+            }
     }
 }

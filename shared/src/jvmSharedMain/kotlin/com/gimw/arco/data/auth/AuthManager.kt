@@ -77,7 +77,7 @@ class AuthManager(
          * 旧端点 `getCookieAccountInfoBySToken?stoken=&uid=` 已实测长期返回 `-464`，
          * 协议形态见 [buildCookieTokenExchangeBody]。**POST**，DS 覆盖 body 原文。
          */
-        private const val PATH_EXCHANGE_COOKIE_TOKEN = "/account/ma-cn-session/app/exchange"
+        private const val PATH_EXCHANGE = "/account/ma-cn-session/app/exchange"
 
         /** UGC 业务线的 `game_biz`（§8.30 body 实参）。 */
         private const val GAME_BIZ = "hk4e_cn"
@@ -107,7 +107,6 @@ class AuthManager(
         private const val MIN_TOKEN_TTL_SEC = 60L
 
         private val AUTHKEY_KEYS = arrayOf("authkey", "auth_key", "auth_key_new")
-        private val LTOKEN_KEYS = arrayOf("ltoken", "ltoken_v2", "token")
         private val TOKEN_KEYS = arrayOf("ugc_token", "token", "client_token")
         private val TOKEN_TTL_KEYS = arrayOf("expire", "expires_in", "expire_in", "ttl")
     }
@@ -523,8 +522,7 @@ class AuthManager(
                 "有gameUid=${!record.gameUid.isNullOrBlank()}",
         )
         // 走到这里要么已过期，要么检测到墙钟回拨（到期判断不可信）——两种情况都强制重取。
-        val credential = record.stokenCookie?.takeIf { it.isNotBlank() }
-            ?: record.cookieString?.takeIf { it.isNotBlank() }
+        val credential = buildRenewalStokenCookie(record.stokenCookie, record.stoken, record.cookieString, record.accountId)
         if (credential.isNullOrEmpty()) {
             lastError = AuthState.ReloginRequired(AuthErrorCode.CREDENTIAL_INVALID, "缺少登录凭据，需要重新扫码")
             return FreshToken.Failed(UgcCredentialFailure.NoCredential)
@@ -536,7 +534,7 @@ class AuthManager(
                 return FreshToken.Failed(UgcCredentialFailure.NoCredential)
             }
             exchangeUgcToken(
-                stokenCookie = record.stokenCookie,
+                stokenCookie = credential,
                 gameUid = gameUid,
                 region = record.region ?: DEFAULT_REGION,
             )
@@ -637,8 +635,7 @@ class AuthManager(
             }
             return@withLock UgcRenewal.Failed(UgcCredentialFailure.NoCredential, explicitRejection = false)
         }
-        val credential = record.stokenCookie?.takeIf { it.isNotBlank() }
-            ?: record.cookieString?.takeIf { it.isNotBlank() }
+        val credential = buildRenewalStokenCookie(record.stokenCookie, record.stoken, record.cookieString, record.accountId)
         if (credential.isNullOrEmpty() || record.gameUid.isNullOrBlank()) {
             mirrorAuthFailure(
                 accountKey,
@@ -756,7 +753,7 @@ class AuthManager(
     val l1WebCookie: suspend () -> String?
         get() = {
             currentRecord()?.let {
-                roleDiscoveryCookie(it.stokenCookie, it.cookieString, it.accountId)
+                l1WebCookieValue(it.stokenCookie, it.accountId)
             }
         }
 
@@ -799,6 +796,11 @@ class AuthManager(
         val uid = record.gameUid?.takeIf { it.isNotBlank() } ?: return null
         val region = record.region?.takeIf { it.isNotBlank() } ?: return null
         return CreatorCallCredential(cookie = cookie, gameUid = uid, region = region)
+    }
+
+    suspend fun creatorCenterCookieFor(accountKey: String): DerivedLayerValue {
+        val record = loadCredential(accountKey) ?: return DerivedLayerValue(null, DerivationVerdict.Absent)
+        return creatorCenterCookie(record)
     }
 
     /** 供 GatewayClient 注入：与换取 ugc_token 必须使用同一个 device_id。 */
@@ -898,16 +900,24 @@ class AuthManager(
         preferredRegion: String,
     ): RoleLookup {
         val cookie = roleDiscoveryCookie(stokenCookie, cookieString, accountId)
-            // 无可用 cookie 属「本机没有可用输入」：维持旧「未发现角色」口径（由 login() 报错）。
-            ?: return RoleLookup.Missing
+        when {
+            cookie.value != null -> {}
+            cookie.verdict == DerivationVerdict.Transient -> return RoleLookup.Unreachable
+            else -> return RoleLookup.Missing
+        }
+        val roleCookie = cookie.value
         return try {
             val root = http.getJson(
                 AuthHttp.HOST_TAKUMI,
                 PATH_BINDING_ROLES,
                 query = mapOf("game_biz" to GAME_BIZ),
-                headers = takumiHeaders(CLIENT_TYPE_APP, cookie, withDs = true),
+                headers = takumiHeaders(CLIENT_TYPE_APP, roleCookie, withDs = true),
             )
-            if (root.intOf("retcode") != 0) return RoleLookup.Missing
+            val retcode = root.intOf("retcode")
+            if (retcode != 0) {
+                ArcoLog.w(TAG, "角色发现失败 retcode=$retcode")
+                return if (retcode != null) RoleLookup.Missing else RoleLookup.Unreachable
+            }
             val list = root.objOf("data")?.get("list") as? JsonArray ?: return RoleLookup.Missing
             val roles = list.mapNotNull { it as? JsonObject }
                 .filter { it.stringOf("game_biz") == GAME_BIZ }
@@ -931,24 +941,86 @@ class AuthManager(
     /**
      * 拼角色发现用的 Cookie。
      *
-     * 优先：`stokenCookie` → `getLTokenBySToken` 派生 ltoken → `"ltoken=<v>; ltuid=<aid>"`（实测可用）。
-     * 回退：直接使用调用方给的 cookie 串（历史凭据里存着网页版 cookie，含 ltoken_v2 + ltmid_v2）。
+     * 优先用现行 passport SDK 从 stoken 派生 `ltoken_v2 + ltmid_v2`；旧接口保留为回退，
+     * 兼容仍接受 V1 派生链路的老凭据。V2 SToken 会被旧接口以正数 1002 拒绝。
      */
     private suspend fun roleDiscoveryCookie(
         stokenCookie: String?,
         cookieString: String?,
         accountId: String?,
-    ): String? {
+    ): DerivedLayerValue {
         val stoken = stokenCookie?.takeIf { it.isNotBlank() }
-        if (stoken != null) {
-            val ltoken = deriveLToken(stoken).value
-            val ltuid = accountId?.takeIf { it.isNotBlank() }
-                ?: QrLoginSession.extractCookieValue(stoken, "stuid")
-            if (!ltoken.isNullOrBlank() && !ltuid.isNullOrBlank()) {
-                return "ltoken=$ltoken; ltuid=$ltuid"
+            ?.let { QrLoginSession.extractCookieValue(it, "stoken") }
+        val mid = stokenCookie?.takeIf { it.isNotBlank() }?.let {
+            QrLoginSession.extractCookieValue(it, "mid")
+                ?: QrLoginSession.extractCookieValue(it, "account_mid_v2")
+        }
+        if (stoken != null && mid != null) return deriveLTokenV2(stoken, mid)
+        if (!stokenCookie.isNullOrBlank()) {
+            return deriveLToken(stokenCookie, accountId)
+        }
+        return if (isValidRoleDiscoveryCookie(cookieString)) {
+            DerivedLayerValue(cookieString, DerivationVerdict.Derived)
+        } else {
+            DerivedLayerValue(null, DerivationVerdict.Absent)
+        }
+    }
+
+    private suspend fun l1WebCookieValue(stokenCookie: String?, accountId: String?): String? {
+        if (stokenCookie == null) return null
+        return deriveLToken(stokenCookie, accountId).value
+    }
+
+    /** `stoken + mid → ltoken_v2`，用于兼容只接受 V2 凭据的扫码账号。 */
+    private suspend fun deriveLTokenV2(stoken: String, mid: String): DerivedLayerValue = try {
+        val body = buildLTokenV2ExchangeBody(stoken, mid)
+        val headers = LinkedHashMap<String, String>(8)
+        headers["x-rpc-app_id"] = APP_ID
+        headers["x-rpc-client_type"] = CLIENT_TYPE_APP
+        headers["x-rpc-app_version"] = APP_VERSION
+        headers["x-rpc-sdk_version"] = "2.44.0"
+        headers["x-rpc-account_version"] = "2.44.0"
+        headers["x-rpc-game_biz"] = "bbs_cn"
+        headers["DS"] = DsSigner.ds2Passport(body)
+        val root = http.postJsonWithRawBody(
+            AuthHttp.HOST_PASSPORT_MIHOYO,
+            PATH_EXCHANGE,
+            body,
+            headers,
+        )
+        val retcode = root.intOf("retcode")
+        when {
+            retcode != null && retcode != 0 -> {
+                ArcoLog.w(TAG, "ltoken_v2 派生失败 retcode=$retcode")
+                DerivedLayerValue(null, DerivationVerdict.Rejected)
+            }
+            retcode == null -> {
+                ArcoLog.w(TAG, "ltoken_v2 派生：响应缺少 retcode 字段")
+                DerivedLayerValue(null, DerivationVerdict.Transient)
+            }
+            else -> {
+                val value = parseLTokenV2Exchange(root, mid)
+                if (value.isNullOrBlank()) {
+                    ArcoLog.w(TAG, "ltoken_v2 派生：rc=0 但未取到可用的 V2 Cookie")
+                    DerivedLayerValue(null, DerivationVerdict.Transient)
+                } else {
+                    ArcoLog.i(TAG, "ltoken_v2 派生成功")
+                    DerivedLayerValue(value, DerivationVerdict.Derived)
+                }
             }
         }
-        return cookieString?.takeIf { it.isNotBlank() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: AuthHttp.AuthException) {
+        ArcoLog.w(TAG, "ltoken_v2 派生失败：code=${e.code} rc=${e.retcode}")
+        DerivedLayerValue(
+            null,
+            if (e.code == AuthErrorCode.NETWORK_FAILED) DerivationVerdict.Transient
+            else DerivationVerdict.Rejected,
+        )
+    } catch (e: Exception) {
+        ArcoLog.w(TAG, "ltoken_v2 派生异常 ${e.javaClass.simpleName}")
+        DerivedLayerValue(null, DerivationVerdict.Transient)
     }
 
     /**
@@ -959,46 +1031,50 @@ class AuthManager(
      * 与「只是没连上」（[DerivationVerdict.Transient]）—— 强制态只认前者（红线：单次网络失败不得踢下线）。
      * 旧的 `String?` 调用方一律取 `.value`，取值语义与改动前逐字一致。
      */
-    private suspend fun deriveLToken(stokenCookie: String): DerivedLayerValue = try {
-        val root = http.getJson(
-            AuthHttp.HOST_TAKUMI,
-            PATH_GET_LTOKEN,
-            query = emptyMap(),
-            headers = mapOf("Cookie" to stokenCookie),
-        )
-        val retcode = root.intOf("retcode")
-        when {
-            // 官方**明确**回了非 0：这一层就是换不出来。只记 retcode，不含任何凭据。
-            retcode != null && retcode != 0 -> {
-                ArcoLog.w(TAG, "ltoken 派生失败 retcode=$retcode")
-                DerivedLayerValue(null, DerivationVerdict.Rejected)
-            }
-            // 响应里没有 retcode：与协议假设不符，不足以断言官方拒绝 ⇒ 保守按不阻断处理。
-            retcode == null -> {
-                ArcoLog.w(TAG, "ltoken 派生：响应缺少 retcode 字段")
-                DerivedLayerValue(null, DerivationVerdict.Transient)
-            }
-            else -> {
-                val value = root.objOf("data")?.firstNonEmpty(*LTOKEN_KEYS)
-                // rc=0 却取不到值：只说明**本工程的取值键**没命中（键名未经全量实测），
-                // 不是官方的拒绝结论 ⇒ 同样不阻断。
-                if (value.isNullOrBlank()) {
-                    ArcoLog.w(TAG, "ltoken 派生：rc=0 但未取到 token 字段")
+    private suspend fun deriveLToken(stokenCookie: String, fallbackAccountId: String? = null): DerivedLayerValue {
+        val canonicalCookie = buildRenewalStokenCookie(stokenCookie, null, null, fallbackAccountId)
+            ?: return DerivedLayerValue(null, DerivationVerdict.Absent)
+        return try {
+            val root = http.getJson(
+                AuthHttp.HOST_TAKUMI,
+                PATH_GET_LTOKEN,
+                query = emptyMap(),
+                headers = mapOf("Cookie" to canonicalCookie),
+            )
+            val retcode = root.intOf("retcode")
+            when {
+                // 官方**明确**回了非 0：这一层就是换不出来。只记 retcode，不含任何凭据。
+                retcode != null && retcode != 0 -> {
+                    ArcoLog.w(TAG, "ltoken 派生失败 retcode=$retcode")
+                    DerivedLayerValue(null, DerivationVerdict.Rejected)
+                }
+                // 响应里没有 retcode：与协议假设不符，不足以断言官方拒绝 ⇒ 保守按不阻断处理。
+                retcode == null -> {
+                    ArcoLog.w(TAG, "ltoken 派生：响应缺少 retcode 字段")
                     DerivedLayerValue(null, DerivationVerdict.Transient)
-                } else DerivedLayerValue(value, DerivationVerdict.Derived)
+                }
+                else -> {
+                    val value = parseLTokenV1Exchange(root, fallbackAccountId)
+                    // rc=0 却取不到值：只说明**本工程的取值键**没命中（键名未经全量实测），
+                    // 不是官方的拒绝结论 ⇒ 同样不阻断。
+                    if (value.isNullOrBlank()) {
+                        ArcoLog.w(TAG, "ltoken 派生：rc=0 但未取到 token 字段")
+                        DerivedLayerValue(null, DerivationVerdict.Transient)
+                    } else DerivedLayerValue(value, DerivationVerdict.Derived)
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AuthHttp.AuthException) {
+            ArcoLog.w(TAG, "ltoken 派生失败：code=${e.code} rc=${e.retcode}")
+            DerivedLayerValue(
+                null,
+                if (e.code == AuthErrorCode.NETWORK_FAILED) DerivationVerdict.Transient
+                else DerivationVerdict.Rejected,
+            )
+        } catch (e: Exception) {
+            DerivedLayerValue(null, DerivationVerdict.Transient)
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: AuthHttp.AuthException) {
-        ArcoLog.w(TAG, "ltoken 派生失败：code=${e.code} rc=${e.retcode}")
-        DerivedLayerValue(
-            null,
-            if (e.code == AuthErrorCode.NETWORK_FAILED) DerivationVerdict.Transient
-            else DerivationVerdict.Rejected,
-        )
-    } catch (e: Exception) {
-        DerivedLayerValue(null, DerivationVerdict.Transient)
     }
 
     /**
@@ -1137,7 +1213,7 @@ class AuthManager(
         headers["DS"] = DsSigner.ds2Passport(body)
         val root = http.postJsonWithRawBody(
             AuthHttp.HOST_PASSPORT_MIHOYO,
-            PATH_EXCHANGE_COOKIE_TOKEN,
+            PATH_EXCHANGE,
             body,
             headers,
         )

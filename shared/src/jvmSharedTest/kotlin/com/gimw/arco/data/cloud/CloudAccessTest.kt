@@ -68,6 +68,19 @@ class CloudAccessTest {
         if (credential != null) useCredentialSource { uid -> credential.copy(gameUid = uid) }
     }
 
+    @Test
+    fun credentialSource_failure_preservesCategory_andEntersCooldown() = runTest {
+        val auth = FakeAuth()
+        val clock = Clock()
+        val cloud = CloudAccess(auth, FakePreflight(), clock::now).apply {
+            useCredentialSource { throw CloudException.GameLoginDead }
+        }
+        assertTrue(runCatching { cloud.token(GAME_UID) }.exceptionOrNull() is CloudException.GameLoginDead)
+        assertEquals(0, auth.calls)
+        assertTrue(cloud.isCoolingDown(GAME_UID))
+        assertFalse(cloud.cachedAvailable())
+    }
+
     // ------------------------------------------------------------------ 复用
 
     @Test
