@@ -16,6 +16,28 @@ data class LevelFieldMapping(
 enum class ValueKind { PER_MATCH }
 
 val LEVEL_FIELD_MAPPINGS: Map<String, LevelFieldMapping> = mapOf(
+    // 🔴 2026-12-13 新关卡（元素战争：猛弓！）。槽位与旧关卡逐项实测一致
+    //    （f2 = 结果字段；kv 键 击杀/阵亡/助攻），故直接复制旧映射；
+    //    `resultRaw=3` 在新关卡尚未观察到（旧关卡有 2 条），上线后保留一条核对项。
+    //    🔴 漏掉这条 mapping ⇒ 首刷直接 `DataFormatFailure("No mapping for level ...")`，
+    //    一条记录都进不来 —— 这是本次迁移唯一的「不静默错配」硬失败点。
+    "33023432589" to LevelFieldMapping(
+        levelId = "33023432589",
+        schemaVersion = 2,
+        recordResultField = 2,
+        recordResultMap = mapOf(
+            0 to "FINISHED",
+            1 to "WIN",
+            2 to "LOSE",
+            3 to "UNFINISHED",
+            null to "FINISHED",
+        ),
+        killKeys = listOf("击杀", "击败"),
+        deathKeys = listOf("阵亡"),
+        assistKeys = listOf("助攻"),
+        valueKind = ValueKind.PER_MATCH,
+    ),
+    // 旧关卡（猛弓 7027512957）：2026-12-13 起不再发起任何请求，保留仅为历史批次解码与回滚对照。
     "7027512957" to LevelFieldMapping(
         levelId = "7027512957",
         schemaVersion = 2,

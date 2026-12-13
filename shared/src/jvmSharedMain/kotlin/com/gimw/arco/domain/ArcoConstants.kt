@@ -5,7 +5,14 @@ import java.time.ZoneId
 // 🔴 全部魔数只允许定义在这一处（规格 §12.8）。
 object ArcoConstants {
     // ── 业务标识 ──
-    const val LEVEL_ID = "7027512957"                 // 猛弓；本期唯一关卡（§1.2）
+    // 🔴 2026-12-13（新关卡迁移）：`7027512957`（元素战争：猛弓）→ `33023432589`（元素战争：猛弓！）。
+    //    官方把「猛弓」换成了同名新关卡 ID：逐局记录、`played_cnt`、`levels/play_time` 全部按关卡独立累计，
+    //    旧关卡 147 局 / 4320 场 / 1,620,446 秒都不再随新关卡返回。
+    //    本地 `matches` / `level_stats` 没有 levelId 列 ⇒ 新旧逐局按 playAt 天然共存（同一玩法连续历史），
+    //    这是产品口径，不是合并缺陷；详见 docs/ARCO-元素战争猛弓-新关卡迁移影响评估-2026-12-13.md。
+    const val LEVEL_ID = "33023432589"                // 猛弓！；本期唯一关卡（§1.2）
+    /** 迁移前的旧关卡 ID：只用于归档文件命名、历史映射与设备取证，**不得再用于任何请求**。 */
+    const val LEVEL_ID_LEGACY = "7027512957"
     const val PLAYER_REGION = "cn_gf01"               // 官服；不做渠道服（§1.4）
 
     // ── 端点 ──
@@ -26,9 +33,11 @@ object ArcoConstants {
      * 只用于**混口径防御**（迁移已把存量行 ×1000），不得用于业务时间比较。
      */
     const val EPOCH_SECONDS_CEILING = 100_000_000_000L
-    // 探测自身最小间隔（数据文档 §10.2）：防前后台切来切去造成探测风暴；只挡探测，
-    // 不挡 force=true 的手动同步，也不挡本地判据（90s 内强制条件仍由缓存快照抓到）。
-    const val PROBE_MIN_INTERVAL_MS = 90_000L
+    // 🔴 2026-12-13 已删 `PROBE_MIN_INTERVAL_MS`（原 90s 探测缓存窗口）。
+    //    原因见 docs/ARCO-元素战争猛弓-新关卡迁移影响评估-2026-12-13.md §3.2：切关后 90s 内
+    //    复用 `play_probe` 旧快照会把新关卡首刷判成「无变化」而吞掉；现在每次非 force 同步都实发
+    //    一次探测，探测本身仍是 1 个请求换 6–8 个请求的节流器，`play_probe` 表保留。
+    //    ⚠️ 不要为了「省请求」把 90s 缓存加回来 —— 要省就在 play_probe 上加 levelId 维度，而不是复用旧关卡快照。
     const val STALE_REMIND_DAYS = 21                  // ≥21 天未同步 → 应用内状态条（自检 D-06）
     const val WINDOW_ENGINEERING_DAYS = 30            // 官方留存窗口工程取值（§2.2）
     const val UNKNOWN_STATUS_WARN_DAYS = 31           // 状态条判"可能过期"的上限

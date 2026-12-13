@@ -39,7 +39,10 @@ class LevelFullInfoClient(
         private const val REFERER = "https://www.miyoushe.com/"
 
         private const val REGION = "cn_gf01"
-        private const val LEVEL_ID = "7027512957"
+        // 🔴 2026-12-13：不再自带私有关卡常量。此前的重复常量在切关时最容易被漏改，
+        //    结果是「逐局记录已是新关卡、首页总局数仍是旧关卡 4320」的半对半错状态。
+        //    唯一口径见 [com.gimw.arco.domain.ArcoConstants.LEVEL_ID]。
+        private val LEVEL_ID = com.gimw.arco.domain.ArcoConstants.LEVEL_ID
 
         private const val USER_AGENT = "Mozilla/5.0"
 
