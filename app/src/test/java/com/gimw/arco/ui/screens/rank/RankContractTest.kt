@@ -1,6 +1,7 @@
 package com.gimw.arco.ui.screens.rank
 
 import com.gimw.arco.data.local.entity.MatchEntity
+import com.gimw.arco.data.local.entity.SeasonEntity
 import com.gimw.arco.domain.ArcoConstants
 import com.gimw.arco.domain.model.TimeWindow
 import com.gimw.arco.domain.stats.MatchResults
@@ -101,5 +102,100 @@ class RankContractTest {
             match(sec(LocalDate.of(2026, 10, 5), 21), MatchResults.UNFINISHED),
         )
         assertNull(state(matches, ignoreFinished = true).longestWinStreak)
+    }
+
+    // ── 赛季倒计时数据源（2026-12-13 新裁决：SeasonEntity.playEnd 主源，官方仅 fallback） ──
+
+    private fun season(
+        playEnd: Long?,
+        wholeStart: Long?,
+        wholeEnd: Long?,
+    ) = SeasonEntity(
+        seasonKey = "7.1",
+        name = "霄练赛季",
+        versionLabel = "7.1",
+        prepStart = null,
+        prepEnd = null,
+        playStart = wholeStart,
+        playEnd = playEnd,
+        showStart = playEnd,
+        showEnd = wholeEnd,
+        wholeStart = wholeStart,
+        wholeEnd = wholeEnd,
+        annId = null,
+        source = "ann",
+        parsedBy = 1,
+        capturedAt = 0L,
+    )
+
+    private fun rankState(
+        seasons: List<SeasonEntity>,
+        officialFallback: Long?,
+        nowSec: Long,
+    ) = buildRankUiState(
+        tierScores = emptyList(),
+        seasons = seasons,
+        // 需要至少一局，否则直接落 0 场空态、拿不到 hero。
+        matches = listOf(match(nowSec - 600, MatchResults.WIN)),
+        seasonLeftSeconds = officialFallback,
+        window = TimeWindow(LocalDate.of(2026, 10, 4), LocalDate.of(2026, 10, 10), boundaryHour = 4),
+        ignoreFinished = true,
+        nowSec = nowSec,
+    )
+
+    /** 主源命中：playEnd 在未来 ⇒ 用 playEnd - now，官方 fallback 不参与。 */
+    @Test
+    fun seasonLeftComesFromSeasonEntityPlayEnd() {
+        val now = 1_800_000_000L
+        val s = rankState(
+            seasons = listOf(season(playEnd = now + 3 * 86_400, wholeStart = now - 86_400, wholeEnd = now + 10 * 86_400)),
+            officialFallback = 149_060L,
+            nowSec = now,
+        )
+        assertEquals(3 * 86_400L, s.hero?.seasonLeftSeconds)
+    }
+
+    /**
+     * 展示期：playEnd 已过、wholeEnd 还没过 ⇒ 必须 null。
+     * 这条同时钉死两件事：① 不能用 `wholeEnd` 算倒计时；② **不能**回退到官方
+     * `season_status_left_time`（此处传 149,060 秒，旧实现会渲染成「距赛季结束 41 小时」）。
+     */
+    @Test
+    fun seasonLeftIsNullInShowPeriodAndNeverFallsBack() {
+        val now = 1_800_000_000L
+        val s = rankState(
+            seasons = listOf(season(playEnd = now - 3_600, wholeStart = now - 30 * 86_400, wholeEnd = now + 5 * 86_400)),
+            officialFallback = 149_060L,
+            nowSec = now,
+        )
+        assertNull(s.hero?.seasonLeftSeconds)
+    }
+
+    /** SeasonEntity 缺失（没抓到公告）⇒ 才允许用官方字段，且必须 > 0。 */
+    @Test
+    fun officialFallbackUsedOnlyWhenSeasonEntityMissing() {
+        val now = 1_800_000_000L
+        val s = rankState(seasons = emptyList(), officialFallback = 149_060L, nowSec = now)
+        assertEquals(149_060L, s.hero?.seasonLeftSeconds)
+    }
+
+    /** 官方返回 0（未玩新关卡的账号）⇒ 不显示，不编造「0 小时」。 */
+    @Test
+    fun officialFallbackZeroIsNotShown() {
+        val now = 1_800_000_000L
+        val s = rankState(seasons = emptyList(), officialFallback = 0L, nowSec = now)
+        assertNull(s.hero?.seasonLeftSeconds)
+    }
+
+    /** SeasonEntity 在但 playEnd 为空（公告解析不全）⇒ 允许官方 > 0 兜底。 */
+    @Test
+    fun officialFallbackUsedWhenPlayEndMissing() {
+        val now = 1_800_000_000L
+        val s = rankState(
+            seasons = listOf(season(playEnd = null, wholeStart = now - 86_400, wholeEnd = now + 5 * 86_400)),
+            officialFallback = 149_060L,
+            nowSec = now,
+        )
+        assertEquals(149_060L, s.hero?.seasonLeftSeconds)
     }
 }

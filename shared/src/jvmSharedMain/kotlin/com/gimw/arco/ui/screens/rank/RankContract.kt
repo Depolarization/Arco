@@ -136,6 +136,28 @@ fun buildRankUiState(
     val heroScore = currentRow?.endScore
     val heroRank = heroScore?.let { locate(it) }
 
+    // 🔴 2026-12-13（赛季数据源，用户裁决）：倒计时的**主源是 `SeasonEntity.playEnd`**，
+    //    `level/full/info.season_status_left_time`（以 [seasonLeftSeconds] 传入）只作 fallback。
+    //
+    //    为什么不能直接用官方字段：
+    //      · 它是**全局当前赛季剩余秒数**，不是「该关卡的赛季」（猛弓官方 `rank_type=INVALID`，本就没有关卡赛季）；
+    //      · 对新关卡还没玩过的账号它会返回 `UNSPECIFIED / 0` ⇒ 会把 0 渲染成「距赛季结束 0 小时」；
+    //      · 旧实现把它当唯一来源，于是「没数据」和「赛季刚到点」在 UI 上不可区分。
+    //
+    //    规则（顺序即优先级）：
+    //      ① playEnd 在未来 ⇒ 用 playEnd - nowSec；
+    //      ② playEnd 已过（展示期）/ 等于 now ⇒ **null**，整段省略，**不得**回退到官方字段；
+    //      ③ 只有 `SeasonEntity` 没抓到 / playEnd 为空（[current] 为 null 或 playEnd 为 null）时，
+    //         才用官方字段，且必须 `> 0`（0/负数=该接口对该账号没值，不是「0 秒」）。
+    // 🔴 不用 `wholeEnd`：它跨过展示期，用它算会显示「距赛季结束 N 小时」，与
+    //    `docs/T11-段位系统-UI设计.md` §3.1「展示期省略该片段」直接冲突。
+    val fromSeason = current?.playEnd?.let { it - nowSec }
+    val seasonLeft = when {
+        fromSeason != null && fromSeason > 0 -> fromSeason
+        current?.playEnd != null -> null
+        else -> seasonLeftSeconds?.takeIf { it > 0 }
+    }
+
     // 与首页总览同口径（§3.3 卡 2）：先取窗口内的局，再按「忽略完成对局」开关滤掉 FINISHED，
     // 最后取最长连胜；窗口内无胜负局 → null（UI 落「—」，与首页一致）。
     val streakMatches = matches
@@ -154,7 +176,7 @@ fun buildRankUiState(
             score = heroScore,
             seasonName = current?.name,
             versionLabel = current?.versionLabel,
-            seasonLeftSeconds = seasonLeftSeconds,
+            seasonLeftSeconds = seasonLeft,
         ),
         nextStar = if (heroRank != null && heroScore != null) nextStarOf(heroRank, heroScore) else null,
         bestRank = tierScores.maxOfOrNull { it.endScore }?.let { locate(it) },
